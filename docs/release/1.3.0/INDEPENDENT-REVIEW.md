@@ -53,3 +53,55 @@ All commands were executed directly in `c:\Product\ForgeVedio editor\ForgeStudio
   - **`MediaResourceManager` (`src/engine/resources/manager.ts`):** Wired into `src/engine/media/bitmap-cache.ts`, `src/engine/projects/io.ts` (`deleteProjectCascade`), and `src/engine/commands/bus.ts` (`sharedCommandBus`).
   - **`CommandBus` (`src/engine/commands/bus.ts`):** Wired into `src/app/project-store.ts` (`previewTransaction`, `applyTransaction`).
   - **`v1.2.0` Compatibility & CSP:** `SCHEMA_VERSION = 1` unchanged in `src/engine/projects/schema.ts`, with `z.config({ jitless: true })` active globally across project and workflow Zod schemas.
+
+
+---
+
+## Milestone 2 (M2 — Templates, Visual-to-Code Recipes, Batch Runner, Command Palette & Telemetry Pill)
+
+- **Initial Reviewed Commit:** `b34f6b9` (`FAIL` — 2 P1s, 2 P2s logged)
+- **Re-Reviewed Commit:** `81e76e5` (`diff b34f6b9..81e76e5`, 5 files changed: `+255 / -40`)
+- **Review Date:** 2026-12-10
+- **Milestone Verdict:** **`PASS WITH EXPLICIT LIMITATIONS` (`APPROVED` to proceed to M3)**
+
+### Explicit Scope Limitations & Carry-Forward Watchlist
+1. **Batch Runner Scope (`image` + `watermark`):** `defaultRecipeStepExecutor()` executes decoded image operations (`watermark.clean`, `image.crop`, `image.resize`, `image.adjust`, `image.export`, `qa.verifyMedia`) and loudly fails (`status: 'failed'`) on `video.*` / `gif.create` steps in batch mode with an explicit UI warning banner (`RecipeRunnerPanel.tsx:271-275`).
+2. **Cross-Reload Checkpoint Artifacts:** `LocalStorageCheckpointStore` persists verified `(recipeHash, itemId, inputSha256, outputSha256)` metadata across reloads while processed output bytes reside in an in-memory LRU (`sessionArtifacts`, max `24`); after a full reload, resumed items skip re-processing cleanly without serving raw input bytes (`"Skipped (hash verified)"`).
+3. **Bundle Size Headroom Watch (`M2-F3`):** `total assets` stands at `1476.5 KB / 1500 KB` (`23.5 KB` remaining under `scripts/check-size.js` for M3 + M4; `app core` is `344.1 / 400 KB`). M3/M4 must maintain strict lazy splitting and shared helpers without weakening budgets.
+
+---
+
+### 1. M2 Findings Resolution & Verification (`81e76e5`)
+
+| ID | Severity | Component / Lines | Defect Summary | Verification at `81e76e5` | Status |
+| --- | :---: | --- | --- | --- | :---: |
+| **M2-F1** | **P1** | `src/engine/workflows/recipe-runner.ts:164-313`; `src/features/workflows/RecipeRunnerPanel.tsx:92, 271-275` | Fake no-op `passed: true` execution for 11/14 recipe ops & non-image inputs | Verified real RGBA pixel transforms for `image.crop`, `image.resize` (bilinear), `image.adjust`, `image.export`, `watermark.clean` (all throwing if `!state.imageData`), strict buffer/dimension check in `qa.verifyMedia`, and loud throw (`status: 'failed'`) on unsupported video/GIF ops; `m2-workflows.test.ts:147-182` verifies crop+resize pixels, `video.export` failure, and missing `imageData` failure. | **CLOSED** |
+| **M2-F2** | **P1** | `src/engine/workflows/recipe-runner.ts:32-140, 377-437`; `src/features/workflows/RecipeRunnerPanel.tsx:50, 324-330` | Checkpoint resume outputted raw uncleaned input bytes while claiming processed `outputSha256` | Verified `CheckpointStore.getOutput` / `setOutput` validates `a.outputSha256 === hit.outputSha256` before populating `outputs`; when unavailable across reloads (`getOutput` undefined), `outputs` omits the item and UI renders `"Skipped (hash verified)"` rather than serving raw input bytes. `decodeFileToBatchItem` uses deterministic `${name}::${digest}` IDs. Verified by `m2-workflows.test.ts:209-227`. | **CLOSED** |
+| **M2-F3** | **P2** | `scripts/check-size.js`; `vite build` | Bundle headroom tightened (`1476.5 KB / 1500 KB`) | Budget passes at `81e76e5` with `23.5 KB` remaining; tracked as an explicit carry-forward constraint for M3 + M4. | **MONITORED** |
+| **M2-F4** | **P2** | `src/engine/workflows/validator.ts:39-53`; `src/engine/workflows/templates.ts:210-214, 247`; `src/features/workflows/RecipeRunnerPanel.tsx:42-48, 249` | Placeholder sanitization parity, ImageDoc X scaling, & eager full-file read | Verified `assertSafeWorkflowString` shared across `validator.ts` and `templates.ts` (`applyTemplateToProject`), `* 0.2` X factor removed (centered at `600px` on `1200x1200`), and `decodeFileToBatchItem` enforces `image/*` + `50 MB` limit (`MAX_BATCH_FILE_BYTES`). Verified by `m2-workflows.test.ts:70-80`. | **CLOSED** |
+
+---
+
+### 2. Direct Verification Evidence (`81e76e5` + `b34f6b9` Baseline)
+
+All commands were executed directly in `c:\Product\ForgeVedio editor\ForgeStudio-1.0.1-Source` on Node `v24` / Windows PowerShell:
+
+| Gate | Command | Commit | Result | Observed Output Summary |
+| --- | --- | :---: | :---: | --- |
+| **Typecheck** | `npm run typecheck` | `81e76e5` | **PASS** | `tsc -b --pretty` exited `0` (`0` errors). |
+| **Lint** | `npm run lint` | `81e76e5` | **PASS** | `eslint .` exited `0` (`0` errors, `0` warnings). |
+| **M2 Unit & Security Suite** | `npx vitest run tests/unit/m2-workflows.test.ts` | `81e76e5` | **PASS** | `1` file, `4/4` tests passed (templates, visual-to-code, crop/resize/watermark batch, checkpoint output hash match, reload omission, unsupported step failures). |
+| **Bundle Size Budget** | `npm run test:size` | `81e76e5` | **PASS** | `app core`: `344.1 KB / 400 KB`; `vendor-react`: `205.3 KB / 350 KB`; `vendor-ui`: `114.9 KB / 250 KB`; `vendor-media`: `597.0 KB / 800 KB`; `vendor-misc`: `142.8 KB / 200 KB`; `workers`: `34.3 KB / 40 KB`; `total assets`: `1476.5 KB / 1500 KB` (`23.5 KB` headroom). |
+| **M2 E2E (Chromium & Firefox)** | `npx playwright test tests/e2e/m2-automation.spec.ts` | `81e76e5` | **PASS** | `2/2` passed (`1` Chromium + `1` Firefox; Telemetry Pill, Template Gallery, `Ctrl+K` CommandBus + Undo, Batch Runner + Checkpoint Resume, `0` external network requests). |
+| **Full Unit + Contrast + Shell E2E** | `npm run test:unit`, `npm run contrast`, `app-shell.spec.ts` | `b34f6b9` | **PASS** | `16` files / `176` unit tests passed; `62/62` WCAG 2.2 AA contrast pairs passed; `34/34` shell E2E tests passed (`17` Chromium + `17` Firefox). |
+
+---
+
+### 3. Graft MCP Trace & Architectural Observations (`81e76e5`)
+
+- **Graph Freshness (`graft_check_freshness`):**
+  - Wiring graph is in sync with source (`graph check: OK`; meaning tier `0%` — `803` pending nodes).
+- **Wiring & Boundary Verification (`graft_file_api`, `graft_trace_calls`):**
+  - **Pure Engine Boundary Preserved:** `templates.ts`, `visual-to-code.ts`, and `recipe-runner.ts` reside cleanly under `src/engine/workflows/` with zero React or `src/features/` imports; shared `assertSafeWorkflowString` is wired cleanly from `validator.ts` into `templates.ts`.
+  - **No Unauthorized IDB Schema Mutation:** `src/engine/storage/db.ts` was untouched (`forgestudio` IDB object stores remain `projects`, `assets`, `thumbs`). `LocalStorageCheckpointStore` isolates batch checkpoint metadata in `localStorage` (`forgestudio:batch-checkpoints-v1`).
+  - **Lazy Code Splitting:** `TemplateGalleryModal`, `RecipeRunnerModal`, and `CommandPaletteModal` are lazy-loaded via `React.lazy()` + `Suspense` in `src/app/App.tsx`, keeping `app core` at `344.1 KB / 400 KB`.
