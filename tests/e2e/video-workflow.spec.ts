@@ -58,9 +58,18 @@ function decodeAudit(path: string): { decodeOk: boolean; decodeDetail: string; b
   const silence = spawnSync('ffmpeg', ['-v', 'info', '-i', path, '-af', 'silencedetect=n=-50dB:d=0.5', '-vn', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
   const volume = spawnSync('ffmpeg', ['-i', path, '-af', 'volumedetect', '-vn', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
   const meanMatch = /mean_volume:\s*(-?[\d.]+) dB/.exec(volume.stderr ?? '')
-  const stderrTrim = (decode.stderr ?? '').trim()
+  const stderrLines = (decode.stderr ?? '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+  // FFmpeg 6.x (ubuntu-latest) logs one non-fatal packet-header notice on WebCodecs WebM/Opus streams while still decoding all audio cleanly (status=0).
+  const unexpectedErrors =
+    decode.status === 0
+      ? stderrLines.filter((l) => !/^\[opus @ [^\]]+\] Error parsing Opus packet header\.$/.test(l))
+      : stderrLines
+  const stderrTrim = stderrLines.join('\n')
   return {
-    decodeOk: decode.status === 0 && stderrTrim === '',
+    decodeOk: decode.status === 0 && unexpectedErrors.length === 0,
     decodeDetail: `status=${decode.status} stderr=${stderrTrim.slice(0, 400)}`,
     blackIntervals: ((black.stderr ?? '').match(/blackdetect/g) ?? []).length,
     silenceIntervals: ((silence.stderr ?? '').match(/silence_/g) ?? []).length,
@@ -399,6 +408,8 @@ test.describe('real video workflow', () => {
       expect(webmAudit.decodeOk, `webm full decode (${webmAudit.decodeDetail})`).toBe(true)
       expect(webmAudit.blackIntervals).toBe(0)
       expect(webmAudit.silenceIntervals).toBe(0)
+      expect(webmAudit.meanVolumeDb).not.toBeNull()
+      expect(webmAudit.meanVolumeDb!).toBeGreaterThan(-45)
 
       /* 19. Cancel an export mid-run; no partial file survives. */
       await page.locator(dialogSel).getByRole('button', { name: /Close/i }).first().click()
