@@ -22,9 +22,9 @@ test('hub renders with brand and starter workflows', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'by ForgeGrow AI' })).toBeVisible()
   await expect(page.getByText('Local & private').first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Start a workflow' })).toBeVisible()
-  // 7 starter workflows
+  // 6 balanced starter workflows (3x2 grid)
   const starters = page.locator('section[aria-labelledby="starters-heading"] button')
-  await expect(starters).toHaveCount(7)
+  await expect(starters).toHaveCount(6)
 })
 
 test('creates an image project and reaches the Image Studio', async ({ page }) => {
