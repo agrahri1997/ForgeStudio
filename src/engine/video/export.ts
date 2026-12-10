@@ -42,6 +42,7 @@ import type { VideoEncodeTarget } from '@/engine/capabilities'
 import { throwIfCancelled, CancelledError, type CancelToken } from '@/shared/utils'
 import { openDiskSink, openMemorySink, DEFAULT_MEMORY_CAP, type OutputSink, UserCancelledError } from './output'
 import { verifyOutput, verifyOutputFile } from './verify'
+import { applyLoudnessAndLimiter } from '@/engine/audio/dsp'
 
 export interface ExportOutputSpec {
   /** Disk-streamed export (File System Access API). */
@@ -546,6 +547,15 @@ async function mixAudioWindows(
     if (!scheduled) {
       // Digital silence keeps the track gapless and time-aligned.
       silenceBuffer(rendered)
+    } else if (doc.audioProfile) {
+      const chans: Float32Array[] = []
+      for (let c = 0; c < rendered.numberOfChannels; c++) {
+        chans.push(new Float32Array(rendered.getChannelData(c)))
+      }
+      applyLoudnessAndLimiter(chans, sampleRate, doc.audioProfile)
+      for (let c = 0; c < rendered.numberOfChannels; c++) {
+        rendered.getChannelData(c).set(chans[c]!)
+      }
     }
     await audioSource.add(rendered)
   }

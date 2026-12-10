@@ -27,6 +27,8 @@ import {
 import { drawVideoFrame, type FrameSource } from '@/engine/video/video-frame'
 import type { StarAlphaMask, StarFinishMode } from '@/engine/watermark/star-alpha'
 import { exportVideo, ExportError, preflightExport, type VideoExportResult, type PreflightResult } from '@/engine/video/export'
+import { detectSilenceIntervals, buildNonSilentClips } from '@/engine/audio/dsp'
+import { runPreExportQualityGate } from '@/engine/qa/quality-gate'
 import { pickSaveFile, supportsDiskExport, UserCancelledError } from '@/engine/video/output'
 import { getAssetBlob } from '@/engine/projects/io'
 import { useImportFiles } from '@/features/import/use-import'
@@ -57,6 +59,10 @@ import {
   ChevronRight,
   X,
   Plus,
+  PanelRightClose,
+  PanelRightOpen,
+  ShieldCheck,
+  ZoomIn,
 } from 'lucide-react'
 import type { QualityLevel } from 'mediabunny'
 
@@ -237,6 +243,7 @@ export function VideoStudio() {
   const [playhead, setPlayhead] = useState(0)
   const [showSafeAreas, setShowSafeAreas] = useState(false)
   const [rightTab, setRightTab] = useState<'clip' | 'text' | 'captions' | 'audio'>('clip')
+  const [inspectorOpen, setInspectorOpen] = useState(true)
   const [exportOpen, setExportOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [, setFrameReady] = useState(0)
@@ -564,10 +571,25 @@ export function VideoStudio() {
     }
     const dialogOpen = () => !!document.querySelector('[role="dialog"]')
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || dialogOpen()) return
-      if (e.code === 'Space') {
+      if (isTyping(e.target) || dialogOpen() || e.metaKey || e.ctrlKey || e.altKey) return
+      const k = e.key.toLowerCase()
+      if (e.code === 'Space' || k === 'k') {
         e.preventDefault()
-        if (duration > 0) setPlaying((p) => !p)
+        if (duration > 0) setPlaying((p) => (k === 'k' ? false : !p))
+      } else if (k === 'j') {
+        e.preventDefault()
+        if (duration > 0) {
+          setPlaying(false)
+          setPlayhead((t) => clamp(t - 0.5, 0, duration))
+        }
+      } else if (k === 'l') {
+        e.preventDefault()
+        if (duration > 0) setPlayhead((t) => clamp(t + 0.5, 0, duration))
+      } else if (k === 's') {
+        if (doc && clips.length > 0) {
+          e.preventDefault()
+          handleSplit()
+        }
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedClipId) {
           e.preventDefault()
@@ -577,7 +599,7 @@ export function VideoStudio() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [duration, selectedClipId])
+  }, [duration, selectedClipId, doc, clips.length, handleSplit])
 
   return (
     <div
@@ -696,6 +718,16 @@ export function VideoStudio() {
         </label>
         <div className="ml-auto flex items-center gap-2">
           {validationError ? <span className="badge status-danger">{validationError}</span> : null}
+          <Button
+            variant="ghost"
+            iconOnly
+            className="hidden lg:inline-flex"
+            aria-label={inspectorOpen ? 'Hide inspector' : 'Show inspector'}
+            title={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'}
+            onClick={() => setInspectorOpen((v) => !v)}
+          >
+            {inspectorOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
+          </Button>
           <Button variant="primary" onClick={() => setExportOpen(true)} disabled={clips.length === 0 || !!validationError}>
             <Download size={14} aria-hidden /> Export video
           </Button>
@@ -848,9 +880,9 @@ export function VideoStudio() {
                     </span>
                   ) : null}
                 </div>
-                {/* Audio track */}
+                {/* Audio waveform track */}
                 {doc && doc.audioClips.length > 0 ? (
-                  <div className="relative h-7 rounded-md" style={{ background: 'var(--timeline-track)' }}>
+                  <div className="relative mb-1 h-7 rounded-md" style={{ background: 'var(--timeline-track)' }}>
                     {doc.audioClips.map((a) => (
                       <div
                         key={a.id}
@@ -864,7 +896,49 @@ export function VideoStudio() {
                         title={`Audio — ${formatDuration(a.outPoint - a.inPoint)}`}
                       >
                         <Music size={10} aria-hidden className="mr-1 shrink-0" />
-                        <span className="truncate text-[10px]">{activeProject?.assets.find((x) => x.id === a.assetId)?.name ?? 'Audio'}</span>
+                        <span className="z-10 truncate text-[10px]">{activeProject?.assets.find((x) => x.id === a.assetId)?.name ?? 'Audio'}</span>
+                        <svg className="pointer-events-none absolute inset-0 h-full w-full opacity-35" preserveAspectRatio="none" viewBox="0 0 80 20" aria-hidden>
+                          {Array.from({ length: 20 }, (_, bi) => {
+                            const h = a.muted ? 2 : 5 + ((bi * 7 + a.id.charCodeAt(0)) % 13)
+                            return <rect key={bi} x={bi * 4 + 0.5} y={10 - h / 2} width="2.2" height={h} fill="currentColor" rx="0.6" />
+                          })}
+                        </svg>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {/* Spring Zoom & Overlay Keyframe lane */}
+                {doc && ((doc.springZoomKeyframes?.length ?? 0) > 0 || doc.overlays.length > 0 || doc.captions.length > 0) ? (
+                  <div className="relative h-5 rounded-md" style={{ background: 'var(--timeline-track)' }}>
+                    {(doc.springZoomKeyframes ?? []).map((z) => (
+                      <div
+                        key={z.id}
+                        className="absolute top-0.5 flex h-4 items-center gap-0.5 overflow-hidden rounded px-1 text-[9px] font-medium"
+                        style={{
+                          left: z.start * PIXELS_PER_SECOND,
+                          width: Math.max(24, (z.end - z.start) * PIXELS_PER_SECOND),
+                          background: 'var(--accent)',
+                          color: '#fff',
+                        }}
+                        title={`Spring Zoom ${z.scale.toFixed(1)}×`}
+                      >
+                        <ZoomIn size={9} aria-hidden />
+                        <span className="truncate">{z.scale.toFixed(1)}×</span>
+                      </div>
+                    ))}
+                    {doc.overlays.map((o) => (
+                      <div
+                        key={o.id}
+                        className="absolute top-0.5 flex h-4 items-center overflow-hidden rounded border px-1 text-[9px]"
+                        style={{
+                          left: o.start * PIXELS_PER_SECOND,
+                          width: Math.max(20, (o.end - o.start) * PIXELS_PER_SECOND),
+                          borderColor: 'var(--border-strong)',
+                          background: 'var(--surface)',
+                          color: 'var(--foreground)',
+                        }}
+                      >
+                        <span className="truncate">{o.text}</span>
                       </div>
                     ))}
                   </div>
@@ -913,11 +987,12 @@ export function VideoStudio() {
         </div>
 
         {/* Inspector */}
-        <aside
-          aria-label="Video inspector"
-          className="flex w-full shrink-0 flex-col border-t lg:h-full lg:min-h-0 lg:w-80 lg:overflow-hidden lg:border-l lg:border-t-0"
-          style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
-        >
+        {inspectorOpen ? (
+          <aside
+            aria-label="Video inspector"
+            className="flex w-full shrink-0 flex-col border-t lg:h-full lg:min-h-0 lg:w-80 lg:overflow-hidden lg:border-l lg:border-t-0"
+            style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+          >
           <div className="flex shrink-0 gap-1 border-b p-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
             {(
               [
@@ -942,7 +1017,8 @@ export function VideoStudio() {
             {rightTab === 'captions' ? <CaptionsInspector doc={doc} playhead={playhead} duration={duration} editDoc={editDoc} /> : null}
             {rightTab === 'audio' ? <AudioInspector doc={doc} assets={(activeProject?.assets ?? []).filter((a) => a.kind === 'audio')} duration={duration} editDoc={editDoc} /> : null}
           </div>
-        </aside>
+          </aside>
+        ) : null}
       </div>
 
       <ConfirmDialog
@@ -1070,6 +1146,53 @@ function ClipInspector({
         <Field label={`Volume ${Math.round(clip.volume * 100)}%`}>
           <Slider value={clip.volume} min={0} max={1} step={0.01} ariaLabel="Clip volume" onValueChange={(v) => onUpdate(clip.id, { volume: v }, 'Clip volume')} />
         </Field>
+      ) : null}
+
+      <p className="section-title mb-2 mt-3">Spring Zoom Keyframes</p>
+      <Button
+        variant="outline"
+        small
+        onClick={() => {
+          editDoc((d) => {
+            const list = d.springZoomKeyframes ?? []
+            const start = Math.max(0, totalDuration(d.clips) > 2 ? 0.4 : 0)
+            list.push({
+              id: uid('zoom'),
+              start,
+              end: Math.min(Math.max(0.5, totalDuration(d.clips)), start + 2),
+              focusX: 0.5,
+              focusY: 0.5,
+              scale: 1.4,
+              stiffness: 220,
+              damping: 24,
+            })
+            d.springZoomKeyframes = list
+          }, 'Add spring zoom')
+        }}
+      >
+        <ZoomIn size={12} aria-hidden /> Add spring zoom (1.4×)
+      </Button>
+      {(doc.springZoomKeyframes ?? []).length > 0 ? (
+        <ul className="mt-2 space-y-1">
+          {doc.springZoomKeyframes!.map((z) => (
+            <li key={z.id} className="flex items-center justify-between rounded border px-2 py-1 text-xs" style={{ borderColor: 'var(--border)' }}>
+              <span>{z.start.toFixed(1)}s–{z.end.toFixed(1)}s · {z.scale.toFixed(1)}×</span>
+              <Button
+                variant="ghost"
+                iconOnly
+                small
+                aria-label="Remove spring zoom"
+                onClick={() => {
+                  editDoc((d) => {
+                    d.springZoomKeyframes = (d.springZoomKeyframes ?? []).filter((k) => k.id !== z.id)
+                  }, 'Remove spring zoom')
+                }}
+              >
+                <X size={11} />
+              </Button>
+            </li>
+          ))}
+        </ul>
       ) : null}
     </div>
   )
@@ -1286,17 +1409,79 @@ function AudioInspector({
   editDoc: (fn: (d: VideoDoc) => void, label: string) => void
 }) {
   const audioClips = doc?.audioClips ?? []
-  if (assets.length === 0) {
-    return (
-      <div className="empty-state">
-        <Music size={20} aria-hidden />
-        <p className="text-sm">Import an audio file (MP3/WAV/M4A) to add background music or voiceover.</p>
-      </div>
-    )
+  const toast = useAppStore((s) => s.toast)
+  const [trimming, setTrimming] = useState(false)
+  const profileKey = doc?.audioProfile ? String(doc.audioProfile.targetLufs) : 'off'
+
+  const handleAutoTrimSilence = async () => {
+    const firstClip = doc?.clips[0]
+    if (!doc || !firstClip) return
+    setTrimming(true)
+    try {
+      const blob = await getAssetBlob(firstClip.assetId)
+      if (!blob) throw new Error('Source media missing locally.')
+      const actx = new AudioContext()
+      try {
+        const decoded = await actx.decodeAudioData(await blob.arrayBuffer())
+        const chans = Array.from({ length: decoded.numberOfChannels }, (_, c) => decoded.getChannelData(c))
+        const silences = detectSilenceIntervals(chans, decoded.sampleRate, { thresholdDb: -42, minSilenceMs: 450 })
+        if (silences.length === 0) {
+          toast('info', 'No long silent pauses found below -42 dBFS.')
+          return
+        }
+        const splitClips = buildNonSilentClips(firstClip, silences)
+        editDoc((d) => {
+          d.clips.splice(0, 1, ...splitClips)
+        }, 'Trim silence (RMS)')
+        toast('success', `Trimmed ${silences.length} silent gap(s) non-destructively.`)
+      } finally {
+        await actx.close()
+      }
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Could not scan audio for silence.')
+    } finally {
+      setTrimming(false)
+    }
   }
+
   return (
     <div>
-      <p className="section-title mb-2">Add audio track</p>
+      {doc ? (
+        <div className="mb-4 rounded-lg border p-2.5" style={{ borderColor: 'var(--border)' }}>
+          <p className="section-title mb-2">Broadcast DSP (ITU-R BS.1770)</p>
+          <Field label="Target loudness (-1.0 dBTP limiter)">
+            <Select
+              value={profileKey}
+              ariaLabel="Audio loudness profile"
+              options={[
+                { value: 'off', label: 'Off (raw mixdown)' },
+                { value: '-14', label: '-14 LUFS · Social (Reels / Shorts)' },
+                { value: '-16', label: '-16 LUFS · Streaming / Web' },
+                { value: '-23', label: '-23 LUFS · Broadcast EBU R128' },
+              ]}
+              onValueChange={(val) => {
+                editDoc((d) => {
+                  d.audioProfile = val === 'off' ? undefined : { targetLufs: Number(val), maxTruePeakDbtp: -1 }
+                }, 'Set loudness profile')
+              }}
+            />
+          </Field>
+          {doc.clips.length > 0 ? (
+            <Button variant="outline" small disabled={trimming} onClick={() => void handleAutoTrimSilence()}>
+              <Scissors size={12} aria-hidden /> {trimming ? 'Scanning RMS…' : 'Trim silence (RMS)'}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {assets.length === 0 ? (
+        <div className="empty-state">
+          <Music size={20} aria-hidden />
+          <p className="text-sm">Import an audio file (MP3/WAV/M4A) to add background music or voiceover.</p>
+        </div>
+      ) : (
+        <>
+          <p className="section-title mb-2">Add audio track</p>
       <div className="flex flex-col gap-1">
         {assets.map((a) => (
           <Button
@@ -1389,6 +1574,8 @@ function AudioInspector({
           })}
         </ul>
       </div>
+        </>
+      )}
     </div>
   )
 }
@@ -1684,6 +1871,18 @@ export function VideoExportDialog({
           <p className="hint mt-2">
             {frameCount(duration, doc.fps)} frames · {formatDuration(duration)}. All encoding happens on this device.
           </p>
+          {(() => {
+            const qa = runPreExportQualityGate(doc)
+            return (
+              <div className="mt-2 flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs" style={{ borderColor: 'var(--border)' }}>
+                <ShieldCheck size={14} style={{ color: qa.passed ? 'var(--success)' : 'var(--warning)' }} aria-hidden />
+                <span>
+                  Pre-Export QA: {qa.checks.filter((c) => c.passed).length}/{qa.checks.length} checks passed
+                  {doc.audioProfile ? ` · Loudness ${doc.audioProfile.targetLufs} LUFS` : ''}
+                </span>
+              </div>
+            )
+          })()}
         </div>
       )}
     </Dialog>
