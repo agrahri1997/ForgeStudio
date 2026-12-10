@@ -5,6 +5,7 @@
 import type { VideoDoc, VideoClip, Overlay, Caption } from '@/engine/projects/schema'
 import { clipAt, clipOpacityAt, activeOverlays, activeCaptions, safeAreas } from './timeline-model'
 import { roundRect } from '@/engine/image/render'
+import { removeWithAlphaMap, type StarAlphaMask } from '@/engine/watermark/star-alpha'
 
 export type FrameSource = CanvasImageSource & {
   width: number
@@ -29,6 +30,8 @@ export interface DrawFrameOptions {
   watermarkRegions?: { x: number; y: number; w: number; h: number; feather: number }[]
   /** Function that processes a region of the canvas (inpainting). */
   processRegion?: VideoFrameProcessRegion
+  /** Precision optical star-mask removal (applied strictly on star patch pixels). */
+  starMask?: { mask: StarAlphaMask; strength: number } | null
   /** Show action/title safe guides label */
   isPreview?: boolean
 }
@@ -80,7 +83,38 @@ export function drawVideoFrame(
     }
   }
 
-  // Watermark cleanup regions (applied before overlays so overlays stay crisp)
+  // Precision optical star-mask reverse-blend (zero smear outside star silhouette)
+  if (opts.starMask && opts.starMask.mask.w > 0 && opts.starMask.mask.h > 0) {
+    const { mask, strength } = opts.starMask
+    const mx0 = Math.max(0, Math.min(W, mask.x))
+    const my0 = Math.max(0, Math.min(H, mask.y))
+    const mx1 = Math.max(mx0, Math.min(W, mask.x + mask.w))
+    const my1 = Math.max(my0, Math.min(H, mask.y + mask.h))
+    const mw = mx1 - mx0
+    const mh = my1 - my0
+    if (mw > 0 && mh > 0) {
+      const patch = ctx.getImageData(mx0, my0, mw, mh)
+      let localAlpha = mask.alpha
+      if (mw !== mask.w || mh !== mask.h || mx0 !== mask.x || my0 !== mask.y) {
+        localAlpha = new Float32Array(mw * mh)
+        for (let py = 0; py < mh; py++) {
+          const sy = my0 + py - mask.y
+          for (let px = 0; px < mw; px++) {
+            const sx = mx0 + px - mask.x
+            localAlpha[py * mw + px] = mask.alpha[sy * mask.w + sx] ?? 0
+          }
+        }
+      }
+      removeWithAlphaMap(
+        { data: patch.data, width: mw, height: mh },
+        { ...mask, x: 0, y: 0, w: mw, h: mh, cx: mask.cx - mx0, cy: mask.cy - my0, alpha: localAlpha },
+        strength,
+      )
+      ctx.putImageData(patch, mx0, my0)
+    }
+  }
+
+  // Manual watermark cleanup regions (applied before overlays so overlays stay crisp)
   if (opts.watermarkRegions && opts.processRegion) {
     for (let ri = 0; ri < opts.watermarkRegions.length; ri++) {
       const r = opts.watermarkRegions[ri]!
