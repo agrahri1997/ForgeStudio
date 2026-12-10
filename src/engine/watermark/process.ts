@@ -16,6 +16,7 @@ import {
   removeWithAlphaMap,
   type StarAlphaMask,
   type SparkleDetectionResult,
+  type StarFinishMode,
 } from './star-alpha'
 import type { InpaintMethod } from './types'
 import type { WatermarkRegion } from '@/engine/projects/schema'
@@ -43,6 +44,8 @@ export interface ImageCleanupOptions {
   starMask?: StarAlphaMask | null
   /** Optical strength multiplier in [0.25, 1.65] (default 1). */
   starStrength?: number
+  /** Optical finish preset applied when starMask or autoDetectStar cleans the mark. */
+  starFinish?: StarFinishMode
   /** When true, auto-detect each image's own corner sparkle if no manual regions override it. */
   autoDetectStar?: boolean
   onProgress?: (ratio: number, detail: string) => void
@@ -146,6 +149,7 @@ async function cleanStarViaWorker(
   strength: number,
   extraRegions: WatermarkRegion[],
   method: InpaintMethod,
+  finish?: StarFinishMode,
 ): Promise<Uint8ClampedArray> {
   const id = `wm_${jobSeq++}`
   // Transfer only pixels zero-copy; clone/copy the tiny ~19 KB mask matte so caller's UI mask never detaches.
@@ -158,6 +162,7 @@ async function cleanStarViaWorker(
       pixels,
       mask: { ...mask, alpha: new Float32Array(mask.alpha) },
       strength,
+      finish,
       extraRegions,
       method,
     },
@@ -173,6 +178,7 @@ async function cleanStarViaWorker(
 export async function detectImageSparkleOffscreen(
   source: ImageBitmap,
   cancelToken?: CancelToken,
+  corner: 'bottom-right' | 'bottom-left' | 'auto' = 'auto',
 ): Promise<{ detection: SparkleDetectionResult; route: 'worker' | 'main' }> {
   throwIfCancelled(cancelToken)
   const width = source.width
@@ -190,7 +196,7 @@ export async function detectImageSparkleOffscreen(
     try {
       const id = `det_${jobSeq++}`
       const copy = new Uint8ClampedArray(imageData.data)
-      const res = await runWorkerRequest({ type: 'detect-star', id, width, height, pixels: copy }, [copy.buffer])
+      const res = await runWorkerRequest({ type: 'detect-star', id, width, height, pixels: copy, corner }, [copy.buffer])
       throwIfCancelled(cancelToken)
       if (res.type === 'detect-star:done') return { detection: res.result, route: 'worker' }
     } catch (err) {
@@ -198,7 +204,7 @@ export async function detectImageSparkleOffscreen(
     }
   }
   return {
-    detection: detectImageSparkle({ data: imageData.data, width, height }),
+    detection: detectImageSparkle({ data: imageData.data, width, height }, corner),
     route: 'main',
   }
 }
@@ -370,7 +376,7 @@ export async function processImage(
 
     const applySync = () => {
       const raw: RawImageData = { data: imageData.data, width, height }
-      if (activeMask) removeWithAlphaMap(raw, activeMask, strength)
+      if (activeMask) removeWithAlphaMap(raw, activeMask, strength, options.starFinish)
       if (options.regions.length > 0) inpaintRegions(raw, pixelRegions(), options.method)
     }
 
@@ -379,7 +385,16 @@ export async function processImage(
     if (w) {
       try {
         const done = activeMask
-          ? await cleanStarViaWorker(imageData.data, width, height, activeMask, strength, options.regions, options.method)
+          ? await cleanStarViaWorker(
+              imageData.data,
+              width,
+              height,
+              activeMask,
+              strength,
+              options.regions,
+              options.method,
+              options.starFinish,
+            )
           : await inpaintViaWorker(imageData.data, width, height, options.regions, options.method)
         imageData = new ImageData(new Uint8ClampedArray(done.buffer as ArrayBuffer), width, height)
       } catch (err) {
@@ -484,7 +499,7 @@ export async function inpaintPreview(
   regions: WatermarkRegion[],
   method: InpaintMethod,
   cancelToken?: CancelToken,
-  starOpt?: { mask: StarAlphaMask; strength?: number } | null,
+  starOpt?: { mask: StarAlphaMask; strength?: number; finish?: StarFinishMode } | null,
 ): Promise<'worker' | 'main'> {
   if (!starOpt && regions.length === 0) return 'main'
   throwIfCancelled(cancelToken)
@@ -495,7 +510,16 @@ export async function inpaintPreview(
   if (w) {
     try {
       const done = starOpt
-        ? await cleanStarViaWorker(imageData.data, width, height, starOpt.mask, strength, regions, method)
+        ? await cleanStarViaWorker(
+            imageData.data,
+            width,
+            height,
+            starOpt.mask,
+            strength,
+            regions,
+            method,
+            starOpt.finish,
+          )
         : await inpaintViaWorker(imageData.data, width, height, regions, method)
       throwIfCancelled(cancelToken)
       ctx.putImageData(new ImageData(new Uint8ClampedArray(done.buffer as ArrayBuffer), width, height), 0, 0)
@@ -508,7 +532,7 @@ export async function inpaintPreview(
   }
   throwIfCancelled(cancelToken)
   const raw: RawImageData = { data: imageData.data, width, height }
-  if (starOpt) removeWithAlphaMap(raw, starOpt.mask, strength)
+  if (starOpt) removeWithAlphaMap(raw, starOpt.mask, strength, starOpt.finish)
   if (regions.length > 0) {
     const pixelRegions = regions.map((r) => ({
       x: r.x * width,

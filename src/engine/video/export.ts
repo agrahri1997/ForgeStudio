@@ -36,7 +36,7 @@ import type { Project, VideoDoc } from '@/engine/projects/schema'
 import { clipDuration, clipStart, totalDuration, frameCount, frameTime } from './timeline-model'
 import { drawVideoFrame, type FrameSource, type VideoFrameProcessRegion } from './video-frame'
 import { applyInpaintToRegion } from '@/engine/watermark/inpaint-core'
-import { buildAdjustedStarMask, type StarAlphaMask } from '@/engine/watermark/star-alpha'
+import { buildAdjustedStarMask, type StarAlphaMask, type StarFinishMode } from '@/engine/watermark/star-alpha'
 import type { InpaintMethod } from '@/engine/watermark/types'
 import type { VideoEncodeTarget } from '@/engine/capabilities'
 import { throwIfCancelled, CancelledError, type CancelToken } from '@/shared/utils'
@@ -70,6 +70,8 @@ export interface VideoExportOptions {
   starMask?: StarAlphaMask | null
   /** Optional strength multiplier for starMask cleanup. */
   starStrength?: number
+  /** Optical reverse-blending finish mode ('balanced' | 'optical' | 'textured' | 'smooth'). */
+  starFinish?: StarFinishMode
   /** Throttled live preview callback called during export encoding (~12 fps). */
   onPreviewFrame?: (canvas: HTMLCanvasElement | OffscreenCanvas, timeSec: number, frameIdx: number, totalFrames: number) => void
 }
@@ -284,7 +286,7 @@ export async function exportVideo(
       wmEnabled && wm.regions.length > 0
         ? wm.regions.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h, feather: r.feather }))
         : undefined
-    let scaledStarMask: { mask: StarAlphaMask; strength: number } | null = null
+    let scaledStarMask: { mask: StarAlphaMask; strength: number; finish?: StarFinishMode } | null = null
     if (wmEnabled && options.starMask) {
       const m = options.starMask
       const scaleX = W / Math.max(1, doc.width)
@@ -302,7 +304,7 @@ export async function exportVideo(
               W,
               H,
             )
-      scaledStarMask = { mask: maskForTarget, strength: options.starStrength ?? 1 }
+      scaledStarMask = { mask: maskForTarget, strength: options.starStrength ?? 1, finish: options.starFinish }
     }
     const inpaintMethod: InpaintMethod = wm ? wm.method : 'diffusion'
     let processRegion:

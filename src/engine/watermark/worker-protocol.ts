@@ -1,6 +1,6 @@
 /** Typed worker protocol for watermark detection, calibration, and cleanup. */
 import type { InpaintMethod } from './types'
-import type { StarAlphaMask, SparkleDetectionResult } from './star-alpha'
+import type { StarAlphaMask, SparkleDetectionResult, StarFinishMode } from './star-alpha'
 
 export type WatermarkWorkerRequest =
   | {
@@ -20,6 +20,7 @@ export type WatermarkWorkerRequest =
       width: number
       height: number
       pixels: Uint8ClampedArray
+      corner?: 'bottom-right' | 'bottom-left' | 'auto'
     }
   | {
       type: 'calibrate-video-star'
@@ -40,6 +41,7 @@ export type WatermarkWorkerRequest =
       pixels: Uint8ClampedArray
       mask: StarAlphaMask
       strength: number
+      finish?: StarFinishMode
       extraRegions: { x: number; y: number; w: number; h: number; feather: number }[]
       method: InpaintMethod
     }

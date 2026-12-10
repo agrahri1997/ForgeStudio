@@ -45,7 +45,7 @@ self.onmessage = (ev: MessageEvent<WatermarkWorkerRequest>) => {
     }
 
     if (msg.type === 'detect-star') {
-      const result = detectImageSparkle({ data: msg.pixels, width: msg.width, height: msg.height })
+      const result = detectImageSparkle({ data: msg.pixels, width: msg.width, height: msg.height }, msg.corner)
       const transfer: Transferable[] = result.mask ? [result.mask.alpha.buffer] : []
       const response: WatermarkWorkerResponse = { type: 'detect-star:done', id: msg.id, result }
       sw.postMessage(response, transfer)
@@ -69,7 +69,7 @@ self.onmessage = (ev: MessageEvent<WatermarkWorkerRequest>) => {
     if (msg.type === 'clean-star') {
       const t0 = performance.now()
       const image: RawImageData = { data: msg.pixels, width: msg.width, height: msg.height }
-      removeWithAlphaMap(image, msg.mask, msg.strength)
+      removeWithAlphaMap(image, msg.mask, msg.strength, msg.finish)
       if (msg.extraRegions.length > 0) {
         inpaintRegions(image, mapPixelRegions(msg.extraRegions, msg.width, msg.height), msg.method)
       }

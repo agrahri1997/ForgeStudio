@@ -15,6 +15,8 @@ export const STAR_ALPHA_EPS = 0.015
 export const STAR_MAX_ALPHA = 0.94
 export const DEFAULT_ASTROID_EXPONENT = 0.68
 
+export type StarFinishMode = 'balanced' | 'optical' | 'textured' | 'smooth'
+
 export interface StarAlphaMask {
   /** Patch top-left X in full-frame pixels */
   x: number
@@ -765,18 +767,23 @@ export function buildAdjustedStarMask(base: StarAlphaMask, adj: StarAdjustment, 
  * Scans bottom-right ROI (28% x 28%), falls back to bottom-left ROI,
  * and refines `(cx, cy, r, p, peakAlpha)` via Sobel boundary minimization.
  */
-export function detectImageSparkle(image: RawImageData): SparkleDetectionResult {
+export function detectImageSparkle(
+  image: RawImageData,
+  corner: 'bottom-right' | 'bottom-left' | 'auto' = 'auto',
+): SparkleDetectionResult {
   const t0 = performance.now()
   const { width: W, height: H } = image
   if (W < 48 || H < 48) {
     return { detected: false, mask: null, elapsedMs: performance.now() - t0, reason: 'Image too small for corner detection.' }
   }
 
+  const cornersToScan: readonly ('bottom-right' | 'bottom-left')[] =
+    corner === 'bottom-right' || corner === 'bottom-left' ? [corner] : ['bottom-right', 'bottom-left']
   const candidates: CornerCandidate[] = []
-  for (const corner of ['bottom-right', 'bottom-left'] as const) {
-    const roi = getCornerRoi(W, H, corner)
+  for (const c of cornersToScan) {
+    const roi = getCornerRoi(W, H, c)
     const luma = extractRoiLuma(image, roi.x0, roi.y0, roi.w, roi.h)
-    candidates.push(...scanCornerRoiCandidates(luma, roi.w, roi.h, roi.x0, roi.y0, corner, W, H))
+    candidates.push(...scanCornerRoiCandidates(luma, roi.w, roi.h, roi.x0, roi.y0, c, W, H))
   }
 
   candidates.sort((a, b) => b.score - a.score)
@@ -1075,127 +1082,34 @@ export function calibrateVideoSparkle(input: VideoCalibrationInput): SparkleDete
   }
 }
 
-/**
- * Exact reverse alpha-blending strictly inside the star silhouette with
- * a localized guided core guard for `alpha > 0.82` or saturated white pixels (`>= 253`).
- * Pixels with `alpha <= 0.015` remain bit-for-bit untouched.
- */
-export function removeWithAlphaMap(image: RawImageData, mask: StarAlphaMask, strength = 1): void {
-  const { width: W, height: H, data } = image
-  const x0 = Math.max(0, mask.x)
-  const y0 = Math.max(0, mask.y)
-  const x1 = Math.min(W, mask.x + mask.w)
-  const y1 = Math.min(H, mask.y + mask.h)
-  if (x1 <= x0 || y1 <= y0) return
-
-  const pw = x1 - x0
-  const ph = y1 - y0
-  const guardedIdx: number[] = []
-  const guardedWeight: number[] = []
-
-  // Pass 1: reverse alpha blend where safe; tag clipped/high-alpha cores
-  for (let py = 0; py < ph; py++) {
-    const my = y0 + py - mask.y
-    for (let px = 0; px < pw; px++) {
-      const mx = x0 + px - mask.x
-      const a = clamp(mask.alpha[my * mask.w + mx]! * strength, 0, STAR_MAX_ALPHA)
-      if (a <= STAR_ALPHA_EPS) continue
-      const idx = ((y0 + py) * W + (x0 + px)) * 4
-      const r = data[idx]!
-      const g = data[idx + 1]!
-      const b = data[idx + 2]!
-      const inv = 1 / Math.max(0.06, 1 - a)
-
-      const unR = clamp(Math.round((r - a * 255) * inv), 0, 255)
-      const unG = clamp(Math.round((g - a * 255) * inv), 0, 255)
-      const unB = clamp(Math.round((b - a * 255) * inv), 0, 255)
-      data[idx] = unR
-      data[idx + 1] = unG
-      data[idx + 2] = unB
-
-      const clipped = r >= 253 && g >= 253 && b >= 253 && a > 0.35
-      if (a > 0.82 || clipped) {
-        const wCore = clipped ? 0.85 : clamp((a - 0.82) / 0.12, 0, 1)
-        if (wCore > 0.01) {
-          guardedIdx.push(py * pw + px)
-          guardedWeight.push(wCore)
-        }
-      }
-    }
-  }
-
-  // Pass 1b: 1.5px inner boundary seam heal strictly on temporal-video masks
-  // (`alpha > STAR_ALPHA_EPS` only, so outside remains bit-identical `0` delta).
-  if (mask.source !== 'temporal-video') return
-  const innerRimBand = new Uint8Array(pw * ph)
-  for (let py = 0; py < ph; py++) {
-    const my = y0 + py - mask.y
-    const wy = y0 + py - mask.cy
-    for (let px = 0; px < pw; px++) {
-      const mx = x0 + px - mask.x
-      const a = clamp(mask.alpha[my * mask.w + mx]! * strength, 0, STAR_MAX_ALPHA)
-      if (a <= STAR_ALPHA_EPS) continue
-      const wx = x0 + px - mask.cx
-      const normD = Math.pow(Math.abs(wx) / mask.radius, mask.exponent) + Math.pow(Math.abs(wy) / mask.radius, mask.exponent)
-      if (normD >= 0.89) innerRimBand[py * pw + px] = 1
-    }
-  }
-
-  const preSeam = new Uint8ClampedArray(pw * ph * 3)
+function snapshotPatchRgb(data: Uint8ClampedArray, W: number, x0: number, y0: number, pw: number, ph: number): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(pw * ph * 3)
   for (let py = 0; py < ph; py++) {
     for (let px = 0; px < pw; px++) {
       const idx = ((y0 + py) * W + (x0 + px)) * 4
       const s3 = (py * pw + px) * 3
-      preSeam[s3] = data[idx]!
-      preSeam[s3 + 1] = data[idx + 1]!
-      preSeam[s3 + 2] = data[idx + 2]!
+      out[s3] = data[idx]!
+      out[s3 + 1] = data[idx + 1]!
+      out[s3 + 2] = data[idx + 2]!
     }
   }
-  for (let py = 0; py < ph; py++) {
-    for (let px = 0; px < pw; px++) {
-      if (!innerRimBand[py * pw + px]) continue
-      let sumR = 0,
-        sumG = 0,
-        sumB = 0,
-        wSum = 0
-      for (let dy = -2; dy <= 2; dy++) {
-        const ny = py + dy
-        if (ny < 0 || ny >= ph) continue
-        for (let dx = -2; dx <= 2; dx++) {
-          const nx = px + dx
-          if (nx < 0 || nx >= pw) continue
-          if (innerRimBand[ny * pw + nx]) continue
-          const d2 = dx * dx + dy * dy
-          const w = 1 / Math.max(1, d2)
-          const s3 = (ny * pw + nx) * 3
-          sumR += preSeam[s3]! * w
-          sumG += preSeam[s3 + 1]! * w
-          sumB += preSeam[s3 + 2]! * w
-          wSum += w
-        }
-      }
-      if (wSum > 0) {
-        const idx = ((y0 + py) * W + (x0 + px)) * 4
-        // Blend 65% toward clean inside/outside neighbors across the 1px rim (preserves texture while erasing DCT halos)
-        data[idx] = clamp(Math.round(data[idx]! * 0.3 + (sumR / wSum) * 0.7), 0, 255)
-        data[idx + 1] = clamp(Math.round(data[idx + 1]! * 0.3 + (sumG / wSum) * 0.7), 0, 255)
-        data[idx + 2] = clamp(Math.round(data[idx + 2]! * 0.3 + (sumB / wSum) * 0.7), 0, 255)
-      }
-    }
-  }
+  return out
+}
 
-  // Pass 2: localized guided interpolation from adjacent unblended interior star pixels only
+function applyLocalizedCoreGuard(
+  image: RawImageData,
+  mask: StarAlphaMask,
+  strength: number,
+  x0: number,
+  y0: number,
+  pw: number,
+  ph: number,
+  guardedIdx: number[],
+  guardedWeight: number[],
+): void {
   if (guardedIdx.length === 0) return
-  const snapshot = new Uint8ClampedArray(pw * ph * 3)
-  for (let py = 0; py < ph; py++) {
-    for (let px = 0; px < pw; px++) {
-      const idx = ((y0 + py) * W + (x0 + px)) * 4
-      const d = (py * pw + px) * 3
-      snapshot[d] = data[idx]!
-      snapshot[d + 1] = data[idx + 1]!
-      snapshot[d + 2] = data[idx + 2]!
-    }
-  }
+  const { width: W, data } = image
+  const snapshot = snapshotPatchRgb(data, W, x0, y0, pw, ph)
 
   for (let k = 0; k < guardedIdx.length; k++) {
     const pIdx = guardedIdx[k]!
@@ -1217,7 +1131,6 @@ export function removeWithAlphaMap(image: RawImageData, mask: StarAlphaMask, str
         if (nx < 0 || nx >= pw) continue
         const mx = x0 + nx - mask.x
         const na = clamp(mask.alpha[my * mask.w + mx]! * strength, 0, STAR_MAX_ALPHA)
-        // Sample strictly from unblended star pixels or lower-alpha edge inside mask (never a wide rectangle)
         if (na <= STAR_ALPHA_EPS || na > 0.82) continue
         const distW = 1 / (dx * dx + dy * dy)
         const s3 = (ny * pw + nx) * 3
@@ -1237,5 +1150,363 @@ export function removeWithAlphaMap(image: RawImageData, mask: StarAlphaMask, str
       data[idx + 1] = clamp(Math.round(data[idx + 1]! * (1 - wCore) + guideG * wCore), 0, 255)
       data[idx + 2] = clamp(Math.round(data[idx + 2]! * (1 - wCore) + guideB * wCore), 0, 255)
     }
+  }
+}
+
+/**
+ * Build the strict 1.5–2px perimeter rim mask targeting H.264 4:2:0 DCT ringing:
+ * seeds on the hairline ring `0.01 < a < 0.18` (and the outer boundary transition
+ * pixels) and dilates by radius <= 2px, stopping short of the crisp star interior.
+ */
+function buildDilatedRimMask(
+  mask: StarAlphaMask,
+  strength: number,
+  x0: number,
+  y0: number,
+  pw: number,
+  ph: number,
+): { rimMask: Uint8Array; isSeed: Uint8Array; normDist: Float32Array } {
+  const n = pw * ph
+  const isSeed = new Uint8Array(n)
+  const rimMask = new Uint8Array(n)
+  const normDist = new Float32Array(n)
+  const invR = 1 / Math.max(1, mask.radius)
+
+  const alphaAt = (px: number, py: number): number => {
+    if (px < 0 || px >= pw || py < 0 || py >= ph) return 0
+    return clamp(mask.alpha[(y0 + py - mask.y) * mask.w + (x0 + px - mask.x)]! * strength, 0, STAR_MAX_ALPHA)
+  }
+
+  for (let py = 0; py < ph; py++) {
+    const wy = Math.abs(y0 + py - mask.cy) * invR
+    for (let px = 0; px < pw; px++) {
+      const wx = Math.abs(x0 + px - mask.cx) * invR
+      const nd = Math.pow(wx, mask.exponent) + Math.pow(wy, mask.exponent)
+      const i = py * pw + px
+      normDist[i] = nd
+      const a = alphaAt(px, py)
+      const isLowShoulder = a > 0.01 && a < 0.18
+      const touchesOutside =
+        a > STAR_ALPHA_EPS &&
+        (alphaAt(px - 1, py) <= STAR_ALPHA_EPS ||
+          alphaAt(px + 1, py) <= STAR_ALPHA_EPS ||
+          alphaAt(px, py - 1) <= STAR_ALPHA_EPS ||
+          alphaAt(px, py + 1) <= STAR_ALPHA_EPS)
+      if ((isLowShoulder && nd >= 0.78) || (touchesOutside && nd >= 0.84)) {
+        isSeed[i] = 1
+      }
+    }
+  }
+
+  // Dilate seed ring by Euclidean radius <= 2px (captures 1.5–2px H.264 chroma/DCT halo)
+  for (let py = 0; py < ph; py++) {
+    for (let px = 0; px < pw; px++) {
+      if (!isSeed[py * pw + px]) continue
+      for (let dy = -2; dy <= 2; dy++) {
+        const ny = py + dy
+        if (ny < 0 || ny >= ph) continue
+        for (let dx = -2; dx <= 2; dx++) {
+          if (dx * dx + dy * dy > 4) continue
+          const nx = px + dx
+          if (nx < 0 || nx >= pw) continue
+          const ni = ny * pw + nx
+          // Never smear interior wave crests well inside the star
+          if (normDist[ni]! < 0.78) continue
+          rimMask[ni] = 1
+        }
+      }
+    }
+  }
+  return { rimMask, isSeed, normDist }
+}
+
+function applyPerimeterRimPolish(
+  image: RawImageData,
+  x0: number,
+  y0: number,
+  pw: number,
+  ph: number,
+  rimMask: Uint8Array,
+  isSeed: Uint8Array,
+  normDist: Float32Array,
+): void {
+  const { width: W, data } = image
+  const preRim = snapshotPatchRgb(data, W, x0, y0, pw, ph)
+  for (let py = 0; py < ph; py++) {
+    for (let px = 0; px < pw; px++) {
+      const pi = py * pw + px
+      if (!rimMask[pi]) continue
+      let sumR = 0,
+        sumG = 0,
+        sumB = 0,
+        wSum = 0
+      for (let dy = -3; dy <= 3; dy++) {
+        const ny = py + dy
+        if (ny < 0 || ny >= ph) continue
+        for (let dx = -3; dx <= 3; dx++) {
+          const d2 = dx * dx + dy * dy
+          if (d2 === 0 || d2 > 9) continue
+          const nx = px + dx
+          if (nx < 0 || nx >= pw) continue
+          const ni = ny * pw + nx
+          if (rimMask[ni]) continue
+          const w = 1 / (d2 + 0.35)
+          const s3 = ni * 3
+          sumR += preRim[s3]! * w
+          sumG += preRim[s3 + 1]! * w
+          sumB += preRim[s3 + 2]! * w
+          wSum += w
+        }
+      }
+      if (wSum > 0) {
+        const idx = ((y0 + py) * W + (x0 + px)) * 4
+        const blend = isSeed[pi] || normDist[pi]! <= 1.06 ? 0.86 : 0.68
+        data[idx] = clamp(Math.round(data[idx]! * (1 - blend) + (sumR / wSum) * blend), 0, 255)
+        data[idx + 1] = clamp(Math.round(data[idx + 1]! * (1 - blend) + (sumG / wSum) * blend), 0, 255)
+        data[idx + 2] = clamp(Math.round(data[idx + 2]! * (1 - blend) + (sumB / wSum) * blend), 0, 255)
+      }
+    }
+  }
+}
+
+function applyTexturePatchFinish(
+  image: RawImageData,
+  x0: number,
+  y0: number,
+  pw: number,
+  ph: number,
+  workMask: Uint8Array,
+): void {
+  const { width: W, data } = image
+  const src = snapshotPatchRgb(data, W, x0, y0, pw, ph)
+  const valid = new Uint8Array(pw * ph)
+  for (let i = 0; i < valid.length; i++) valid[i] = workMask[i] ? 0 : 1
+
+  const queue: number[] = []
+  for (let i = 0; i < workMask.length; i++) {
+    if (workMask[i]) queue.push(i)
+  }
+
+  // Peel boundary pixels inward (outer 2px rim first, then center core) using 3x3 clean context matching
+  for (let pass = 0; pass < 10 && queue.length > 0; pass++) {
+    const nextQueue: number[] = []
+    const filledNow: Array<{ pi: number; r: number; g: number; b: number }> = []
+    for (const pi of queue) {
+      const py = Math.floor(pi / pw)
+      const px = pi - py * pw
+      let cleanNeighbors = 0
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue
+          const nx = px + dx
+          const ny = py + dy
+          if (nx >= 0 && nx < pw && ny >= 0 && ny < ph && valid[ny * pw + nx]) cleanNeighbors++
+        }
+      }
+      if (cleanNeighbors === 0 && pass < 9) {
+        nextQueue.push(pi)
+        continue
+      }
+
+      let bestCost = Number.POSITIVE_INFINITY
+      let bestR = src[pi * 3]!
+      let bestG = src[pi * 3 + 1]!
+      let bestB = src[pi * 3 + 2]!
+
+      for (let qy = Math.max(1, py - 9); qy <= Math.min(ph - 2, py + 9); qy += 2) {
+        for (let qx = Math.max(1, px - 9); qx <= Math.min(pw - 2, px + 9); qx += 2) {
+          const qi = qy * pw + qx
+          if (!valid[qi]) continue
+          let sad = 0
+          let cnt = 0
+          for (let oy = -1; oy <= 1; oy++) {
+            for (let ox = -1; ox <= 1; ox++) {
+              if (ox === 0 && oy === 0) continue
+              const ax = px + ox
+              const ay = py + oy
+              const bx = qx + ox
+              const by = qy + oy
+              if (ax < 0 || ax >= pw || ay < 0 || ay >= ph || bx < 0 || bx >= pw || by < 0 || by >= ph) continue
+              const ai = ay * pw + ax
+              const bi = by * pw + bx
+              if (!valid[ai] || !valid[bi]) continue
+              sad +=
+                Math.abs(src[ai * 3]! - src[bi * 3]!) +
+                Math.abs(src[ai * 3 + 1]! - src[bi * 3 + 1]!) +
+                Math.abs(src[ai * 3 + 2]! - src[bi * 3 + 2]!)
+              cnt++
+            }
+          }
+          const distPenalty = Math.hypot(qx - px, qy - py) * 1.4
+          const cost = cnt > 0 ? sad / cnt + distPenalty : 1e6 + distPenalty
+          if (cost < bestCost) {
+            bestCost = cost
+            bestR = src[qi * 3]!
+            bestG = src[qi * 3 + 1]!
+            bestB = src[qi * 3 + 2]!
+          }
+        }
+      }
+
+      if (Number.isFinite(bestCost)) {
+        const idx = ((y0 + py) * W + (x0 + px)) * 4
+        const r = clamp(Math.round(src[pi * 3]! * 0.16 + bestR * 0.84), 0, 255)
+        const g = clamp(Math.round(src[pi * 3 + 1]! * 0.16 + bestG * 0.84), 0, 255)
+        const b = clamp(Math.round(src[pi * 3 + 2]! * 0.16 + bestB * 0.84), 0, 255)
+        data[idx] = r
+        data[idx + 1] = g
+        data[idx + 2] = b
+        filledNow.push({ pi, r, g, b })
+      }
+    }
+    for (const f of filledNow) {
+      valid[f.pi] = 1
+      src[f.pi * 3] = f.r
+      src[f.pi * 3 + 1] = f.g
+      src[f.pi * 3 + 2] = f.b
+    }
+    queue.length = 0
+    queue.push(...nextQueue)
+  }
+}
+
+function applySmoothHarmonicFinish(
+  image: RawImageData,
+  x0: number,
+  y0: number,
+  pw: number,
+  ph: number,
+  workMask: Uint8Array,
+): void {
+  const { width: W, data } = image
+  const buf = new Float32Array(pw * ph * 3)
+  for (let py = 0; py < ph; py++) {
+    for (let px = 0; px < pw; px++) {
+      const idx = ((y0 + py) * W + (x0 + px)) * 4
+      const d = (py * pw + px) * 3
+      buf[d] = data[idx]!
+      buf[d + 1] = data[idx + 1]!
+      buf[d + 2] = data[idx + 2]!
+    }
+  }
+
+  for (let iter = 0; iter < 16; iter++) {
+    for (let py = 1; py < ph - 1; py++) {
+      for (let px = 1; px < pw - 1; px++) {
+        const pi = py * pw + px
+        if (!workMask[pi]) continue
+        const up = ((py - 1) * pw + px) * 3
+        const dn = ((py + 1) * pw + px) * 3
+        const lf = (py * pw + px - 1) * 3
+        const rt = (py * pw + px + 1) * 3
+        const d = pi * 3
+        buf[d] = (buf[up]! + buf[dn]! + buf[lf]! + buf[rt]!) * 0.25
+        buf[d + 1] = (buf[up + 1]! + buf[dn + 1]! + buf[lf + 1]! + buf[rt + 1]!) * 0.25
+        buf[d + 2] = (buf[up + 2]! + buf[dn + 2]! + buf[lf + 2]! + buf[rt + 2]!) * 0.25
+      }
+    }
+  }
+
+  for (let py = 0; py < ph; py++) {
+    for (let px = 0; px < pw; px++) {
+      const pi = py * pw + px
+      if (!workMask[pi]) continue
+      const idx = ((y0 + py) * W + (x0 + px)) * 4
+      const d = pi * 3
+      data[idx] = clamp(Math.round(buf[d]!), 0, 255)
+      data[idx + 1] = clamp(Math.round(buf[d + 1]!), 0, 255)
+      data[idx + 2] = clamp(Math.round(buf[d + 2]!), 0, 255)
+    }
+  }
+}
+
+/**
+ * Exact reverse alpha-blending strictly inside the star silhouette with
+ * finish-selectable perimeter & core cleanup:
+ *  - 'optical'  : pure reverse blend + high-alpha core guard (0 outside delta)
+ *  - 'balanced' : reverse blend + strict 1.5–2px H.264 DCT rim-ringing polish
+ *  - 'textured' : reverse blend + local 3x3 texture patch continuity on core + 2px rim
+ *  - 'smooth'   : reverse blend + biharmonic gradient blend on core + 2px rim
+ */
+export function removeWithAlphaMap(
+  image: RawImageData,
+  mask: StarAlphaMask,
+  strength = 1,
+  finish?: StarFinishMode,
+): void {
+  const { width: W, height: H, data } = image
+  const x0 = Math.max(0, mask.x)
+  const y0 = Math.max(0, mask.y)
+  const x1 = Math.min(W, mask.x + mask.w)
+  const y1 = Math.min(H, mask.y + mask.h)
+  if (x1 <= x0 || y1 <= y0) return
+
+  const resolvedFinish: StarFinishMode = finish ?? (mask.source === 'temporal-video' ? 'balanced' : 'optical')
+  const pw = x1 - x0
+  const ph = y1 - y0
+  const guardedIdx: number[] = []
+  const guardedWeight: number[] = []
+  const clippedFlags = new Uint8Array(pw * ph)
+
+  // Pass 1: reverse alpha blend where safe; tag clipped/high-alpha cores
+  for (let py = 0; py < ph; py++) {
+    const my = y0 + py - mask.y
+    for (let px = 0; px < pw; px++) {
+      const mx = x0 + px - mask.x
+      const a = clamp(mask.alpha[my * mask.w + mx]! * strength, 0, STAR_MAX_ALPHA)
+      if (a <= STAR_ALPHA_EPS) continue
+      const idx = ((y0 + py) * W + (x0 + px)) * 4
+      const r = data[idx]!
+      const g = data[idx + 1]!
+      const b = data[idx + 2]!
+      const inv = 1 / Math.max(0.06, 1 - a)
+
+      data[idx] = clamp(Math.round((r - a * 255) * inv), 0, 255)
+      data[idx + 1] = clamp(Math.round((g - a * 255) * inv), 0, 255)
+      data[idx + 2] = clamp(Math.round((b - a * 255) * inv), 0, 255)
+
+      const clipped = r >= 253 && g >= 253 && b >= 253 && a > 0.35
+      if (clipped) clippedFlags[py * pw + px] = 1
+      if (a > 0.82 || clipped) {
+        const wCore = clipped ? 0.85 : clamp((a - 0.82) / 0.12, 0, 1)
+        if (wCore > 0.01) {
+          guardedIdx.push(py * pw + px)
+          guardedWeight.push(wCore)
+        }
+      }
+    }
+  }
+
+  if (resolvedFinish === 'optical') {
+    applyLocalizedCoreGuard(image, mask, strength, x0, y0, pw, ph, guardedIdx, guardedWeight)
+    return
+  }
+
+  const { rimMask, isSeed, normDist } = buildDilatedRimMask(mask, strength, x0, y0, pw, ph)
+  if (resolvedFinish === 'balanced') {
+    applyLocalizedCoreGuard(image, mask, strength, x0, y0, pw, ph, guardedIdx, guardedWeight)
+    applyPerimeterRimPolish(image, x0, y0, pw, ph, rimMask, isSeed, normDist)
+    return
+  }
+
+  const workMask = new Uint8Array(rimMask)
+  const coreThresh = resolvedFinish === 'smooth' ? 0.46 : 0.40
+  for (let py = 0; py < ph; py++) {
+    const my = y0 + py - mask.y
+    for (let px = 0; px < pw; px++) {
+      const pi = py * pw + px
+      const mx = x0 + px - mask.x
+      const a = clamp(mask.alpha[my * mask.w + mx]! * strength, 0, STAR_MAX_ALPHA)
+      if (a <= STAR_ALPHA_EPS) continue
+      if (normDist[pi]! <= coreThresh || a > 0.76 || clippedFlags[pi]) {
+        workMask[pi] = 1
+      }
+    }
+  }
+
+  if (resolvedFinish === 'textured') {
+    applyTexturePatchFinish(image, x0, y0, pw, ph, workMask)
+  } else {
+    applySmoothHarmonicFinish(image, x0, y0, pw, ph, workMask)
   }
 }

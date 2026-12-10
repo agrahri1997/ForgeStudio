@@ -5,7 +5,7 @@
 import type { VideoDoc, VideoClip, Overlay, Caption } from '@/engine/projects/schema'
 import { clipAt, clipOpacityAt, activeOverlays, activeCaptions, safeAreas } from './timeline-model'
 import { roundRect } from '@/engine/image/render'
-import { removeWithAlphaMap, type StarAlphaMask } from '@/engine/watermark/star-alpha'
+import { removeWithAlphaMap, type StarAlphaMask, type StarFinishMode } from '@/engine/watermark/star-alpha'
 
 export type FrameSource = CanvasImageSource & {
   width: number
@@ -31,7 +31,7 @@ export interface DrawFrameOptions {
   /** Function that processes a region of the canvas (inpainting). */
   processRegion?: VideoFrameProcessRegion
   /** Precision optical star-mask removal (applied strictly on star patch pixels). */
-  starMask?: { mask: StarAlphaMask; strength: number } | null
+  starMask?: { mask: StarAlphaMask; strength: number; finish?: StarFinishMode } | null
   /** Show action/title safe guides label */
   isPreview?: boolean
 }
@@ -109,6 +109,7 @@ export function drawVideoFrame(
         { data: patch.data, width: mw, height: mh },
         { ...mask, x: 0, y: 0, w: mw, h: mh, cx: mask.cx - mx0, cy: mask.cy - my0, alpha: localAlpha },
         strength,
+        opts.starMask.finish,
       )
       ctx.putImageData(patch, mx0, my0)
     }

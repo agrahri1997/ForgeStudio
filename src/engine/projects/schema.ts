@@ -272,6 +272,8 @@ export const watermarkDocSchema = z.object({
   authorizedAt: z.number().int().positive().nullable(),
   /** v1.2.0 detection mode: auto star-mask, guided fine-tune, or manual box region */
   detectionMode: z.enum(['auto', 'guided', 'manual']).optional(),
+  /** Optical reverse-blending finish preset */
+  starFinish: z.enum(['balanced', 'optical', 'textured', 'smooth']).optional(),
   /** Optional user fine-tune adjustments over the auto-detected sparkle matte */
   starAdjustment: z
     .object({
