@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { ShieldCheck, Activity, HardDrive, Cpu } from 'lucide-react'
 import { Button, Dialog } from '@/design-system/components'
 import { mediaResourceManager, type QuotaStatus, type ResourceSnapshot } from '@/engine/resources/manager'
+import { detectRenderBackend, type BackendCapability } from '@/engine/render/backend'
 import { useAppStore } from './app-store'
 
 function fmtMb(bytes: number): string {
@@ -17,11 +18,13 @@ export function TelemetryPill({ inStudio }: { inStudio: boolean }) {
   const [open, setOpen] = useState(false)
   const [snap, setSnap] = useState<ResourceSnapshot>(() => mediaResourceManager.snapshot())
   const [quota, setQuota] = useState<QuotaStatus | null>(null)
+  const [backend, setBackend] = useState<BackendCapability | null>(null)
   const caps = useAppStore((s) => s.capabilities)
 
   useEffect(() => {
     if (!open) return
     void mediaResourceManager.getQuotaStatus().then(setQuota)
+    void detectRenderBackend().then(setBackend)
     const id = setInterval(() => {
       setSnap(mediaResourceManager.snapshot())
     }, 1000)
@@ -96,7 +99,7 @@ export function TelemetryPill({ inStudio }: { inStudio: boolean }) {
               <Cpu size={14} aria-hidden /> Compute &amp; Encode
             </div>
             <p className="mt-1 text-lg font-semibold">
-              {caps?.webCodecs ? 'WebCodecs Ready' : 'Canvas2D Mode'}
+              {backend ? backend.kind.toUpperCase() : 'Detecting…'} · {caps?.webCodecs ? 'WebCodecs' : 'Canvas2D'}
             </p>
             <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
               GPU resets: {snap.gpuDeviceLostCount} · OPFS: {caps?.opfs ? 'Yes' : 'Fallback'}

@@ -4,6 +4,15 @@ All notable changes to ForgeStudio are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-10
+
+### Added
+- **Transactional CommandBus & Media Resource Manager (`src/engine/commands/`, `src/engine/resources/`):** Shared Zod-validated command bus (`previewDiff`, `runTransaction`, atomic state rollback, guaranteed `finally` scratch cleanup, explicit `externalRollback` boundary), LRU bitmap/proxy memory manager (`24` bitmaps / `128 MB` budget), OPFS scratch cleanup, `navigator.storage.estimate()` quota telemetry, and GPU device-loss recovery signals.
+- **Unified Scene Graph v1.0 & Hardened Open Creative Workflow Standard (`src/engine/scene/`, `src/engine/workflows/`):** Declarative schemas (`.fstemplate.json`, `.fsrecipe.json`, `.fsprofile.json`, `.fsreport.json`) with `v0.9 -> v1.0` migration, DAG cycle rejection, XSS/URL/traversal fuzz guards (`4096` max nodes, `16` max depth, `2 MB` max size), 4 editable built-in templates with live hover previews (`TemplateGalleryModal`), deterministic `Visual-to-Code` compiler (`projectToRecipe` / `commandsToRecipe`), and local `Batch Recipe Runner` (`RecipeRunnerModal`) with artifact-verified checkpoint resume & `.fsreport.json` output.
+- **Broadcast-Grade Audio DSP & Pre-Export Media Quality Gate (`src/engine/audio/dsp.ts`, `src/engine/qa/quality-gate.ts`):** Two-pass streaming ITU-R BS.1770-4 K-weighted integrated loudness (`-14 / -16 / -23 LUFS`), continuous 4x Lanczos-4 polyphase oversampled `-1.0 dBTP` true-peak limiter across `10s` export windows, RMS silence detection & non-destructive ripple splitting, decoded audio waveforms, Spring Zoom Keyframes across both preview & export, NLE `J/K/L/S` shortcuts, collapsible inspector, and pre-export black/frozen/clipping/profile QA checks.
+- **Progressive Multi-Backend Compositor (`src/engine/render/backend.ts`):** `WebGPU -> WebGL2 -> Canvas2D` auto-detection with automatic device-loss fallback cleanly wired to `SceneCompositor` and clickable live Privacy & Resource Telemetry Pill (`0 external calls`).
+- **Command Palette (`Cmd/Ctrl + K`):** Global quick launcher for Studio routing, templates, batch recipes, and transactional `CommandBus` edits with 1-click Undo.
+
 ## [1.2.0] - 2026-12-10
 
 ### Added

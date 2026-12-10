@@ -25,6 +25,7 @@ import {
   audioGainAt,
 } from '@/engine/video/timeline-model'
 import { drawVideoFrame, type FrameSource } from '@/engine/video/video-frame'
+import { SceneCompositor, detectRenderBackend } from '@/engine/render/backend'
 import type { StarAlphaMask, StarFinishMode } from '@/engine/watermark/star-alpha'
 import { exportVideo, ExportError, preflightExport, type VideoExportResult, type PreflightResult } from '@/engine/video/export'
 import { detectSilenceIntervals, buildNonSilentClips, computeWaveformPeaks } from '@/engine/audio/dsp'
@@ -254,6 +255,17 @@ export function VideoStudio() {
   const lastTickRef = useRef<number>(0)
   const playheadRef = useRef<number>(0)
   const timelineRef = useRef<HTMLDivElement>(null)
+  const compositorRef = useRef<SceneCompositor | null>(null)
+
+  useEffect(() => {
+    const comp = new SceneCompositor()
+    compositorRef.current = comp
+    void detectRenderBackend().then((cap) => comp.setBackend(cap.kind))
+    return () => {
+      comp.dispose()
+      compositorRef.current = null
+    }
+  }, [])
 
   const activeProject = project?.kind === 'video' ? project : null
   const doc = activeProject?.videoDoc ?? null
@@ -305,7 +317,8 @@ export function VideoStudio() {
         const el = await getVideoEl(at.clip.assetId)
         if (el) source = await seekVideo(el, at.clip.inPoint + (t - at.startsAt))
       }
-      drawVideoFrame(
+      const renderFn = compositorRef.current ? compositorRef.current.renderFrame.bind(compositorRef.current) : drawVideoFrame
+      renderFn(
         ctx,
         doc,
         t,
