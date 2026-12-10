@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import type { ImageDoc, Layer, Adjustments } from '@/engine/projects/schema'
 import type { ImageExportFormat } from '@/engine/image/render'
 import { exportImageDoc, verifyImageBlob } from '@/engine/image/render'
-import { Button, Dialog, Slider, Select, Field, Tabs } from '@/design-system/components'
+import { Button, Dialog, Slider, Select, Field, Tabs, ForgeSocialCallout } from '@/design-system/components'
 import { useAppStore } from '@/app/app-store'
 import { useProjectStore } from '@/app/project-store'
 import { downloadBlob, safeFilename, formatBytes } from '@/shared/utils'
@@ -40,7 +40,7 @@ export function ImageInspector({
   tab: controlledTab,
   onTabChange,
 }: {
-  doc: ImageDoc
+  doc: ImageDoc | null
   selectedLayerId: string | null
   onSelectLayer: (id: string | null) => void
   hasSource: boolean
@@ -54,7 +54,9 @@ export function ImageInspector({
   const [internalTab, setInternalTab] = useState('adjust')
   const tab = controlledTab ?? internalTab
   const setTab = onTabChange ?? setInternalTab
-  const selectedLayer = doc.layers.find((l) => l.id === selectedLayerId) ?? null
+  const layers = doc?.layers ?? []
+  const selectedLayer = layers.find((l) => l.id === selectedLayerId) ?? null
+  const controlsEnabled = hasSource && !!doc
 
   return (
     <aside
@@ -68,50 +70,65 @@ export function ImageInspector({
         onValueChange={setTab}
         items={[
           { value: 'adjust', label: 'Adjust' },
-          { value: 'layers', label: `Layers (${doc.layers.length})` },
+          { value: 'layers', label: `Layers (${layers.length})` },
         ]}
       >
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+          {!controlsEnabled ? (
+            <p
+              className="mb-3 rounded-lg border p-2.5 text-xs"
+              style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)', color: 'var(--muted-foreground)' }}
+            >
+              Import an image to enable adjustments, crop, and annotation layers.
+            </p>
+          ) : null}
           {tab === 'adjust' ? (
             <div>
-              {ADJUSTMENTS.map((a) => (
-                <div key={a.key} className="mb-3">
-                  <div className="mb-1 flex items-center justify-between">
-                    <label className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                      {a.label}
-                    </label>
-                    <button
-                      className="text-xs underline"
-                      style={{ color: 'var(--muted-foreground)', visibility: doc.adjustments[a.key] !== 0 ? 'visible' : 'hidden' }}
-                      onClick={() =>
+              {ADJUSTMENTS.map((a) => {
+                const value = doc?.adjustments[a.key] ?? 0
+                return (
+                  <div key={a.key} className="mb-3">
+                    <div className="mb-1 flex items-center justify-between">
+                      <label className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                        {a.label}
+                      </label>
+                      <button
+                        className="text-xs underline disabled:cursor-not-allowed disabled:opacity-40"
+                        disabled={!controlsEnabled}
+                        style={{ color: 'var(--muted-foreground)', visibility: value !== 0 ? 'visible' : 'hidden' }}
+                        onClick={() =>
+                          mutate((d) => {
+                            if (d.imageDoc) d.imageDoc.adjustments[a.key] = 0
+                          })
+                        }
+                      >
+                        reset
+                      </button>
+                    </div>
+                    <Slider
+                      ariaLabel={a.label}
+                      min={a.min}
+                      max={a.max}
+                      step={a.step}
+                      value={value}
+                      disabled={!controlsEnabled}
+                      onValueChange={(v) =>
                         mutate((d) => {
-                          d.imageDoc!.adjustments[a.key] = 0
+                          if (d.imageDoc) d.imageDoc.adjustments[a.key] = v
                         })
                       }
-                    >
-                      reset
-                    </button>
+                    />
                   </div>
-                  <Slider
-                    ariaLabel={a.label}
-                    min={a.min}
-                    max={a.max}
-                    step={a.step}
-                    value={doc.adjustments[a.key]}
-                    onValueChange={(v) =>
-                      mutate((d) => {
-                        d.imageDoc!.adjustments[a.key] = v
-                      })
-                    }
-                  />
-                </div>
-              ))}
+                )
+              })}
               <Button
                 variant="ghost"
                 small
+                disabled={!controlsEnabled}
                 onClick={() =>
                   mutate((d) => {
-                    const adj = d.imageDoc!.adjustments
+                    if (!d.imageDoc) return
+                    const adj = d.imageDoc.adjustments
                     for (const a of ADJUSTMENTS) adj[a.key] = 0
                   })
                 }
@@ -121,13 +138,15 @@ export function ImageInspector({
             </div>
           ) : (
             <div>
-              {doc.layers.length === 0 ? (
+              {layers.length === 0 ? (
                 <p className="px-1 py-6 text-center text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                  No layers yet. Use the tools on the left to add text, shapes, arrows, blurs and terminal overlays.
+                  {controlsEnabled
+                    ? 'No layers yet. Use the tools on the left to add text, shapes, arrows, blurs and terminal overlays.'
+                    : 'Layers will appear here once you import an image and add annotations.'}
                 </p>
               ) : (
                 <ul className="mb-3 flex flex-col gap-1">
-                  {doc.layers
+                  {layers
                     .map((l, i) => ({ l, i }))
                     .reverse()
                     .map(({ l, i }) => (
@@ -175,13 +194,13 @@ export function ImageInspector({
                           aria-label={`Move ${l.name} up`}
                           className="rounded p-1"
                           style={{ color: 'var(--muted-foreground)' }}
-                          disabled={i === doc.layers.length - 1}
+                          disabled={i === layers.length - 1}
                           onClick={() =>
                             mutate((d) => {
-                              const layers = d.imageDoc!.layers
-                              const j = layers.findIndex((x) => x.id === l.id)
-                              if (j >= 0 && j < layers.length - 1) {
-                                ;[layers[j], layers[j + 1]] = [layers[j + 1]!, layers[j]!]
+                              const docLayers = d.imageDoc!.layers
+                              const j = docLayers.findIndex((x) => x.id === l.id)
+                              if (j >= 0 && j < docLayers.length - 1) {
+                                ;[docLayers[j], docLayers[j + 1]] = [docLayers[j + 1]!, docLayers[j]!]
                               }
                             })
                           }
@@ -195,10 +214,10 @@ export function ImageInspector({
                           disabled={i === 0}
                           onClick={() =>
                             mutate((d) => {
-                              const layers = d.imageDoc!.layers
-                              const j = layers.findIndex((x) => x.id === l.id)
+                              const docLayers = d.imageDoc!.layers
+                              const j = docLayers.findIndex((x) => x.id === l.id)
                               if (j > 0) {
-                                ;[layers[j], layers[j - 1]] = [layers[j - 1]!, layers[j]!]
+                                ;[docLayers[j], docLayers[j - 1]] = [docLayers[j - 1]!, docLayers[j]!]
                               }
                             })
                           }
@@ -232,7 +251,7 @@ export function ImageInspector({
       </Tabs>
 
       <div className="border-t p-3" style={{ borderColor: 'var(--border)' }}>
-        <Button variant="primary" className="w-full" onClick={onExport} disabled={!hasSource}>
+        <Button variant="primary" className="w-full" onClick={onExport} disabled={!controlsEnabled}>
           <Upload size={14} aria-hidden /> Export image
         </Button>
       </div>
@@ -703,18 +722,21 @@ export function ImageExportDialog({
         </Field>
       ) : null}
       {result ? (
-        <div
-          className="rounded-lg border p-3 text-sm"
-          style={{ borderColor: result.verified ? 'var(--success)' : 'var(--danger)', background: 'var(--surface-muted)' }}
-          role="status"
-        >
-          <p className="mb-1 font-medium">
-            {result.verified ? '✓ Verified output' : '✗ Verification failed'}
-          </p>
-          <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-            {result.width}×{result.height}px · {formatBytes(result.blob.size)} · decoded successfully after encoding.
-          </p>
-        </div>
+        <>
+          <div
+            className="rounded-lg border p-3 text-sm"
+            style={{ borderColor: result.verified ? 'var(--success)' : 'var(--danger)', background: 'var(--surface-muted)' }}
+            role="status"
+          >
+            <p className="mb-1 font-medium">
+              {result.verified ? '✓ Verified output' : '✗ Verification failed'}
+            </p>
+            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+              {result.width}×{result.height}px · {formatBytes(result.blob.size)} · decoded successfully after encoding.
+            </p>
+          </div>
+          <ForgeSocialCallout />
+        </>
       ) : null}
       <p className="hint mt-3">
         The source file is never modified. Exports are new files. The output is re-decoded after encoding to verify

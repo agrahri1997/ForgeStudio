@@ -157,7 +157,7 @@ export function Slider({
 }) {
   return (
     <SliderPrimitive.Root
-      className="relative flex h-5 w-full touch-none select-none items-center"
+      className="relative flex h-5 w-full touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
       value={[value]}
       min={min}
       max={max}
@@ -351,5 +351,34 @@ export function ConfirmDialog({
         {message}
       </p>
     </Dialog>
+  )
+}
+
+/* --------------------------- ForgeSocial CTA Card ------------------------- */
+
+export function ForgeSocialCallout() {
+  return (
+    <a
+      href="https://www.forgegrowai.com/"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="panel mt-3 flex items-center justify-between gap-3 p-3 text-left transition-colors hover:border-[var(--accent)]"
+      style={{ textDecoration: 'none' }}
+    >
+      <div className="min-w-0">
+        <p className="text-xs font-semibold" style={{ color: 'var(--foreground)' }}>
+          Ready to schedule &amp; publish?
+        </p>
+        <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+          Cross-post to Reels, Shorts, LinkedIn &amp; X with{' '}
+          <span className="font-semibold" style={{ color: 'var(--accent-strong)' }}>
+            ForgeSocial
+          </span>
+        </p>
+      </div>
+      <span className="shrink-0 text-xs font-semibold" style={{ color: 'var(--accent-strong)' }} aria-hidden>
+        →
+      </span>
+    </a>
   )
 }

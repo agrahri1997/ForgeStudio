@@ -4,6 +4,20 @@ All notable changes to ForgeStudio are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-10
+
+### Added
+- **Unlocked Left Rail & Direct Studio Routing:** Reordered studio navigation to **Home**, **Watermark**, **Video**, **Image**, **GIF** with zero disabled states; unbacked studio navigation saves active work via `flushSave()` and renders studio empty states without polluting IndexedDB (`ensureStudioProject()` only persists when media/work begins).
+- **Flagship Watermark Studio (`Images` | `Videos`):** Prominent segmented mode toggle with discard confirmation when loaded, interactive draggable **Split** comparison slider (`Split` | `Before / after` | `Original` | `Result`), bottom-right `Gemini image mark` (`x: 0.89, y: 0.87`) + `Veo / Flow video mark` (`x: 0.86, y: 0.87`) + `Bottom-left mark` presets, video frame scrubber slider (`decodeVideoPreviewFrame`), mobile `<768px` Video RAM advisory banner, and verified offline/local direct MP4/WebM export.
+- **Showcase Home & ForgeSocial Loop:** Balanced `3×2` 6-card workflow grid (removing the orphan 7th card), local-only inline SVG/CSS interactive Before/After preview card, widened `max-w-6xl` Settings view, custom transparent ForgeStudio brand squircle icon & favicons (`public/icons/`), `Midnight Graphite` neutral dark-mode palette (`#111318` / `#1F232C` / warm ivory `#F1F0EC` / champagne `#D5B58C` / copper `#E47C55`), clickable `by ForgeGrow AI` (`https://www.forgegrowai.com/`) and GitHub repo links, canonical `https://studio.forgegrowai.com` metadata, and `<ForgeSocialCallout />` on verified export completion panels across all four studios with zero external network requests.
+- **GitHub CI Fix:** Added `python3-pil` to `.github/workflows/ci.yml` so headless Ubuntu E2E pixel zone verification runs cleanly alongside `ffmpeg`.
+
+### Fixed
+- **Video Studio Viewport Fit (`1366×768` / `1280×720`) & Mobile Layout:** Replaced empty black `<canvas>` with a guided empty preview stage, constrained preview canvas via `min-h-0 flex-1` + `overflow-y-auto lg:overflow-hidden` so Preview + Transport + Timeline track + Inspector remain reachable above the fold at 100% zoom, wrapped custom `.badge`/component rules in `@layer components` to fix mobile header wrapping/overlap, fixed `StudioHeader` `Save` accessible name, capped visible toasts at 2 (`3200 ms`), and offset `0s` ruler tick from playhead handle.
+- **Image Studio & GIF Maker Empty Stages:** Replaced Image Studio full-viewport empty checkerboard void with a neutral stage and scoped checkerboard only to active loaded images, disabled empty-state adjustment sliders, and centered GIF Maker's empty onboarding card.
+- **Watermark `Patch Match` Engine Defect (`patchPass`):** Fixed masked-block context skipping so `Patch Match` scores outer context halo + diffused guide pixels cleanly and produces measurably distinct output from `Diffusion`.
+- **Video Studio Live `<video>` Preview (`drawVideoFrame`):** Fixed `0/0 = NaN` height computation when rendering `HTMLVideoElement` frames with unset `width`/`height` HTML attributes by resolving intrinsic `videoWidth`/`videoHeight` (`VID-PREVIEW-01`).
+
 ## [1.0.1] - 2026-12-10
 
 ### Added

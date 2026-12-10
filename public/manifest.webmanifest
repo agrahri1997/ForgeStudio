@@ -5,11 +5,16 @@
   "start_url": "/",
   "display": "standalone",
   "background_color": "#F8F6EE",
-  "theme_color": "#2E3A2F",
+  "theme_color": "#181B22",
   "icons": [
     {
       "src": "/icons/favicon-32.png",
       "sizes": "32x32",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/brand-mark-64.png",
+      "sizes": "64x64",
       "type": "image/png"
     },
     {

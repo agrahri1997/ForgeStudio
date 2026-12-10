@@ -13,6 +13,10 @@ import { deflateSync } from 'node:zlib'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const outDir = join(root, 'public', 'icons')
+if (!process.argv.includes('--force-procedural')) {
+  console.log('Custom ForgeStudio brand icons are checked into public/icons/. Pass --force-procedural to regenerate procedural fallbacks.')
+  process.exit(0)
+}
 mkdirSync(outDir, { recursive: true })
 
 /* ------------------------------ PNG encoding ------------------------------ */

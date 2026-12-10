@@ -50,7 +50,7 @@ const zipPath = join(outDir, zipName)
 
 const EXCLUDE_DIRS = new Set([
   'node_modules', 'dist', '.git', 'playwright-report', 'test-results',
-  '.tmp', '.tmp-packager-test', '.vercel', '.planning', 'coverage', '.vite', '.cache',
+  '.tmp', '.tmp-packager-test', '.vercel', '.planning', 'coverage', '.vite', '.cache', 'artifacts',
 ])
 const EXCLUDE_FILES = new Set([
   '.DS_Store', 'Thumbs.db', 'tsconfig.tsbuildinfo', '.env', '.env.local', 'node_modules',

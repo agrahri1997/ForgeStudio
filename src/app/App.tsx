@@ -94,32 +94,58 @@ export function App() {
 
   const inStudio = route.view !== 'hub' && route.view !== 'settings'
 
+  const STUDIO_NAV = [
+    ['hub', House, 'Home'],
+    ['watermark', Eraser, 'Watermark'],
+    ['video', Clapperboard, 'Video'],
+    ['image', ImageIcon, 'Image'],
+    ['gif', Film, 'GIF'],
+  ] as const
+
   return (
     <TooltipRoot>
       <div className="flex h-full flex-col" style={{ background: 'var(--background)', color: 'var(--foreground)' }}>
         {/* ------------------------- Top bar ------------------------- */}
         <header
-          className="flex min-h-12 shrink-0 flex-wrap items-center gap-3 border-b px-3 py-1"
+          className="flex min-h-12 shrink-0 items-center gap-2 border-b px-3 py-1 sm:gap-3"
           style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
         >
-          <button
-            className="flex items-center gap-2 rounded-lg px-2 py-1 font-semibold"
-            onClick={() => navigate({ view: 'hub' })}
-            aria-label="ForgeStudio home"
-            style={{ color: 'var(--foreground)' }}
-          >
-            <Clapperboard size={18} style={{ color: 'var(--accent)' }} aria-hidden />
-            <span className="hidden text-[15px] tracking-tight min-[420px]:inline">ForgeStudio</span>
-            <span className="hidden text-xs font-normal sm:inline" style={{ color: 'var(--muted-foreground)' }}>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              className="flex items-center gap-2 rounded-lg px-2 py-1 font-semibold"
+              onClick={() => navigate({ view: 'hub' })}
+              aria-label="ForgeStudio home"
+              style={{ color: 'var(--foreground)' }}
+            >
+              <picture className="shrink-0">
+                <source srcSet="/icons/brand-mark-64.webp" type="image/webp" />
+                <img
+                  src="/icons/brand-mark-64.png"
+                  alt=""
+                  width={24}
+                  height={24}
+                  className="h-6 w-6 rounded-md object-contain"
+                  aria-hidden="true"
+                />
+              </picture>
+              <span className="hidden text-[15px] tracking-tight min-[420px]:inline">ForgeStudio</span>
+            </button>
+            <a
+              href="https://www.forgegrowai.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden rounded px-1 py-0.5 text-xs font-normal hover:underline sm:inline"
+              style={{ color: 'var(--muted-foreground)' }}
+            >
               by ForgeGrow AI
-            </span>
-          </button>
+            </a>
+          </div>
 
           {inStudio ? <StudioHeader /> : null}
 
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
             <span
-              className="badge hidden md:inline-flex"
+              className={`badge ${inStudio ? 'hidden lg:inline-flex' : 'hidden md:inline-flex'}`}
               title="All processing happens in your browser. Your media never leaves this device."
             >
               <ShieldCheck size={12} aria-hidden /> Local &amp; private
@@ -166,31 +192,17 @@ export function App() {
             style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
             aria-label="Studios"
           >
-            {(
-              [
-                ['hub', House, 'Home'],
-                ['image', ImageIcon, 'Image'],
-                ['video', Clapperboard, 'Video'],
-                ['gif', Film, 'GIF'],
-                ['watermark', Eraser, 'Cleanup'],
-              ] as const
-            ).map(([view, Icon, label]) => (
+            {STUDIO_NAV.map(([view, Icon, label]) => (
               <button
                 key={view}
                 className="rail-btn"
                 data-active={route.view === view}
-                onClick={() => navigate({ view } as never)}
+                onClick={() => {
+                  void useProjectStore.getState().flushSave()
+                  navigate({ view })
+                }}
                 aria-current={route.view === view ? 'page' : undefined}
-                disabled={view !== 'hub' && (!project || project.kind !== view)}
-                title={
-                  view === 'hub'
-                    ? 'Project home'
-                    : !project
-                      ? `Open ${label} studio (requires an open project)`
-                      : project.kind !== view
-                        ? `Active project uses ${project.kind} studio — return to Home to switch projects`
-                        : `Open ${label} studio`
-                }
+                title={view === 'hub' ? 'Project home' : `Open ${label} studio`}
               >
                 <Icon size={17} aria-hidden />
                 <span className="hidden lg:inline">{label}</span>
@@ -203,7 +215,7 @@ export function App() {
             </div>
           </nav>
 
-          <main className="min-w-0 flex-1 overflow-hidden">
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <ErrorBoundary onResetToHub={() => navigate({ view: 'hub' })}>
               {route.view === 'hub' ? <ProjectHub /> : null}
               {route.view === 'image' ? <ImageStudio /> : null}
@@ -217,26 +229,28 @@ export function App() {
 
         {/* Compact mobile navigation (<768px) */}
         <nav
-          className="flex shrink-0 items-center justify-around border-t px-2 py-1 md:hidden"
+          className="flex shrink-0 items-center justify-around border-t px-1 py-1 md:hidden"
           style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
           aria-label="Mobile navigation"
         >
-          <button
-            className="btn-ghost px-2 py-1 text-xs"
-            onClick={() => navigate({ view: 'hub' })}
-            aria-current={route.view === 'hub' ? 'page' : undefined}
-          >
-            <House size={14} aria-hidden /> Home
-          </button>
-          {project ? (
+          {STUDIO_NAV.map(([view, Icon, label]) => (
             <button
-              className="btn-ghost px-2 py-1 text-xs"
-              onClick={() => navigate(routeForKind(project.kind))}
-              aria-current={route.view === project.kind ? 'page' : undefined}
+              key={view}
+              className="btn-ghost flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium"
+              style={{
+                color: route.view === view ? 'var(--foreground)' : 'var(--muted-foreground)',
+                background: route.view === view ? 'var(--surface-hover)' : 'transparent',
+              }}
+              onClick={() => {
+                void useProjectStore.getState().flushSave()
+                navigate({ view })
+              }}
+              aria-current={route.view === view ? 'page' : undefined}
             >
-              <Clapperboard size={14} aria-hidden /> Active Studio
+              <Icon size={13} aria-hidden />
+              <span>{label}</span>
             </button>
-          ) : null}
+          ))}
         </nav>
 
         {/* ------------------------- Toasts ------------------------- */}

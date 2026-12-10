@@ -79,8 +79,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   toast: (kind, message, detail) => {
     const id = uid('toast')
-    set((s) => ({ toasts: [...s.toasts, { id, kind, message, detail }] }))
-    const ttl = kind === 'error' ? 9000 : 4500
+    set((s) => ({ toasts: [...s.toasts, { id, kind, message, detail }].slice(-2) }))
+    const ttl = kind === 'error' ? 9000 : 3200
     setTimeout(() => {
       set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }))
     }, ttl)

@@ -56,42 +56,44 @@
 }
 
 .dark {
-  --background: #151b17;
-  --surface: #202923;
-  --surface-muted: #1b231e;
-  --surface-hover: #2a352d;
-  --foreground: #f8f6ee;
-  --muted-foreground: #aeb8ac;
-  --primary: #a3b894;
-  --primary-foreground: #17211b;
-  --primary-hover: #b3c8a5;
-  --secondary: #6b7f5b;
-  --secondary-strong: #a3b894;
-  --secondary-foreground: #17211b;
-  --accent: #e08a6b;
-  --accent-strong: #f0a183;
-  --accent-foreground: #241511;
-  --accent-hover: #f5b09a;
-  --border: #455247;
-  --border-strong: #758776;
-  --focus-ring: #a3b894;
-  --danger: #ff8a70;
-  --danger-foreground: #2a120c;
-  --danger-muted-bg: #3b241c;
-  --warning: #e8c268;
-  --warning-muted-bg: #3a2f1a;
-  --success: #8fcb9e;
-  --success-muted-bg: #1f3124;
-  --info: #9ec9e0;
-  --canvas-void: #101511;
-  --timeline-track: #1c241f;
-  --timeline-clip: #8fa67f;
-  --timeline-clip-text: #10160f;
-  --overlay-clip: #d98d6e;
-  --overlay-clip-text: #241511;
-  --audio-clip: #a493c2;
-  --audio-clip-text: #171122;
-  --selection: rgba(224, 138, 107, 0.32);
+  /* Midnight Graphite — neutral charcoal surfaces, warm ivory text,
+     champagne highlights, and ForgeGrow copper accents */
+  --background: #111318;
+  --surface: #1f232c;
+  --surface-muted: #181b22;
+  --surface-hover: #2a303c;
+  --foreground: #f1f0ec;
+  --muted-foreground: #a5aab5;
+  --primary: #d5b58c;
+  --primary-foreground: #14161b;
+  --primary-hover: #e2c5a0;
+  --secondary: #4e586b;
+  --secondary-strong: #b8c1d1;
+  --secondary-foreground: #14161b;
+  --accent: #e47c55;
+  --accent-strong: #ef9673;
+  --accent-foreground: #1c100b;
+  --accent-hover: #f5aa8b;
+  --border: #303642;
+  --border-strong: #6d778c;
+  --focus-ring: #d5b58c;
+  --danger: #f2826d;
+  --danger-foreground: #1e0e0b;
+  --danger-muted-bg: #321c1a;
+  --warning: #e5be67;
+  --warning-muted-bg: #302716;
+  --success: #74c69d;
+  --success-muted-bg: #172a22;
+  --info: #8ec5e8;
+  --canvas-void: #0b0d11;
+  --timeline-track: #171a21;
+  --timeline-clip: #cdb088;
+  --timeline-clip-text: #14161b;
+  --overlay-clip: #e38764;
+  --overlay-clip-text: #1c100b;
+  --audio-clip: #969ec9;
+  --audio-clip-text: #11131d;
+  --selection: rgba(213, 181, 140, 0.28);
   --shadow-color: 0 0 0;
 }
 
@@ -180,6 +182,7 @@ body {
 
 /* ======================= Component classes ======================= */
 
+@layer components {
 .btn {
   display: inline-flex;
   align-items: center;
@@ -259,6 +262,9 @@ body {
   border: 1px solid var(--border);
   border-radius: var(--radius-tile);
 }
+.panel[data-selected="true"] {
+  border-color: var(--primary);
+}
 
 .input {
   width: 100%;
@@ -329,6 +335,7 @@ body {
   font-size: 0.625rem;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 .rail-btn:hover:not(:disabled) {
   background: var(--surface-hover);
@@ -369,6 +376,7 @@ body {
   font-size: 0.75rem;
   overflow: hidden;
   cursor: grab;
+  transition: filter 120ms ease, box-shadow 120ms ease;
 }
 .clip-block[data-selected="true"] {
   outline: 2px solid var(--focus-ring);
@@ -428,4 +436,64 @@ body {
   color: var(--muted-foreground);
   font-size: 0.6875rem;
   font-family: var(--font-mono);
+}
+
+/* Midnight Graphite dark surface & active-state polish */
+.dark .panel {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+.dark button.panel {
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.dark button.panel:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.dark .panel[data-selected="true"] {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px rgba(213, 181, 140, 0.28), 0 2px 8px rgba(0, 0, 0, 0.36);
+}
+.dark .btn-primary {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+.dark .btn-outline:hover:not(:disabled) {
+  border-color: var(--muted-foreground);
+}
+.dark .input {
+  background: var(--surface-muted);
+}
+.dark .input:hover:not(:disabled) {
+  border-color: var(--muted-foreground);
+}
+.dark .rail-btn[data-active="true"] {
+  background: var(--surface-hover);
+  border-color: rgba(213, 181, 140, 0.48);
+  color: var(--foreground);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+.dark .rail-btn[data-active="true"] svg {
+  color: var(--primary);
+}
+.dark .clip-block {
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.dark .clip-block:hover {
+  filter: brightness(1.06);
+}
+.dark .clip-block[data-selected="true"] {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.dark .empty-state {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+}
+.dark [role="dialog"] {
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.dark [role="tab"][data-state="active"] {
+  background: var(--surface);
+  color: var(--foreground) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
 }

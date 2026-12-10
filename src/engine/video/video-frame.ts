@@ -6,7 +6,12 @@ import type { VideoDoc, VideoClip, Overlay, Caption } from '@/engine/projects/sc
 import { clipAt, clipOpacityAt, activeOverlays, activeCaptions, safeAreas } from './timeline-model'
 import { roundRect } from '@/engine/image/render'
 
-export type FrameSource = CanvasImageSource & { width: number; height: number }
+export type FrameSource = CanvasImageSource & {
+  width: number
+  height: number
+  videoWidth?: number
+  videoHeight?: number
+}
 export type VideoFrameProcessRegion = (
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   x: number,
@@ -60,9 +65,13 @@ export function drawVideoFrame(
       ctx.translate(cx, cy)
       ctx.rotate((at.clip.rotation * Math.PI) / 180)
       ctx.scale(at.clip.scale, at.clip.scale)
-      const dw = W
-      const dh = (frame.height / frame.width) * W
-      ctx.drawImage(frame, -dw / 2, -dh / 2, dw, dh)
+      const fw = frame.videoWidth && frame.videoWidth > 0 ? frame.videoWidth : frame.width
+      const fh = frame.videoHeight && frame.videoHeight > 0 ? frame.videoHeight : frame.height
+      if (fw > 0 && fh > 0) {
+        const dw = W
+        const dh = (fh / fw) * W
+        ctx.drawImage(frame, -dw / 2, -dh / 2, dw, dh)
+      }
       ctx.restore()
     } else if (opts.isPreview) {
       // Frame not ready — show subtle placeholder
