@@ -270,6 +270,19 @@ export const watermarkDocSchema = z.object({
   temporalSmoothing: z.boolean(),
   /** timestamp of user authorization confirmation; null = not authorized */
   authorizedAt: z.number().int().positive().nullable(),
+  /** v1.2.0 detection mode: auto star-mask, guided fine-tune, or manual box region */
+  detectionMode: z.enum(['auto', 'guided', 'manual']).optional(),
+  /** Optical reverse-blending finish preset */
+  starFinish: z.enum(['balanced', 'optical', 'textured', 'smooth']).optional(),
+  /** Optional user fine-tune adjustments over the auto-detected sparkle matte */
+  starAdjustment: z
+    .object({
+      dx: z.number().min(-40).max(40),
+      dy: z.number().min(-40).max(40),
+      scale: z.number().min(0.55).max(1.8),
+      strength: z.number().min(0.25).max(1.65),
+    })
+    .optional(),
 })
 export type WatermarkDoc = z.infer<typeof watermarkDocSchema>
 

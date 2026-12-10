@@ -36,6 +36,7 @@ import type { Project, VideoDoc } from '@/engine/projects/schema'
 import { clipDuration, clipStart, totalDuration, frameCount, frameTime } from './timeline-model'
 import { drawVideoFrame, type FrameSource, type VideoFrameProcessRegion } from './video-frame'
 import { applyInpaintToRegion } from '@/engine/watermark/inpaint-core'
+import { buildAdjustedStarMask, type StarAlphaMask, type StarFinishMode } from '@/engine/watermark/star-alpha'
 import type { InpaintMethod } from '@/engine/watermark/types'
 import type { VideoEncodeTarget } from '@/engine/capabilities'
 import { throwIfCancelled, CancelledError, type CancelToken } from '@/shared/utils'
@@ -65,6 +66,14 @@ export interface VideoExportOptions {
   onProgress: (p: { phase: 'prepare' | 'video' | 'audio' | 'finalize' | 'verify'; ratio: number; detail?: string }) => void
   /** Called with approximate bytes written so far. */
   onBytes?: (bytes: number) => void
+  /** Optional calibrated optical star mask (from detect/calibrateVideoSparkle). */
+  starMask?: StarAlphaMask | null
+  /** Optional strength multiplier for starMask cleanup. */
+  starStrength?: number
+  /** Optical reverse-blending finish mode ('balanced' | 'optical' | 'textured' | 'smooth'). */
+  starFinish?: StarFinishMode
+  /** Throttled live preview callback called during export encoding (~12 fps). */
+  onPreviewFrame?: (canvas: HTMLCanvasElement | OffscreenCanvas, timeSec: number, frameIdx: number, totalFrames: number) => void
 }
 
 export interface VideoExportResult {
@@ -272,10 +281,31 @@ export async function exportVideo(
 
     /* ---------------- Watermark regions (optional) ---------------- */
     const wm = project.watermarkDoc
+    const wmEnabled = wm && project.kind === 'watermark' && wm.mode === 'video' && wm.authorizedAt != null
     const wmRegions =
-      wm && project.kind === 'watermark' && wm.mode === 'video' && wm.authorizedAt != null
+      wmEnabled && wm.regions.length > 0
         ? wm.regions.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h, feather: r.feather }))
         : undefined
+    let scaledStarMask: { mask: StarAlphaMask; strength: number; finish?: StarFinishMode } | null = null
+    if (wmEnabled && options.starMask) {
+      const m = options.starMask
+      const scaleX = W / Math.max(1, doc.width)
+      const scaleY = H / Math.max(1, doc.height)
+      const maskForTarget =
+        Math.abs(scaleX - 1) < 0.005 && Math.abs(scaleY - 1) < 0.005
+          ? m
+          : buildAdjustedStarMask(
+              m,
+              {
+                dx: m.cx * (scaleX - 1),
+                dy: m.cy * (scaleY - 1),
+                scale: 0.5 * (scaleX + scaleY),
+              },
+              W,
+              H,
+            )
+      scaledStarMask = { mask: maskForTarget, strength: options.starStrength ?? 1, finish: options.starFinish }
+    }
     const inpaintMethod: InpaintMethod = wm ? wm.method : 'diffusion'
     let processRegion:
       | ((c: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, x: number, y: number, w: number, h: number, feather: number, regionIndex: number) => void)
@@ -328,8 +358,11 @@ export async function exportVideo(
           renderDoc,
           t,
           (_c, _sourceTime) => lastClipFrame,
-          { watermarkRegions: wmRegions, processRegion: processRegion as VideoFrameProcessRegion },
+          { watermarkRegions: wmRegions, processRegion: processRegion as VideoFrameProcessRegion, starMask: scaledStarMask },
         )
+        if (options.onPreviewFrame && (frameIdx === firstFrame || frameIdx % 2 === 0 || framesDone === frames - 1)) {
+          options.onPreviewFrame(canvas, t, framesDone + 1, frames)
+        }
         await canvasSource.add(t, 1 / fps)
         framesDone++
         options.onProgress({

@@ -200,3 +200,41 @@ test('video studio timeline and transport fit inside 1280x720 desktop viewport',
   expect(clipBox).not.toBeNull()
   expect(clipBox!.y + clipBox!.height).toBeLessThanOrEqual(720)
 })
+
+test('video studio right inspector scrolls vertically with zero horizontal overflow at 1366x768', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.getByRole('button', { name: /Video Studio/i }).first().click()
+  await page.locator('input[type="file"][accept*="video"]').first().setInputFiles({
+    name: 'clip.mp4',
+    type: 'video/mp4',
+    buffer: fixture('media/clip-landscape.mp4'),
+  })
+  await expect(page.getByText('1 clip', { exact: true })).toBeVisible({ timeout: 30_000 })
+  await page.getByText('clip.mp4').first().click()
+  await expect(page.getByText('Selected clip')).toBeVisible()
+
+  const scrollPane = page.getByTestId('video-inspector-scroll')
+  const metrics = await scrollPane.evaluate((el) => {
+    const preTop = el.scrollTop
+    el.scrollTop = 260
+    const postTop = el.scrollTop
+    return {
+      overflowY: getComputedStyle(el).overflowY,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      preTop,
+      postTop,
+    }
+  })
+  expect(metrics.overflowY).toBe('auto')
+  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight)
+  expect(metrics.postTop).toBeGreaterThan(metrics.preTop)
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth)
+
+  const clipBox = await page.getByText('clip.mp4').first().boundingBox()
+  expect(clipBox).not.toBeNull()
+  expect(clipBox!.y + clipBox!.height).toBeLessThanOrEqual(768)
+})

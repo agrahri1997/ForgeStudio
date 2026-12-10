@@ -4,6 +4,22 @@ All notable changes to ForgeStudio are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-10
+
+### Added
+- **Clean-Room Optical Star-Mask Watermark Engine (`src/engine/watermark/star-alpha.ts`):** Pure MIT-licensed algebraic reverse alpha-blending (`I = clamp((W - α·255) / (1 - α))`) inside the exact 4-pointed astroid silhouette (`evalAstroidSupport`), leaving every pixel outside the star bit-for-bit untouched (`0` outside delta).
+- **Single-Frame Image Solver & Multi-Frame Video Temporal Self-Calibration:**
+  - `detectImageSparkle` locates sub-pixel `(cx, cy, radius, exponent, peakAlpha)` in `<100 ms` via multi-scale NCC + coordinate-descent refinement with Sobel boundary minimization.
+  - `calibrateVideoSparkle` samples evenly spaced `28% × 28%` corner ROIs (`<6 MB` peak buffer) with median temporal stability to lock a flicker-free `alphaMap`, seamlessly falling back to single-frame solving on static tripod shots.
+- **Zero-Rectangle Watermark Studio Live UX (`WatermarkStudio.tsx`, `StarCornerLoupe.tsx`):**
+  - Default **Auto Detect** mode (`Gemini / Veo Mark Detected · XX%` with pulsing copper astroid contour reticle, zero manual boxes needed), **Guided** mode (`Target corner`, `Strength α`, `Size scale`, `Nudge X/Y`), and preserved **Manual** region (`Diffusion` / `Patch match` + presets).
+  - **`4× Corner Loupe` toggle** for nearest-neighbor `1:4` Original vs. Cleaned inspection focused on the detected mark.
+  - **Live side-by-side Original vs. Processed video encoding** streaming real-time cleaned frames via `onPreviewFrame`, transitioning into **synchronized side-by-side playback** (`SyncedVideoComparePlayer`) with lockstep transport, `Download MP4`, and `ForgeSocial` handoff.
+- **Unit & Playwright Regressions:** Added `tests/unit/watermark-star-alpha.test.ts` (backside text MAE `<8`, `0` outside delta, temporal wave calibration, uniform rejection) and Chromium+Firefox E2E tests for Auto Detect over crisp text, `4× Corner Loupe`, Guided adjustments, and zero network egress.
+
+### Fixed
+- Resolved side-by-side canvas flex wrapping in `WatermarkStudio.tsx` so Original and Processed frames stay side-by-side above the fold during both frame preview and live video encoding (`min-w-[240px] flex-1 sm:max-w-[48%]`).
+
 ## [1.1.0] - 2026-12-10
 
 ### Added
