@@ -22,19 +22,19 @@ Legend: ✅ verified by automated test · 👁 verified manually / browser visua
 | Export cancellation + recovery | ✅ | ✅✅ | cancel mid-run (`output.cancel()` + partial discarded), re-export after cancel |
 | GIF frames/limits + worker encode | ✅ | ✅ | `planGif` + `GifEncoderClient.cancel()` tests + D2 real multi-frame GIF encode & download |
 | Watermark authorization gate | — | ✅ | blocked-without-auth spec; required for both image & video cleanup |
-| Watermark inpaint (image + video preview & export) | ✅ | ✅✅ | 8px padded context + temporal blend, 12.6 MP worker responsiveness (`max < 800 ms`), video mode first-frame preview & WebCodecs export, sole-asset removal schema preservation (`WM-ASSET-01`) |
+| Watermark inpaint (image + video preview & export) | ✅ | ✅✅ | 8px padded context + temporal blend, `patchPass` fixed & verified distinct vs diffusion, interactive `Split` slider + presets (`Gemini image mark` bottom-right `0.89`, `Veo` bottom-right `0.86`, `Bottom-left`), frame scrubber, 12.6 MP worker responsiveness (`max < 800 ms`), video mode first-frame preview & WebCodecs export, sole-asset removal schema preservation (`WM-ASSET-01`) |
 | ZIP security (bomb/ratio/traversal/dup/ZIP64/descriptor/encrypted) | ✅ | — | `zip-hardened.test.ts` (12) + `zip-security.test.ts` (13) incl. `\`/`..`/prototype-key & remaining-total byte caps |
 | Source archive integrity (real DEFLATE, DOS mtimes) | ✅ | ✅ | `package-source.test.ts` 7/7: `unzip -t` + Python `testzip` + DOS year check + SHA-256 + intended-set check |
-| Schema validation (`zod@4.6.7`, `jitless: true`) | ✅ | ✅ | 9 unit cases + strict CSP verified |
-| Privacy (no external requests) | — | ✅✅👁 | asserted on Chromium, Firefox, desktop Chrome DevTools MCP (`:5173`), and live Vercel production (`forgestudio-six.vercel.app`) |
-| Responsive 360/768/1440 + mobile studio/tool nav | — | ✅👁 | per-studio overflow guards + `<768px` nav + `<1024px` Image tools/inspector drawers + `min-h-10 flex-wrap` mobile toolbar fix |
+| Schema validation (`zod@4.6.7`, `jitless: true`) | ✅ | ✅ | 9 unit cases + `'bottom-left'` preset + strict CSP verified |
+| Privacy (no external requests) | — | ✅✅👁 | asserted on Chromium, Firefox (`86/86`), and zero external requests verified across showcase & `<ForgeSocialCallout />` exports |
+| Responsive 360/390/768/1280/1366/1440 + unlocked studio rail | — | ✅👁 | unlocked rail `Home, Watermark, Video, Image, GIF` (`0` IDB pollution), `@layer components` CSS fix (`48px` mobile header), `1280×720`/`1366×768` Video Studio full timeline visibility |
 | Keyboard shortcuts (`Ctrl+Z/Y`, `Space`, `Delete`, tool keys) | — | ✅ | workflow & rotated-crop specs + dialog guards |
 | prefers-reduced-motion | — | ✅ | transitions collapse |
 | Contrast WCAG 2.2 AA | — | ✅ | `62/62` pairs, light + dark (incl. `border-strong on surface`) |
-| Size budgets | — | ✅ | `7/7` raw budgets unmodified (`total 1238.5 / 1500 KB`) |
-| Open-source notices (`THIRD_PARTY_NOTICES.txt` + MPL-2.0) | — | ✅👁 | Settings link + HTTP `200 OK` verified on both local preview and Vercel origin |
+| Size budgets | — | ✅ | `7/7` raw budgets unmodified (`total 1258.5 / 1500 KB`) |
+| Open-source notices (`THIRD_PARTY_NOTICES.txt` + MPL-2.0) | — | ✅👁 | Settings link (`1.1.0`) + HTTP `200 OK` verified on same origin |
 
 Browser coverage (reproducible):
-- Chromium (Playwright headless, `41/41` E2E specs pass — WebCodecs video, Image, Watermark image+video, GIF, IDB, FSA picker) + Live Desktop Chrome DevTools MCP (`http://localhost:5173/` and `https://forgestudio-six.vercel.app/`, `0` console/failed/external requests).
-- Firefox 159.0 (Playwright headless, `41/41` E2E specs pass — WebCodecs video w/ Opus-in-MP4 & bounded memory fallback, Image, Watermark, GIF, IDB).
-- WebKit 27.2 (Playwright Windows smoke probe: hub, Settings capability detection, Image Studio + GIF Maker worker encode pass with `0` errors after IDB Blob fallback; `WebCodecs=false` & `OffscreenCanvas=false` honestly detected and gated). macOS/iOS Safari not interactively tested (`⚠`).
+- Chromium (Playwright headless, `43/43` E2E specs pass — WebCodecs video, Image, Watermark image+video, GIF, IDB, FSA picker, rail navigation, `1280×720` Video timeline fit, ForgeSocial CTA).
+- Firefox (Playwright headless, `43/43` E2E specs pass — WebCodecs video w/ Opus-in-MP4 & bounded memory fallback, Image, Watermark, GIF, IDB, rail navigation, `1280×720` Video timeline fit).
+- WebKit 27.2 (Playwright Windows baseline probe on `v1.0.1`: hub, Settings capability detection, Image Studio + GIF Maker worker encode passed with `0` errors; `v1.1.0` macOS/iOS Safari not interactively tested `⚠`).

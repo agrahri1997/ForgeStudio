@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useProjectStore } from '@/app/project-store'
 import { useAppStore } from '@/app/app-store'
+import { ensureStudioProject } from '@/app/ensure-project'
 import type { GifDoc } from '@/engine/projects/schema'
 import { GifEncoderClient, planGif, GIF_LIMITS } from '@/engine/gif/encode'
 import { getAssetBlob } from '@/engine/projects/io'
@@ -13,7 +14,7 @@ import { getSourceBitmap } from '@/engine/media/bitmap-cache'
 import { useImportFiles } from '@/features/import/use-import'
 import { verifyOutput } from '@/engine/video/verify'
 import { formatBytes, downloadBlob, safeFilename, baseName, CancelledError } from '@/shared/utils'
-import { Button, Tooltip, Slider, Switch, Field, Dialog, Progress, Select, ConfirmDialog } from '@/design-system/components'
+import { Button, Tooltip, Slider, Switch, Field, Dialog, Progress, Select, ConfirmDialog, ForgeSocialCallout } from '@/design-system/components'
 import {
   Film,
   Download,
@@ -47,7 +48,8 @@ export function GifMaker() {
   const imageInputRef = useRef<HTMLInputElement>(null)
   const videoInputRef = useRef<HTMLInputElement>(null)
 
-  const doc = project?.gifDoc ?? null
+  const activeProject = project?.kind === 'gif' ? project : null
+  const doc = activeProject?.gifDoc ?? null
 
   /* ------------------------------ Doc helpers ------------------------------ */
   const editDoc = useCallback(
@@ -93,6 +95,10 @@ export function GifMaker() {
   /* ------------------------------- Importing ------------------------------- */
   const onImportImages = useCallback(
     async (files: File[]) => {
+      const current = useProjectStore.getState().project
+      if (!current || current.kind !== 'gif') {
+        await ensureStudioProject('gif')
+      }
       const summary = await importAndToast(files)
       const added = summary.imported.filter((a) => a.kind === 'image')
       if (added.length > 0) {
@@ -127,6 +133,10 @@ export function GifMaker() {
   /* ---------------------- Extract frames from a video ---------------------- */
   const extractFrames = useCallback(
     async (file: File) => {
+      const current = useProjectStore.getState().project
+      if (!current || current.kind !== 'gif') {
+        await ensureStudioProject('gif')
+      }
       const summary = await importAndToast([file], { registerToProject: false })
       const videoAsset = summary.imported.find((a) => a.kind === 'video' && a.duration)
       if (!videoAsset) {
@@ -287,10 +297,11 @@ export function GifMaker() {
     if (vids[0]) void extractFrames(vids[0])
   }
 
-  if (!project || !doc) {
+  if (!activeProject || !doc) {
     return (
       <div
-        className="empty-state m-6"
+        className="flex min-h-0 flex-1 items-center justify-center p-6"
+        style={{ background: 'var(--canvas-void)' }}
         onDragOver={(e) => {
           if (e.dataTransfer?.types?.includes('Files')) e.preventDefault()
         }}
@@ -302,16 +313,25 @@ export function GifMaker() {
         }}
       >
         {hiddenInputs}
-        <Film size={22} aria-hidden />
-        <p className="text-sm">Add images or extract frames from a video to build an animated GIF.</p>
-        <p className="hint">The GIF document is created with your first imported frame. Drag and drop works too.</p>
-        <div className="flex flex-wrap justify-center gap-2">
-          <Button variant="outline" disabled={importing} onClick={() => imageInputRef.current?.click()}>
-            <ImageIcon size={14} aria-hidden /> Add images
-          </Button>
-          <Button variant="outline" disabled={importing} onClick={() => videoInputRef.current?.click()}>
-            <Video size={14} aria-hidden /> Extract from video
-          </Button>
+        <div className="empty-state w-full max-w-md" style={{ background: 'var(--surface)' }}>
+          <Film size={24} aria-hidden style={{ color: 'var(--accent-strong)' }} />
+          <p className="text-base font-medium" style={{ color: 'var(--foreground)' }}>
+            Create an animated GIF
+          </p>
+          <p className="text-xs">
+            Add images or extract frames from a video. Drag and drop works too.
+          </p>
+          <p className="hint">
+            Max {GIF_LIMITS.maxFrames} frames, {GIF_LIMITS.maxSide}px side, {GIF_LIMITS.maxDurationMs / 1000}s.
+          </p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button variant="primary" disabled={importing} onClick={() => imageInputRef.current?.click()}>
+              <ImageIcon size={14} aria-hidden /> Add images
+            </Button>
+            <Button variant="outline" disabled={importing} onClick={() => videoInputRef.current?.click()}>
+              <Video size={14} aria-hidden /> Extract frames from video
+            </Button>
+          </div>
         </div>
       </div>
     )
@@ -490,7 +510,7 @@ export function GifMaker() {
         </aside>
       </div>
 
-      {exportOpen && doc ? <GifExportDialog project={project} doc={doc} onClose={() => setExportOpen(false)} /> : null}
+      {exportOpen && doc ? <GifExportDialog project={activeProject} doc={doc} onClose={() => setExportOpen(false)} /> : null}
     </div>
   )
 }
@@ -649,6 +669,7 @@ function GifExportDialog({
         <div className="flex flex-col gap-2">
           <img src={resultUrl} alt="GIF preview" className="max-h-72 self-center rounded-lg" />
           <p className="status-success text-sm">✓ Verified GIF — {doc.frames.length} frames, {doc.width}×{doc.height}, {formatBytes(resultBytes)}.</p>
+          <ForgeSocialCallout />
         </div>
       ) : (
         <div className="text-sm" style={{ color: 'var(--muted-foreground)' }}>

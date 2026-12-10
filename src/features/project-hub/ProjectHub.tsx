@@ -22,7 +22,7 @@ import { openDb, wipeAllData } from '@/engine/storage/db'
 import { clearBitmapCache } from '@/engine/media/bitmap-cache'
 import { makeClip, makeAudioClip } from '@/engine/video/timeline-model'
 import { releasePreviewMedia } from '@/features/video-editor/VideoStudio'
-import { Button, Dialog, ConfirmDialog, Select } from '@/design-system/components'
+import { Button, Dialog, ConfirmDialog, Select, Slider } from '@/design-system/components'
 import { useImportFiles } from '@/features/import/use-import'
 import { downloadBlob, safeFilename, formatBytes, uid } from '@/shared/utils'
 import {
@@ -41,18 +41,20 @@ import {
   Cpu,
   FileJson,
   Sparkles,
+  Scale,
+  ExternalLink,
+  PenTool,
 } from 'lucide-react'
 
 type StarterId = (typeof starterWorkflowSchema)['options'][number]
 
-const STARTERS: { id: StarterId; kind: ProjectKind; title: string; description: string; icon: typeof ImageIcon }[] = [
-  { id: 'screenshot-annotation', kind: 'image', title: 'Annotate a screenshot', description: 'Import a screenshot, add arrows, text and blur, export a clean PNG.', icon: ImageIcon },
-  { id: 'product-demo', kind: 'video', title: 'Prepare a product demo', description: 'Trim a screen recording, add a title and callouts, export an MP4/WebM.', icon: Clapperboard },
-  { id: 'social-reel', kind: 'video', title: 'Social-ready video', description: 'Pick a 9:16 / 1:1 ratio, add captions, export platform-ready files.', icon: Sparkles },
-  { id: 'readme-gif', kind: 'gif', title: 'README demo GIF', description: 'Combine screenshots into a lightweight looping GIF.', icon: Film },
-  { id: 'watermark-cleanup', kind: 'watermark', title: 'Authorized mark cleanup', description: 'Clean a visible sparkle mark from media you own or have rights to.', icon: Eraser },
-  { id: 'blank-image', kind: 'image', title: 'Blank image project', description: 'Start from scratch with a single image.', icon: Plus },
-  { id: 'blank-video', kind: 'video', title: 'Blank video project', description: 'Start from scratch with an empty timeline.', icon: Plus },
+const STARTERS: { id: string; starter: StarterId; kind: ProjectKind; title: string; description: string; icon: typeof ImageIcon }[] = [
+  { id: 'watermark-studio', starter: 'watermark-cleanup', kind: 'watermark', title: 'Watermark Studio', description: 'Clean a visible sparkle or corner mark from media you own or have rights to.', icon: Eraser },
+  { id: 'video-studio', starter: 'product-demo', kind: 'video', title: 'Video Studio', description: 'Trim a screen recording, add titles and callouts, and export MP4/WebM.', icon: Clapperboard },
+  { id: 'image-studio', starter: 'screenshot-annotation', kind: 'image', title: 'Image Studio', description: 'Adjust colors, crop, rotate, and export verified PNG, JPEG, or WebP.', icon: ImageIcon },
+  { id: 'gif-maker', starter: 'readme-gif', kind: 'gif', title: 'GIF Maker', description: 'Combine screenshots or video frames into a lightweight looping GIF.', icon: Film },
+  { id: 'screenshot-annotation', starter: 'screenshot-annotation', kind: 'image', title: 'Screenshot Annotation', description: 'Import a screenshot, add arrows, text and blur, and export a clean PNG.', icon: PenTool },
+  { id: 'social-reel', starter: 'social-reel', kind: 'video', title: 'Social-Ready Video', description: 'Pick a 9:16 or 1:1 aspect ratio, add captions, and export platform-ready files.', icon: Sparkles },
 ]
 
 export function ProjectHub() {
@@ -67,7 +69,7 @@ export function ProjectHub() {
   const [newDialog, setNewDialog] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null)
   const [wipeConfirm, setWipeConfirm] = useState(false)
-  const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null)
+  const [storage, setStorage] = useState<{ usage: number; quota: number } | null | 'unavailable'>(null)
   const mediaInput = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLInputElement>(null)
 
@@ -103,9 +105,20 @@ export function ProjectHub() {
       })()
       clearHeartbeat()
     }
-    void navigator.storage?.estimate?.().then((e) => {
-      if (!cancelled && e.usage != null && e.quota != null) setStorage({ usage: e.usage, quota: e.quota })
-    })
+    void (async () => {
+      try {
+        const e = await navigator.storage?.estimate?.()
+        if (!cancelled) {
+          if (e && e.usage != null) {
+            setStorage({ usage: e.usage, quota: e.quota ?? 0 })
+          } else {
+            setStorage('unavailable')
+          }
+        }
+      } catch {
+        if (!cancelled) setStorage('unavailable')
+      }
+    })()
     return () => {
       cancelled = true
     }
@@ -231,26 +244,46 @@ export function ProjectHub() {
         ) : null}
 
         {/* Hero */}
-        <section className="mb-8 flex flex-col items-start gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Welcome to ForgeStudio
+        <section className="mb-8 grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-7">
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+              ForgeStudio — Your local-first creative workspace.
             </h1>
-            <p className="mt-1 max-w-lg text-sm" style={{ color: 'var(--muted-foreground)' }}>
-              The local-first creative workspace for developers, businesses and creators. Everything runs in your
-              browser — your media never leaves this device.
+            <p className="mt-2 max-w-2xl text-sm" style={{ color: 'var(--muted-foreground)' }}>
+              Clean supported visible marks, edit video, transform images, and create GIFs — 100% in your browser.
+              Zero uploads. MIT open source.
             </p>
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                onClick={() => {
+                  void useProjectStore.getState().flushSave()
+                  navigate({ view: 'watermark' })
+                }}
+              >
+                <Eraser size={15} aria-hidden /> Open Watermark Studio
+              </Button>
+              <Button variant="outline" onClick={() => mediaInput.current?.click()}>
+                <Upload size={15} aria-hidden /> Import media
+              </Button>
+              <Button variant="outline" onClick={() => setNewDialog(true)}>
+                <Plus size={15} aria-hidden /> New project
+              </Button>
+              <Button variant="outline" onClick={() => projectInput.current?.click()}>
+                <FolderOpen size={15} aria-hidden /> Open project file
+              </Button>
+              <a
+                href="https://github.com/agrahri1997/ForgeStudio"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-ghost"
+              >
+                GitHub <ExternalLink size={14} aria-hidden />
+              </a>
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" onClick={() => setNewDialog(true)}>
-              <Plus size={15} aria-hidden /> New project
-            </Button>
-            <Button variant="outline" onClick={() => mediaInput.current?.click()}>
-              <Upload size={15} aria-hidden /> Import media
-            </Button>
-            <Button variant="outline" onClick={() => projectInput.current?.click()}>
-              <FolderOpen size={15} aria-hidden /> Open project file
-            </Button>
+          <div className="min-w-0 lg:col-span-5">
+            <BeforeAfterShowcase />
           </div>
         </section>
 
@@ -315,11 +348,11 @@ export function ProjectHub() {
             Start a workflow
           </h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {STARTERS.map((s, i) => (
+            {STARTERS.map((s) => (
               <button
                 key={s.id}
-                className={`panel group flex items-start gap-3 p-4 text-left transition-shadow hover:shadow-md${i === STARTERS.length - 1 ? ' sm:col-span-2 lg:col-span-3' : ''}`}
-                onClick={() => void handleCreate(s.kind, s.id)}
+                className="panel group flex items-start gap-3 p-4 text-left transition-shadow hover:shadow-md"
+                onClick={() => void handleCreate(s.kind, s.starter)}
               >
                 <span
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
@@ -415,14 +448,13 @@ export function ProjectHub() {
         </section>
 
         {/* Status strip */}
-        <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Environment status">
+        <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Environment status">
           <div className="panel p-4">
             <div className="mb-1 flex items-center gap-2 text-sm font-medium">
               <ShieldCheck size={14} aria-hidden style={{ color: 'var(--success)' }} /> Privacy
             </div>
             <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-              100% local processing. No accounts, no uploads, no analytics. Verify it yourself: open the browser
-              network tab while you work — you will see zero media requests.
+              100% local processing. No accounts, no uploads, no analytics. Verify it yourself in the browser network tab.
             </p>
           </div>
           <div className="panel p-4">
@@ -439,15 +471,49 @@ export function ProjectHub() {
           </div>
           <div className="panel p-4">
             <div className="mb-1 flex items-center gap-2 text-sm font-medium">
+              <Scale size={14} aria-hidden style={{ color: 'var(--accent-strong)' }} /> MIT Open Source
+            </div>
+            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+              Free &amp; open source by ForgeGrow AI. Inspect the code on{' '}
+              <a
+                href="https://github.com/agrahri1997/ForgeStudio"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline"
+                style={{ color: 'var(--accent-strong)' }}
+              >
+                GitHub
+              </a>{' '}
+              or read{' '}
+              <a
+                href="/THIRD_PARTY_NOTICES.txt"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline"
+                style={{ color: 'var(--accent-strong)' }}
+              >
+                third-party notices
+              </a>
+              .
+            </p>
+          </div>
+          <div className="panel p-4">
+            <div className="mb-1 flex items-center gap-2 text-sm font-medium">
               <HardDrive size={14} aria-hidden style={{ color: 'var(--warning)' }} /> Local storage
             </div>
             <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-              {storage ? `${formatBytes(storage.usage)} used of ~${formatBytes(storage.quota)} available.` : 'Checking…'}
+              {storage === null
+                ? 'Checking…'
+                : storage === 'unavailable'
+                  ? 'Usage quota reported by browser.'
+                  : `${formatBytes(storage.usage)} used${storage.quota > 0 ? ` of ~${formatBytes(storage.quota)} available` : ' (quota reported by browser)'}.`}
             </p>
             <div className="progress-track mt-2">
               <div
                 className="progress-fill"
-                style={{ width: `${storage ? Math.min(100, (storage.usage / storage.quota) * 100) : 0}%` }}
+                style={{
+                  width: `${storage && storage !== 'unavailable' && storage.quota > 0 ? Math.min(100, (storage.usage / storage.quota) * 100) : 0}%`,
+                }}
               />
             </div>
             <button
@@ -587,5 +653,132 @@ function NewProjectDialog({
         />
       </div>
     </Dialog>
+  )
+}
+
+function BeforeAfterShowcase() {
+  const [split, setSplit] = useState(52)
+
+  return (
+    <div className="panel overflow-hidden p-3" aria-label="Before and after watermark cleanup showcase">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-xs font-medium">Visible mark cleanup preview</span>
+        <div className="flex items-center gap-1" role="group" aria-label="Preview mode">
+          <Button variant={split <= 10 ? 'primary' : 'ghost'} small onClick={() => setSplit(0)}>
+            Before
+          </Button>
+          <Button variant={split > 10 && split < 90 ? 'primary' : 'ghost'} small onClick={() => setSplit(52)}>
+            Split
+          </Button>
+          <Button variant={split >= 90 ? 'primary' : 'ghost'} small onClick={() => setSplit(100)}>
+            After
+          </Button>
+        </div>
+      </div>
+
+      <div
+        className="relative aspect-[16/9] w-full overflow-hidden rounded-lg border select-none"
+        style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+      >
+        {/* Base layer: Original (with visible corner mark) */}
+        <ShowcaseScene showMark />
+
+        {/* Overlay layer: Cleaned locally (clipped from left up to split%) */}
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}
+          aria-hidden
+        >
+          <ShowcaseScene showMark={false} />
+        </div>
+
+        {/* Vertical divider */}
+        <div
+          className="pointer-events-none absolute inset-y-0 w-0.5"
+          style={{ left: `${split}%`, background: 'var(--foreground)' }}
+          aria-hidden
+        >
+          <div
+            className="absolute top-1/2 left-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border text-[10px] font-bold shadow"
+            style={{
+              background: 'var(--surface)',
+              borderColor: 'var(--border-strong)',
+              color: 'var(--foreground)',
+            }}
+          >
+            ↔
+          </div>
+        </div>
+
+        {/* Corner labels */}
+        {split > 18 ? (
+          <span className="badge pointer-events-none absolute top-2 left-2">Cleaned locally</span>
+        ) : null}
+        {split < 82 ? (
+          <span className="badge pointer-events-none absolute top-2 right-2">Before</span>
+        ) : null}
+      </div>
+
+      <div className="mt-2.5 flex items-center gap-3">
+        <span className="text-[11px] font-medium" style={{ color: 'var(--muted-foreground)' }}>
+          Compare
+        </span>
+        <div className="flex-1">
+          <Slider
+            ariaLabel="Before and after comparison split"
+            min={0}
+            max={100}
+            step={1}
+            value={split}
+            onValueChange={setSplit}
+          />
+        </div>
+      </div>
+      <p className="hint mt-1.5">
+        Local pixel reconstruction for visible marks on media you own — does not remove invisible SynthID or C2PA provenance.
+      </p>
+    </div>
+  )
+}
+
+function ShowcaseScene({ showMark }: { showMark: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 400 225"
+      className="h-full w-full"
+      preserveAspectRatio="xMidYMid slice"
+      role="img"
+      aria-label={showMark ? 'Sample image with visible corner mark' : 'Sample image with corner mark cleaned locally'}
+    >
+      <rect width="400" height="225" fill="var(--surface-muted)" />
+      <circle cx="88" cy="64" r="24" fill="var(--accent)" opacity="0.75" />
+      <path d="M0 165 L95 102 L185 152 L285 88 L400 158 L400 225 L0 225 Z" fill="var(--secondary)" opacity="0.45" />
+      <path d="M0 190 L130 132 L245 178 L340 128 L400 168 L400 225 L0 225 Z" fill="var(--primary)" opacity="0.7" />
+      <rect x="24" y="176" width="112" height="10" rx="5" fill="var(--surface)" opacity="0.55" />
+      <rect x="24" y="193" width="74" height="7" rx="3.5" fill="var(--surface)" opacity="0.4" />
+      {showMark ? (
+        <g>
+          <rect
+            x="312"
+            y="168"
+            width="74"
+            height="42"
+            rx="6"
+            fill="var(--surface)"
+            opacity="0.88"
+            stroke="var(--accent-strong)"
+            strokeWidth="1.5"
+            strokeDasharray="4 3"
+          />
+          <path
+            d="M332 181 L334.5 186.5 L340 189 L334.5 191.5 L332 197 L329.5 191.5 L324 189 L329.5 186.5 Z"
+            fill="var(--accent-strong)"
+          />
+          <text x="345" y="193" fontSize="11" fontWeight="600" fill="var(--foreground)">
+            MARK
+          </text>
+        </g>
+      ) : null}
+    </svg>
   )
 }

@@ -258,7 +258,7 @@ export const watermarkRegionSchema = z.object({
   w: z.number().min(0.001).max(1),
   h: z.number().min(0.001).max(1),
   feather: z.number().min(0).max(0.05),
-  preset: z.enum(['gemini-image', 'gemini-video', 'manual']).default('manual'),
+  preset: z.enum(['gemini-image', 'gemini-video', 'bottom-left', 'manual']).default('manual'),
 })
 export type WatermarkRegion = z.infer<typeof watermarkRegionSchema>
 

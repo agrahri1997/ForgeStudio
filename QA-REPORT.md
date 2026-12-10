@@ -1,21 +1,20 @@
-# QA Report — ForgeStudio 1.0.1 (Hardened Release)
+# QA Report — ForgeStudio 1.1.0 (UI/UX & Watermark Studio Release)
 
-Date: 2026-12-10 · Environment: Windows 11 (x64), Node 24.2.0, ffmpeg 9.0.1, Python 3.13.5 + Pillow, Info-ZIP unzip, Playwright Chromium + Firefox + WebKit
+Date: 2026-12-10 · Environment: Windows 11 (x64), Node 24.2.0, ffmpeg 9.0.1, Python 3.13.5 + Pillow, Info-ZIP unzip, Playwright Chromium + Firefox
 
 ## Gate summary
 
 | Gate | Command | Result |
 | --- | --- | --- |
-| Dependency security | `npm audit --audit-level=high` | **PASS** — `0` vulnerabilities (`zod@4.6.7` upgraded, `jitless: true`) |
+| Dependency security | `npm audit --audit-level=high` | **PASS** — `0` vulnerabilities (`zod@4.6.7`, `jitless: true`) |
 | Typecheck | `npm run typecheck` | **PASS** — `0` errors |
 | Lint | `npm run lint` | **PASS** — `0` errors, `0` warnings |
-| Unit suite | `npm run test:unit` | **PASS** — **154/154** (`12` test files, `0` skipped) |
+| Unit suite | `npm run test:unit` | **PASS** — **155/155** (`12` test files, `0` skipped) |
 | Packaging integrity | `npm run test:package` | **PASS** — **7/7** (`unzip -t` + Python `testzip` + SHA-256 + DOS year check, `0` skipped) |
-| E2E (Chromium + Firefox) | `npm run test:e2e` | **PASS** — **82/82** (`41` Chromium + `41` Firefox, `0` skipped) |
-| WebKit compatibility probe | Playwright WebKit 27.2 smoke script | **PASS (with honest WebCodecs gate)** — Hub, Settings capability check, Image Studio upload/render, and GIF Maker worker encode passed (`0` console/page errors); `WebCodecs=false` / `OffscreenCanvas=false` / `showSaveFilePicker=false` cleanly gated |
-| Size budgets (raw bytes) | `npm run test:size` | **PASS** — **7/7** unmodified budgets (`app core` 256.7 KB/400, `react` 205.3/350, `ui` 111.1/250, `media` 508.0/800, `misc` 142.8/200, `workers` 16.3/40, `total` 1238.5 KB/1500 KB) |
+| E2E (Chromium + Firefox) | `npm run test:e2e` | **PASS** — **86/86** (`43` Chromium + `43` Firefox, `0` skipped) |
+| Size budgets (raw bytes) | `npm run test:size` | **PASS** — **7/7** unmodified budgets (`app core` 275.7 KB/400, `react` 205.3/350, `ui` 112.0/250, `media` 508.0/800, `misc` 142.8/200, `workers` 16.4/40, `total` 1258.5 KB/1500 KB) |
 | WCAG 2.2 AA contrast | `npm run contrast` | **PASS** — **62/62** pairs (light + dark, including `--border-strong` on `--surface`) |
-| Live Vercel & Desktop Chrome | Chrome DevTools MCP + Playwright Chromium against `https://forgestudio-six.vercel.app` & `http://localhost:5173/` | **PASS** — Image PNG export (`43.4 KB`), Watermark cleanup, `GIF89a` export (`40.7 KB`), WebCodecs MP4 export (`116.7 KB`), SPA rewrite (`200 OK`), strict HTTP CSP/security headers, `0` console/page/failed/external requests |
+| 6-Viewport DOM Forensics | `forensics-capture.mjs --phase=post` | **PASS** — `45` captures at 100% zoom (`1440×900`, `1366×768`, `1280×720`, `768×1024`, `390×844`, `360×800`); `overflowX=0`, `disRail=0`, `1280×720` Video timeline `bot:720` (`docs/release/1.1.0/SCREENSHOT-FORENSICS.md`) |
 
 ## Key improvements verified beyond baseline 1.0.1
 

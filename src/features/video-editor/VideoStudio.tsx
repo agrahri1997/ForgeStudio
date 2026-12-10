@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useProjectStore } from '@/app/project-store'
 import { useAppStore } from '@/app/app-store'
+import { ensureStudioProject } from '@/app/ensure-project'
 import type { Project, VideoClip, VideoDoc, Overlay, Caption } from '@/engine/projects/schema'
 import {
   totalDuration,
@@ -30,7 +31,7 @@ import { getAssetBlob } from '@/engine/projects/io'
 import { useImportFiles } from '@/features/import/use-import'
 import { ENCODE_TARGETS, type VideoEncodeTarget, type MediaCapabilities } from '@/engine/capabilities'
 import { uid, clamp, formatDuration, formatBytes, downloadBlob, safeFilename, baseName, CancelledError } from '@/shared/utils'
-import { Button, Tooltip, Select, Slider, Switch, Field, Dialog, Progress, ConfirmDialog } from '@/design-system/components'
+import { Button, Tooltip, Select, Slider, Switch, Field, Dialog, Progress, ConfirmDialog, ForgeSocialCallout } from '@/design-system/components'
 import {
   Play,
   Pause,
@@ -45,6 +46,7 @@ import {
   Subtitles,
   Music,
   Video,
+  Clapperboard,
   Upload,
   Download,
   Volume2,
@@ -241,7 +243,8 @@ export function VideoStudio() {
   const playheadRef = useRef<number>(0)
   const timelineRef = useRef<HTMLDivElement>(null)
 
-  const doc = project?.videoDoc ?? null
+  const activeProject = project?.kind === 'video' ? project : null
+  const doc = activeProject?.videoDoc ?? null
   const clips = useMemo(() => doc?.clips ?? [], [doc])
   const duration = useMemo(() => totalDuration(clips), [clips])
   const selectedClip = clips.find((c) => c.id === selectedClipId) ?? null
@@ -395,6 +398,10 @@ export function VideoStudio() {
   /* Import + auto-add to timeline */
   const onImport = useCallback(
     async (files: File[]) => {
+      const existing = useProjectStore.getState().project
+      if (existing?.kind !== 'video') {
+        await ensureStudioProject('video', { starter: 'product-demo', name: 'Video Studio' })
+      }
       const summary = await importAndToast(files)
       const store = useProjectStore.getState()
       const current = store.project
@@ -539,9 +546,9 @@ export function VideoStudio() {
   /* ------------------------------ Validation ------------------------------- */
   const assetDurations = useMemo(() => {
     const m = new Map<string, number>()
-    for (const a of project?.assets ?? []) if (a.duration) m.set(a.id, a.duration)
+    for (const a of activeProject?.assets ?? []) if (a.duration) m.set(a.id, a.duration)
     return m
-  }, [project?.assets])
+  }, [activeProject?.assets])
   const validationError = useMemo(() => (doc ? validateClips(doc.clips, assetDurations) : null), [doc, assetDurations])
 
   /* ------------------------------ Shortcuts -------------------------------- */
@@ -566,15 +573,6 @@ export function VideoStudio() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [duration, selectedClipId])
-
-  if (!project || !doc) {
-    return (
-      <div className="empty-state m-6">
-        <Video size={22} aria-hidden />
-        <p className="text-sm">This project has no video document.</p>
-      </div>
-    )
-  }
 
   return (
     <div
@@ -614,7 +612,7 @@ export function VideoStudio() {
         </Tooltip>
         <span className="mx-1 h-5 w-px" style={{ background: 'var(--border)' }} />
         <Tooltip label="Split at playhead">
-          <Button variant="outline" iconOnly onClick={handleSplit} aria-label="Split clip at playhead">
+          <Button variant="outline" iconOnly onClick={handleSplit} aria-label="Split clip at playhead" disabled={!doc || clips.length === 0}>
             <Scissors size={14} />
           </Button>
         </Tooltip>
@@ -623,9 +621,9 @@ export function VideoStudio() {
             variant="outline"
             iconOnly
             aria-label="Duplicate selected clip"
-            disabled={!selectedClipId}
+            disabled={!doc || !selectedClipId}
             onClick={() => {
-              const idx = doc.clips.findIndex((c) => c.id === selectedClipId)
+              const idx = doc?.clips.findIndex((c) => c.id === selectedClipId) ?? -1
               if (idx >= 0) {
                 editDoc(
                   (d) => {
@@ -640,7 +638,7 @@ export function VideoStudio() {
           </Button>
         </Tooltip>
         <Tooltip label="Delete selected clip">
-          <Button variant="outline" iconOnly aria-label="Delete selected clip" disabled={!selectedClipId} onClick={() => setConfirmDelete(true)}>
+          <Button variant="outline" iconOnly aria-label="Delete selected clip" disabled={!doc || !selectedClipId} onClick={() => setConfirmDelete(true)}>
             <Trash2 size={14} />
           </Button>
         </Tooltip>
@@ -649,9 +647,9 @@ export function VideoStudio() {
             variant="ghost"
             iconOnly
             aria-label="Move clip left"
-            disabled={!selectedClipId}
+            disabled={!doc || !selectedClipId}
             onClick={() => {
-              const idx = doc.clips.findIndex((c) => c.id === selectedClipId)
+              const idx = doc?.clips.findIndex((c) => c.id === selectedClipId) ?? -1
               if (idx > 0) {
                 editDoc(
                   (d) => {
@@ -670,10 +668,10 @@ export function VideoStudio() {
             variant="ghost"
             iconOnly
             aria-label="Move clip right"
-            disabled={!selectedClipId}
+            disabled={!doc || !selectedClipId}
             onClick={() => {
-              const idx = doc.clips.findIndex((c) => c.id === selectedClipId)
-              if (idx >= 0 && idx < doc.clips.length - 1) {
+              const idx = doc?.clips.findIndex((c) => c.id === selectedClipId) ?? -1
+              if (doc && idx >= 0 && idx < doc.clips.length - 1) {
                 editDoc(
                   (d) => {
                     d.clips = moveClip(d.clips, idx, idx + 1)
@@ -688,7 +686,7 @@ export function VideoStudio() {
         </Tooltip>
         <span className="mx-1 h-5 w-px" style={{ background: 'var(--border)' }} />
         <label className="flex cursor-pointer items-center gap-1.5 text-xs" style={{ color: 'var(--muted-foreground)' }}>
-          <Switch checked={showSafeAreas} onCheckedChange={setShowSafeAreas} ariaLabel="Show safe areas" />
+          <Switch checked={showSafeAreas} onCheckedChange={setShowSafeAreas} ariaLabel="Show safe areas" disabled={!doc} />
           Safe areas
         </label>
         <div className="ml-auto flex items-center gap-2">
@@ -700,66 +698,84 @@ export function VideoStudio() {
       </div>
 
       {/* Body: preview + inspector */}
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
         {/* Preview column */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-hidden">
           <div
             ref={viewportRef}
-            className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4"
+            className="flex min-h-[200px] flex-1 items-center justify-center overflow-hidden p-3 lg:min-h-0 lg:p-4"
             style={{ background: 'var(--canvas-void)' }}
           >
-            <canvas
-              ref={canvasRef}
-              width={doc.width}
-              height={doc.height}
-              className="max-h-full max-w-full rounded-lg shadow-lg"
-              style={{ aspectRatio: `${doc.width} / ${doc.height}` }}
-              aria-label="Video preview"
-            />
+            {clips.length === 0 ? (
+              <div className="empty-state max-w-md" style={{ background: 'var(--surface)' }}>
+                <Clapperboard size={26} aria-hidden style={{ color: 'var(--accent)' }} />
+                <p className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+                  Start your video project
+                </p>
+                <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                  Import a video to preview, trim, edit and export
+                </p>
+                <Button variant="primary" disabled={importing} onClick={() => importInputRef.current?.click()}>
+                  <Upload size={14} aria-hidden /> Import media
+                </Button>
+                <p className="hint">
+                  MP4, WebM, MOV, MP3 or WAV — processed locally via WebCodecs.
+                </p>
+              </div>
+            ) : doc ? (
+              <canvas
+                ref={canvasRef}
+                width={doc.width}
+                height={doc.height}
+                className="max-h-full max-w-full w-auto h-auto rounded-lg shadow-lg"
+                style={{ aspectRatio: `${doc.width} / ${doc.height}` }}
+                aria-label="Video preview"
+              />
+            ) : null}
           </div>
 
           {/* Transport */}
-          <div className="flex items-center gap-2 border-t px-3 py-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-            <Button variant="ghost" iconOnly aria-label="Previous clip boundary" onClick={() => jumpBoundary(-1)}>
+          <div className="flex shrink-0 items-center gap-2 border-t px-3 py-1.5" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+            <Button variant="ghost" iconOnly aria-label="Previous clip boundary" onClick={() => jumpBoundary(-1)} disabled={!doc || duration === 0}>
               <SkipBack size={15} />
             </Button>
-            <Button variant="outline" iconOnly aria-label="Previous frame" onClick={() => stepFrame(-1)}>
+            <Button variant="outline" iconOnly aria-label="Previous frame" onClick={() => stepFrame(-1)} disabled={!doc || duration === 0}>
               <ChevronLeft size={15} />
             </Button>
             <Button variant="primary" iconOnly aria-label={playing ? 'Pause' : 'Play'} onClick={() => setPlaying((p) => !p)} disabled={duration === 0}>
               {playing ? <Pause size={15} /> : <Play size={15} />}
             </Button>
-            <Button variant="outline" iconOnly aria-label="Next frame" onClick={() => stepFrame(1)}>
+            <Button variant="outline" iconOnly aria-label="Next frame" onClick={() => stepFrame(1)} disabled={!doc || duration === 0}>
               <ChevronRight size={15} />
             </Button>
-            <Button variant="ghost" iconOnly aria-label="Next clip boundary" onClick={() => jumpBoundary(1)}>
+            <Button variant="ghost" iconOnly aria-label="Next clip boundary" onClick={() => jumpBoundary(1)} disabled={!doc || duration === 0}>
               <SkipForward size={15} />
             </Button>
             <span className="ml-2 font-mono text-xs tabular-nums" style={{ color: 'var(--muted-foreground)' }}>
               {formatDuration(playhead)} / {formatDuration(duration)}
             </span>
             <span className="ml-auto hidden text-xs md:inline" style={{ color: 'var(--muted-foreground)' }}>
-              {doc.width}×{doc.height} · {doc.fps} fps · {frameCount(duration, doc.fps)} frames
+              {doc ? `${doc.width}×${doc.height} · ${doc.fps} fps · ${frameCount(duration, doc.fps)} frames` : '1280×720 · 30 fps'}
             </span>
           </div>
 
           {/* Timeline */}
-          <div className="border-t" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+          <div className="shrink-0 max-h-44 lg:max-h-48 overflow-y-auto border-t" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
             <div className="timeline-ruler flex items-center justify-between px-3 py-1">
               <span className="section-title">Timeline</span>
               <span className="text-[11px]">
                 {clips.length} clip{clips.length === 1 ? '' : 's'}
               </span>
             </div>
-            <div ref={timelineRef} className="relative overflow-x-auto px-3 pb-3">
-              <div className="relative" style={{ width: timelineWidth, minWidth: '100%' }}>
+            <div ref={timelineRef} className="relative overflow-x-auto px-3 pb-2.5">
+              <div className="relative" style={{ width: clips.length > 0 ? timelineWidth : '100%', minWidth: '100%' }}>
                 {/* Ruler ticks */}
                 <div className="relative mb-1 h-4">
                   {Array.from({ length: Math.floor(duration) + 2 }, (_, i) => (
                     <span
                       key={i}
                       className="absolute top-0 text-[10px] tabular-nums"
-                      style={{ left: i * PIXELS_PER_SECOND, color: 'var(--muted-foreground)' }}
+                      style={{ left: i === 0 ? 10 : i * PIXELS_PER_SECOND, color: 'var(--muted-foreground)' }}
                     >
                       {i}s
                     </span>
@@ -767,7 +783,7 @@ export function VideoStudio() {
                 </div>
                 {/* Video track */}
                 <div
-                  className="relative mb-1 flex h-14 items-stretch gap-px rounded-md p-px"
+                  className="relative mb-1 flex h-11 items-stretch gap-px rounded-md p-px"
                   style={{ background: 'var(--timeline-track)' }}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
@@ -789,7 +805,7 @@ export function VideoStudio() {
                 >
                   {clips.map((c, i) => {
                     const w = clipDuration(c) * PIXELS_PER_SECOND
-                    const asset = project.assets.find((a) => a.id === c.assetId)
+                    const asset = activeProject?.assets.find((a) => a.id === c.assetId)
                     return (
                       <div
                         key={c.id}
@@ -822,14 +838,14 @@ export function VideoStudio() {
                     )
                   })}
                   {clips.length === 0 ? (
-                    <span className="m-auto text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                    <span className="m-auto px-4 text-center text-xs whitespace-normal leading-snug" style={{ color: 'var(--muted-foreground)' }}>
                       Import a video to start the timeline
                     </span>
                   ) : null}
                 </div>
                 {/* Audio track */}
-                {doc.audioClips.length > 0 ? (
-                  <div className="relative h-8 rounded-md" style={{ background: 'var(--timeline-track)' }}>
+                {doc && doc.audioClips.length > 0 ? (
+                  <div className="relative h-7 rounded-md" style={{ background: 'var(--timeline-track)' }}>
                     {doc.audioClips.map((a) => (
                       <div
                         key={a.id}
@@ -843,7 +859,7 @@ export function VideoStudio() {
                         title={`Audio — ${formatDuration(a.outPoint - a.inPoint)}`}
                       >
                         <Music size={10} aria-hidden className="mr-1 shrink-0" />
-                        <span className="truncate text-[10px]">{project.assets.find((x) => x.id === a.assetId)?.name ?? 'Audio'}</span>
+                        <span className="truncate text-[10px]">{activeProject?.assets.find((x) => x.id === a.assetId)?.name ?? 'Audio'}</span>
                       </div>
                     ))}
                   </div>
@@ -864,7 +880,7 @@ export function VideoStudio() {
                   }}
                   onKeyDown={(e) => {
                     if (duration <= 0) return
-                    const step = e.shiftKey ? 1 : 1 / Math.max(1, doc.fps)
+                    const step = e.shiftKey ? 1 : 1 / Math.max(1, doc?.fps ?? 30)
                     if (e.key === 'ArrowLeft') {
                       e.preventDefault()
                       setPlayhead((t) => clamp(t - step, 0, duration))
@@ -892,8 +908,8 @@ export function VideoStudio() {
         </div>
 
         {/* Inspector */}
-        <aside className="w-full shrink-0 border-l lg:w-80" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-          <div className="flex gap-1 border-b p-2" style={{ borderColor: 'var(--border)' }}>
+        <aside className="w-full shrink-0 border-t lg:h-full lg:w-80 lg:overflow-y-auto lg:border-l lg:border-t-0" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+          <div className="sticky top-0 z-10 flex gap-1 border-b p-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
             {(
               [
                 ['clip', Video, 'Clip'],
@@ -909,13 +925,13 @@ export function VideoStudio() {
             ))}
           </div>
 
-          <div className="max-h-[calc(100vh-19rem)] overflow-y-auto p-3 lg:max-h-none">
+          <div className="p-3">
             {rightTab === 'clip' ? (
-              <ClipInspector doc={doc} clip={selectedClip} assets={project.assets} onUpdate={updateClip} editDoc={editDoc} />
+              <ClipInspector doc={doc} clip={selectedClip} assets={activeProject?.assets ?? []} onUpdate={updateClip} editDoc={editDoc} />
             ) : null}
             {rightTab === 'text' ? <TextInspector doc={doc} playhead={playhead} duration={duration} editDoc={editDoc} /> : null}
             {rightTab === 'captions' ? <CaptionsInspector doc={doc} playhead={playhead} duration={duration} editDoc={editDoc} /> : null}
-            {rightTab === 'audio' ? <AudioInspector doc={doc} assets={project.assets.filter((a) => a.kind === 'audio')} duration={duration} editDoc={editDoc} /> : null}
+            {rightTab === 'audio' ? <AudioInspector doc={doc} assets={(activeProject?.assets ?? []).filter((a) => a.kind === 'audio')} duration={duration} editDoc={editDoc} /> : null}
           </div>
         </aside>
       </div>
@@ -930,7 +946,7 @@ export function VideoStudio() {
         onConfirm={handleDeleteClip}
       />
 
-      {exportOpen ? <VideoExportDialog project={project} doc={doc} capabilities={capabilities} onClose={() => setExportOpen(false)} duration={duration} /> : null}
+      {exportOpen && activeProject && doc ? <VideoExportDialog project={activeProject} doc={doc} capabilities={capabilities} onClose={() => setExportOpen(false)} duration={duration} /> : null}
     </div>
   )
 }
@@ -944,18 +960,18 @@ function ClipInspector({
   onUpdate,
   editDoc,
 }: {
-  doc: VideoDoc
+  doc: VideoDoc | null
   clip: VideoClip | null
   assets: { id: string; name: string; kind: string; duration?: number }[]
   editDoc: (fn: (d: VideoDoc) => void, label: string) => void
   onUpdate: (id: string, patch: Partial<VideoClip>, label?: string) => void
 }) {
-  if (!clip) {
+  if (!doc || !clip) {
     const videoAssets = assets.filter((a) => a.kind === 'video')
     return (
       <div className="empty-state">
         <Video size={20} aria-hidden />
-        <p className="text-sm">Select a clip on the timeline to edit trim, transform, fades and audio.</p>
+        <p className="text-sm">Select a clip on the timeline (or import media) to edit trim, transform, fades and audio.</p>
         {videoAssets.length > 0 ? (
           <div className="mt-2 w-full">
             <p className="label">Add another take</p>
@@ -977,9 +993,11 @@ function ClipInspector({
             </div>
           </div>
         ) : null}
-        <p className="hint mt-2">
-          Timeline: {doc.clips.length} clips — canvas {doc.width}×{doc.height} @ {doc.fps} fps
-        </p>
+        {doc ? (
+          <p className="hint mt-2">
+            Timeline: {doc.clips.length} clips — canvas {doc.width}×{doc.height} @ {doc.fps} fps
+          </p>
+        ) : null}
       </div>
     )
   }
@@ -1056,15 +1074,16 @@ function TextInspector({
   duration,
   editDoc,
 }: {
-  doc: VideoDoc
+  doc: VideoDoc | null
   playhead: number
   duration: number
   editDoc: (fn: (d: VideoDoc) => void, label: string) => void
 }) {
   const [text, setText] = useState('')
   const [kind, setKind] = useState<'title' | 'caption' | 'callout'>('title')
+  const overlays = doc?.overlays ?? []
   const addOverlay = () => {
-    if (!text.trim() || duration === 0) return
+    if (!doc || !text.trim() || duration === 0) return
     const start = Math.min(playhead, Math.max(0, duration - 1))
     const o: Overlay = {
       id: uid('ov'),
@@ -1118,10 +1137,10 @@ function TextInspector({
       </Button>
 
       <div className="mt-4">
-        <p className="section-title mb-2">Overlays ({doc.overlays.length})</p>
-        {doc.overlays.length === 0 ? <p className="hint">No text overlays yet.</p> : null}
+        <p className="section-title mb-2">Overlays ({overlays.length})</p>
+        {overlays.length === 0 ? <p className="hint">No text overlays yet.</p> : null}
         <ul className="flex flex-col gap-1.5">
-          {doc.overlays.map((o) => (
+          {overlays.map((o) => (
             <li key={o.id} className="panel flex items-center gap-2 p-2">
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-xs font-medium">{o.text}</span>
@@ -1176,16 +1195,17 @@ function CaptionsInspector({
   duration,
   editDoc,
 }: {
-  doc: VideoDoc
+  doc: VideoDoc | null
   playhead: number
   duration: number
   editDoc: (fn: (d: VideoDoc) => void, label: string) => void
 }) {
   const [text, setText] = useState('')
+  const captions = doc?.captions ?? []
   const add = () => {
-    if (!text.trim() || duration === 0) return
+    if (!doc || !text.trim() || duration === 0) return
     // Place after the last caption ends (caption track is chronological).
-    const lastEnd = doc.captions.reduce((acc, c) => Math.max(acc, c.end), 0)
+    const lastEnd = captions.reduce((acc, c) => Math.max(acc, c.end), 0)
     const start = Math.min(lastEnd, Math.max(0, duration - 1))
     const end = Math.min(duration, start + Math.max(1, Math.ceil(text.length / 14)))
     const c: Caption = { id: uid('cap'), start, end, text: text.trim() }
@@ -1208,10 +1228,10 @@ function CaptionsInspector({
         <Plus size={13} aria-hidden /> Add caption
       </Button>
       <div className="mt-4">
-        <p className="section-title mb-2">Captions ({doc.captions.length})</p>
-        {doc.captions.length === 0 ? <p className="hint">No captions yet.</p> : null}
+        <p className="section-title mb-2">Captions ({captions.length})</p>
+        {captions.length === 0 ? <p className="hint">No captions yet.</p> : null}
         <ul className="flex flex-col gap-1.5">
-          {doc.captions.map((c) => (
+          {captions.map((c) => (
             <li key={c.id} className="panel flex items-center gap-2 p-2">
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-xs font-medium">{c.text}</span>
@@ -1251,11 +1271,12 @@ function AudioInspector({
   duration,
   editDoc,
 }: {
-  doc: VideoDoc
+  doc: VideoDoc | null
   assets: { id: string; name: string; duration?: number }[]
   duration: number
   editDoc: (fn: (d: VideoDoc) => void, label: string) => void
 }) {
+  const audioClips = doc?.audioClips ?? []
   if (assets.length === 0) {
     return (
       <div className="empty-state">
@@ -1284,9 +1305,9 @@ function AudioInspector({
         ))}
       </div>
       <div className="mt-4">
-        <p className="section-title mb-2">Audio clips ({doc.audioClips.length})</p>
+        <p className="section-title mb-2">Audio clips ({audioClips.length})</p>
         <ul className="flex flex-col gap-1.5">
-          {doc.audioClips.map((a) => {
+          {audioClips.map((a) => {
             const meta = assets.find((x) => x.id === a.assetId)
             return (
               <li key={a.id} className="panel p-2">
@@ -1582,6 +1603,7 @@ export function VideoExportDialog({
             {formatDuration(result.duration)}, {result.frameCount} frames, {result.width}×{result.height}, {formatBytes(result.bytes)}.
           </p>
           <p className="hint">The file was re-opened and decoded after writing to confirm it is valid.</p>
+          <ForgeSocialCallout />
         </div>
       ) : (
         <div>

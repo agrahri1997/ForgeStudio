@@ -283,25 +283,30 @@ function patchPass(
           // Skip candidates that overlap the mask
           if (candX + bw > mx && candX < mx + mw && candY + bh > my && candY < my + mh) continue
           let score = 0
-          let samples = 0
-          for (let sy = 0; sy < bh; sy += 2) {
-            for (let sx = 0; sx < bw; sx += 2) {
-              // Compare just OUTSIDE the block edge (context match)
-              const edgeX = targetX + sx
-              const edgeY = targetY + sy
-              if (edgeX + 1 >= pw || edgeY + 1 >= ph) continue
-              if (mask[edgeY * pw + edgeX]) continue
-              const a = (edgeY * pw + edgeX) * 3
-              const b = ((candY + sy) * pw + candX + sx) * 3
+          let totalWeight = 0
+          // Compare a 2px outer context halo (weight 4) plus the diffused interior
+          // guide (weight 1) against unmasked candidate pixels so texture aligns.
+          for (let sy = -2; sy < bh + 2; sy += 2) {
+            for (let sx = -2; sx < bw + 2; sx += 2) {
+              const tx = targetX + sx
+              const ty = targetY + sy
+              const cx = candX + sx
+              const cy = candY + sy
+              if (tx < 0 || ty < 0 || tx >= pw || ty >= ph) continue
+              if (cx < 0 || cy < 0 || cx >= pw || cy >= ph) continue
+              if (mask[cy * pw + cx]) continue
+              const weight = mask[ty * pw + tx] ? 1 : 4
+              const a = (ty * pw + tx) * 3
+              const b = (cy * pw + cx) * 3
               for (let c = 0; c < 3; c++) {
                 const d = patch[a + c]! - patch[b + c]!
-                score += d * d
+                score += weight * d * d
               }
-              samples++
+              totalWeight += weight
             }
           }
-          if (samples > 0) {
-            score /= samples
+          if (totalWeight > 0) {
+            score /= totalWeight
             if (score < bestScore) {
               bestScore = score
               bestOffset = [candX, candY]

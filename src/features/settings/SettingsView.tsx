@@ -82,160 +82,165 @@ export function SettingsView() {
     : []
 
   return (
-    <div className="mx-auto h-full max-w-3xl overflow-y-auto p-4 sm:p-6">
-      <h1 className="mb-1 text-lg font-semibold">Settings</h1>
-      <p className="mb-6 text-sm" style={{ color: 'var(--muted-foreground)' }}>
-        Local environment, storage and privacy. Nothing here requires an account, and no data leaves this device.
-      </p>
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-6xl p-4 sm:p-6">
+        <h1 className="mb-1 text-lg font-semibold">Settings</h1>
+        <p className="mb-6 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+          Local environment, storage and privacy. Nothing here requires an account, and no data leaves this device.
+        </p>
 
-      {/* Theme */}
-      <section className="panel mb-4 p-4" aria-labelledby="theme-heading">
-        <h2 id="theme-heading" className="mb-3 text-sm font-semibold">
-          Appearance
-        </h2>
-        <div className="flex flex-wrap gap-2">
-          {(
-            [
-              ['light', 'Light'],
-              ['dark', 'Dark'],
-              ['system', 'Follow system'],
-            ] as const
-          ).map(([mode, label]) => (
-            <Button key={mode} variant={theme === mode ? 'primary' : 'outline'} small onClick={() => setTheme(mode)}>
-              {label}
-            </Button>
-          ))}
-        </div>
-      </section>
-
-      {/* Privacy */}
-      <section className="panel mb-4 p-4" aria-labelledby="privacy-heading">
-        <h2 id="privacy-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold">
-          <ShieldCheck size={15} aria-hidden /> Privacy
-        </h2>
-        <ul className="flex list-none flex-col gap-1.5 text-sm" style={{ margin: 0, padding: 0, color: 'var(--muted-foreground)' }}>
-          <li>· All media processing (decoding, editing, encoding) runs in this browser tab.</li>
-          <li>· Your media and projects are stored in this browser's IndexedDB and never uploaded.</li>
-          <li>· The app makes no network requests for media, analytics or accounts — the e2e suite asserts this.</li>
-          <li>· Exports are verified locally by re-decoding the produced file before delivery.</li>
-        </ul>
-      </section>
-
-      {/* Capabilities */}
-      <section className="panel mb-4 p-4" aria-labelledby="caps-heading">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 id="caps-heading" className="flex items-center gap-2 text-sm font-semibold">
-            <Cpu size={15} aria-hidden /> Media capabilities
-          </h2>
-          <Button variant="outline" small onClick={() => void refresh()} disabled={rechecking}>
-            <RefreshCw size={12} aria-hidden /> {rechecking ? 'Checking…' : 'Re-check'}
-          </Button>
-        </div>
-        {caps === null ? (
-          <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
-            Detecting codecs…
-          </p>
-        ) : (
-          <>
-            <ul className="grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-2">
-              <li className="flex items-center gap-1.5">
-                {caps.webCodecs ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} WebCodecs
-              </li>
-              <li className="flex items-center gap-1.5">
-                {caps.offscreenCanvas ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} OffscreenCanvas
-              </li>
-              <li className="flex items-center gap-1.5">
-                {caps.webWorker ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} Web Workers
-              </li>
-              <li className="flex items-center gap-1.5">
-                {caps.indexedDB ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} IndexedDB
-              </li>
-              <li className="flex items-center gap-1.5">
-                {caps.opfs ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} Origin Private File System
-              </li>
-              <li className="flex items-center gap-1.5">
-                {caps.showSaveFilePicker ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} Save-file picker (disk-streamed export){caps.showSaveFilePicker ? '' : ' — exports stay in memory, capped at 512 MB'}
-              </li>
-            </ul>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr style={{ color: 'var(--muted-foreground)' }}>
-                    <th scope="col" className="py-1 pr-3 font-medium">Codec</th>
-                    <th scope="col" className="py-1 font-medium">Available</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {codecRows.map((r) => (
-                    <tr key={r.label} className="border-t" style={{ borderColor: 'var(--border)' }}>
-                      <td className="py-1 pr-3">{r.label}</td>
-                      <td className="py-1">{r.ok ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* Theme */}
+          <section className="panel p-4" aria-labelledby="theme-heading">
+            <h2 id="theme-heading" className="mb-3 text-sm font-semibold">
+              Appearance
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ['light', 'Light'],
+                  ['dark', 'Dark'],
+                  ['system', 'Follow system'],
+                ] as const
+              ).map(([mode, label]) => (
+                <Button key={mode} variant={theme === mode ? 'primary' : 'outline'} small onClick={() => setTheme(mode)}>
+                  {label}
+                </Button>
+              ))}
             </div>
-            <p className="hint mt-2 flex items-start gap-1.5">
-              <Info size={12} aria-hidden className="mt-0.5 shrink-0" />
-              Detected by real encode/decode configuration checks, not browser names. Unavailable formats are hidden or marked in the export dialogs.
+          </section>
+
+          {/* Privacy */}
+          <section className="panel p-4" aria-labelledby="privacy-heading">
+            <h2 id="privacy-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold">
+              <ShieldCheck size={15} aria-hidden /> Privacy
+            </h2>
+            <ul className="flex list-none flex-col gap-1.5 text-sm" style={{ margin: 0, padding: 0, color: 'var(--muted-foreground)' }}>
+              <li>· All media processing (decoding, editing, encoding) runs in this browser tab.</li>
+              <li>· Your media and projects are stored in this browser's IndexedDB and never uploaded.</li>
+              <li>· The app makes no network requests for media, analytics or accounts — the e2e suite asserts this.</li>
+              <li>· Exports are verified locally by re-decoding the produced file before delivery.</li>
+            </ul>
+          </section>
+
+          {/* Storage */}
+          <section className="panel p-4" aria-labelledby="storage-heading">
+            <h2 id="storage-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold">
+              <HardDrive size={15} aria-hidden /> Local storage
+            </h2>
+            {usage === null ? (
+              <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                Measuring…
+              </p>
+            ) : (
+              <>
+                <Progress value={usage.quota > 0 ? usage.usage / usage.quota : 0} ariaLabel="Storage usage" />
+                <p className="mt-2 text-sm">
+                  {formatBytes(usage.usage)} used
+                  {usage.quota > 0 ? ` of ~${formatBytes(usage.quota)} available` : ' (quota reported by browser)'}
+                  {projectCount !== null ? ` · ${projectCount} project${projectCount === 1 ? '' : 's'}` : ''}
+                </p>
+                <p className="hint mt-1">Everything is stored in this browser. Clearing site data in your browser settings also removes your projects.</p>
+              </>
+            )}
+          </section>
+
+          {/* Licenses */}
+          <section className="panel p-4" aria-labelledby="license-heading">
+            <h2 id="license-heading" className="mb-2 flex items-center gap-2 text-sm font-semibold">
+              <Scale size={15} aria-hidden /> License &amp; Open-Source Notices
+            </h2>
+            <p className="mb-3 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+              ForgeStudio is open-source software licensed under the MIT License by ForgeGrow AI, bundling unmodified{' '}
+              <code>mediabunny</code> (MPL-2.0) and permissive UI libraries.
             </p>
-          </>
-        )}
-      </section>
+            <a
+              href="/THIRD_PARTY_NOTICES.txt"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm font-medium underline"
+              style={{ color: 'var(--accent-strong)' }}
+            >
+              View Third-Party &amp; MPL-2.0 Source Notices <ExternalLink size={13} aria-hidden />
+            </a>
+          </section>
 
-      {/* Storage */}
-      <section className="panel mb-4 p-4" aria-labelledby="storage-heading">
-        <h2 id="storage-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold">
-          <HardDrive size={15} aria-hidden /> Local storage
-        </h2>
-        {usage === null ? (
-          <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
-            Measuring…
-          </p>
-        ) : (
-          <>
-            <Progress value={usage.quota > 0 ? usage.usage / usage.quota : 0} ariaLabel="Storage usage" />
-            <p className="mt-2 text-sm">
-              {formatBytes(usage.usage)} used{usage.quota > 0 ? ` of ~${formatBytes(usage.quota)} available` : ''}
-              {projectCount !== null ? ` · ${projectCount} project${projectCount === 1 ? '' : 's'}` : ''}
+          {/* Capabilities */}
+          <section className="panel p-4 lg:col-span-2" aria-labelledby="caps-heading">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 id="caps-heading" className="flex items-center gap-2 text-sm font-semibold">
+                <Cpu size={15} aria-hidden /> Media capabilities
+              </h2>
+              <Button variant="outline" small onClick={() => void refresh()} disabled={rechecking}>
+                <RefreshCw size={12} aria-hidden /> {rechecking ? 'Checking…' : 'Re-check'}
+              </Button>
+            </div>
+            {caps === null ? (
+              <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                Detecting codecs…
+              </p>
+            ) : (
+              <>
+                <ul className="grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                  <li className="flex items-center gap-1.5">
+                    {caps.webCodecs ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} WebCodecs
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    {caps.offscreenCanvas ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} OffscreenCanvas
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    {caps.webWorker ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} Web Workers
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    {caps.indexedDB ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} IndexedDB
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    {caps.opfs ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} Origin Private File System
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    {caps.showSaveFilePicker ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} Save-file picker (disk-streamed export){caps.showSaveFilePicker ? '' : ' — exports stay in memory, capped at 512 MB'}
+                  </li>
+                </ul>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr style={{ color: 'var(--muted-foreground)' }}>
+                        <th scope="col" className="py-1 pr-3 font-medium">Codec</th>
+                        <th scope="col" className="py-1 font-medium">Available</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {codecRows.map((r) => (
+                        <tr key={r.label} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                          <td className="py-1 pr-3">{r.label}</td>
+                          <td className="py-1">{r.ok ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="hint mt-2 flex items-start gap-1.5">
+                  <Info size={12} aria-hidden className="mt-0.5 shrink-0" />
+                  Detected by real encode/decode configuration checks, not browser names. Unavailable formats are hidden or marked in the export dialogs.
+                </p>
+              </>
+            )}
+          </section>
+
+          {/* Danger zone */}
+          <section className="panel p-4 lg:col-span-2" aria-labelledby="danger-heading" style={{ borderColor: 'var(--danger-muted-bg)' }}>
+            <h2 id="danger-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--danger)' }}>
+              <Trash2 size={15} aria-hidden /> Delete all local data
+            </h2>
+            <p className="mb-3 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+              Permanently deletes every project, imported media file and thumbnail stored by ForgeStudio in this browser. Exported files already on disk are not affected.
             </p>
-            <p className="hint mt-1">Everything is stored in this browser. Clearing site data in your browser settings also removes your projects.</p>
-          </>
-        )}
-      </section>
-
-      {/* Licenses */}
-      <section className="panel mb-4 p-4" aria-labelledby="license-heading">
-        <h2 id="license-heading" className="mb-2 flex items-center gap-2 text-sm font-semibold">
-          <Scale size={15} aria-hidden /> License &amp; Open-Source Notices
-        </h2>
-        <p className="mb-3 text-sm" style={{ color: 'var(--muted-foreground)' }}>
-          ForgeStudio is open-source software licensed under the MIT License by ForgeGrow AI, bundling unmodified{' '}
-          <code>mediabunny</code> (MPL-2.0) and permissive UI libraries.
-        </p>
-        <a
-          href="/THIRD_PARTY_NOTICES.txt"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 text-sm font-medium underline"
-          style={{ color: 'var(--accent-strong)' }}
-        >
-          View Third-Party &amp; MPL-2.0 Source Notices <ExternalLink size={13} aria-hidden />
-        </a>
-      </section>
-
-      {/* Danger zone */}
-      <section className="panel p-4" aria-labelledby="danger-heading" style={{ borderColor: 'var(--danger-muted-bg)' }}>
-        <h2 id="danger-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--danger)' }}>
-          <Trash2 size={15} aria-hidden /> Delete all local data
-        </h2>
-        <p className="mb-3 text-sm" style={{ color: 'var(--muted-foreground)' }}>
-          Permanently deletes every project, imported media file and thumbnail stored by ForgeStudio in this browser. Exported files already on disk are not affected.
-        </p>
-        <Button variant="danger" onClick={() => setConfirmWipe(true)}>
-          <Trash2 size={13} aria-hidden /> Delete everything
-        </Button>
-      </section>
+            <Button variant="danger" onClick={() => setConfirmWipe(true)}>
+              <Trash2 size={13} aria-hidden /> Delete everything
+            </Button>
+          </section>
+        </div>
+      </div>
 
       <ConfirmDialog
         open={confirmWipe}

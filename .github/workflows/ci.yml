@@ -27,7 +27,7 @@ jobs:
           cache: npm
 
       - name: Install system media tools
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg python3-pil unzip
 
       - name: Install dependencies
         run: npm ci
@@ -66,7 +66,7 @@ jobs:
           cache: npm
 
       - name: Install system media tools
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg python3-pil
 
       - name: Install dependencies
         run: npm ci

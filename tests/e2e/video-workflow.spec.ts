@@ -133,7 +133,7 @@ test.describe('real video workflow', () => {
     const tmp = mkdtempSync(join(tmpdir(), 'fs-video-'))
     try {
       /* 1-2. Launch + create a video project. */
-      await page.getByRole('button', { name: /Prepare a product demo/i }).first().click()
+      await page.getByRole('button', { name: /Video Studio/i }).first().click()
       await expect(page.getByRole('button', { name: /Export video/i })).toBeVisible()
 
       /* 3-4. Import real MP4 + real WebM; metadata visible. */
@@ -438,7 +438,7 @@ test.describe('real video workflow', () => {
 
   test('edge-case fixtures are handled honestly', async ({ page }) => {
     test.setTimeout(180_000)
-    await page.getByRole('button', { name: /Prepare a product demo/i }).first().click()
+    await page.getByRole('button', { name: /Video Studio/i }).first().click()
 
     // HEVC: undecodable here — import must reject with guidance, no crash.
     await uploadFiles(page, [{ name: 'hevc.mp4', type: 'video/mp4', buffer: mediaFixture('hevc.mp4') }], 'video')
@@ -470,7 +470,7 @@ test.describe('real video workflow', () => {
   test('privacy: zero external requests during the real media workflow', async ({ page }) => {
     test.setTimeout(120_000)
     const requests = await trackNetwork(page)
-    await page.getByRole('button', { name: /Prepare a product demo/i }).first().click()
+    await page.getByRole('button', { name: /Video Studio/i }).first().click()
     await uploadFiles(page, [{ name: 'clip-landscape.mp4', type: 'video/mp4', buffer: mediaFixture('clip-landscape.mp4') }], 'video')
     await expect(page.getByText('Imported 1 file').first()).toBeVisible({ timeout: 30_000 })
     await page.getByRole('button', { name: 'Play', exact: true }).click()

@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useProjectStore } from '@/app/project-store'
 import { useAppStore } from '@/app/app-store'
-import type { Layer, ShapeLayer, RegionEffectLayer } from '@/engine/projects/schema'
+import { ensureStudioProject } from '@/app/ensure-project'
+import type { Layer, ShapeLayer, RegionEffectLayer, Project } from '@/engine/projects/schema'
 import {
   renderImageDoc,
   computeOutputSize,
@@ -66,11 +67,16 @@ export function ImageStudio() {
   const selectedLayerId = useProjectStore((s) => s.selectedLayerId)
   const selectLayer = useProjectStore((s) => s.selectLayer)
   const toast = useAppStore((s) => s.toast)
-  const navigate = useAppStore((s) => s.navigate)
   const { importAndToast } = useImportFiles()
+  const activeProject = project?.kind === 'image' ? project : null
+
   /** Import images and — if the doc has no base yet — adopt the first one. */
   const importAndSetBase = useCallback(
     async (files: File[]) => {
+      const current = useProjectStore.getState().project
+      if (!current || current.kind !== 'image') {
+        await ensureStudioProject('image')
+      }
       const summary = await importAndToast(files)
       const first = summary.imported.find((a) => a.kind === 'image')
       if (first) {
@@ -109,11 +115,11 @@ export function ImageStudio() {
     startY: number
     layerId?: string
     orig?: Partial<Layer>
-    beforeSnapshot?: typeof project
+    beforeSnapshot?: Project
     moved?: boolean
   } | null>(null)
 
-  const doc = project?.imageDoc ?? null
+  const doc = activeProject?.imageDoc ?? null
 
   /* ---------------------------- Load source ---------------------------- */
   const baseAssetId = doc?.baseAssetId && doc.baseAssetId !== 'none' ? doc.baseAssetId : ''
@@ -137,7 +143,7 @@ export function ImageStudio() {
   /* ----------------------------- Rendering ----------------------------- */
   const render = useCallback(() => {
     const canvas = canvasRef.current
-    if (!canvas || !doc || !source || !project) return
+    if (!canvas || !doc || !source || !activeProject) return
     const out = computeOutputSize(doc, source.width, source.height)
     // Preview scale: fit viewport (or explicit zoom), clamping backing buffer to <= 40 MP
     const viewport = viewportRef.current
@@ -169,7 +175,7 @@ export function ImageStudio() {
     } else {
       renderImageDoc(canvas, doc, source, { scale })
     }
-  }, [doc, source, fitMode, zoom, showOriginal, project])
+  }, [doc, source, fitMode, zoom, showOriginal, activeProject])
 
   useEffect(() => {
     render()
@@ -226,7 +232,7 @@ export function ImageStudio() {
   }
 
   function onPointerDown(e: React.PointerEvent) {
-    if (!doc || !source || !project) return
+    if (!doc || !source || !activeProject) return
     const p = docCoords(e)
     ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
 
@@ -253,7 +259,7 @@ export function ImageStudio() {
           startY: p.y,
           layerId: hit.id,
           orig: { ...hit },
-          beforeSnapshot: structuredClone(project),
+          beforeSnapshot: structuredClone(activeProject),
           moved: false,
         }
       }
@@ -359,7 +365,7 @@ export function ImageStudio() {
   function onPointerUp(e: React.PointerEvent) {
     const drag = dragRef.current
     dragRef.current = null
-    if (!drag || !doc || !source || !project) return
+    if (!drag || !doc || !source || !activeProject) return
     if (drag.mode === 'crop' || drag.mode === 'crop-move') return
     if (drag.mode === 'move') {
       if (drag.moved && drag.beforeSnapshot) {
@@ -445,13 +451,12 @@ export function ImageStudio() {
   useEffect(() => {
     const hasSrc = !!source && !!baseAssetId
     const onKey = (e: KeyboardEvent) => {
-      if (!project || !doc) return
+      if (!activeProject || !doc || !hasSrc) return
       const target = e.target as HTMLElement
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return
       if (document.querySelector('[role="dialog"], [role="listbox"]')) return
       const mod = e.ctrlKey || e.metaKey
       if (mod && e.key.toLowerCase() === 'e') {
-        if (!hasSrc) return
         e.preventDefault()
         setExportOpen(true)
         return
@@ -489,24 +494,9 @@ export function ImageStudio() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [project, doc, source, baseAssetId, selectedLayerId, mutate, selectLayer, activateTool])
+  }, [activeProject, doc, source, baseAssetId, selectedLayerId, mutate, selectLayer, activateTool])
 
   /* -------------------------------- Render -------------------------------- */
-  if (!project || !doc) {
-    return (
-      <div className="flex h-full items-center justify-center p-6">
-        <div className="empty-state max-w-md">
-          <ImageOff size={22} aria-hidden />
-          <p className="text-sm font-medium">No image project is open</p>
-          <p className="text-xs">Create or open an image project from the Project Hub to edit images here.</p>
-          <Button variant="primary" small onClick={() => navigate({ view: 'hub' })}>
-            Back to Project Hub
-          </Button>
-        </div>
-      </div>
-    )
-  }
-
   const hasSource = !!source && !!baseAssetId
 
   const TOOLS: { id: ImageTool; icon: typeof MousePointer2; label: string; key: string }[] = [
@@ -534,10 +524,11 @@ export function ImageStudio() {
         {TOOLS.map((t) => (
           <Tooltip key={t.id} label={`${t.label} (${t.key})`}>
             <button
-              className="flex h-9 w-9 items-center justify-center rounded-lg"
+              className="flex h-9 w-9 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-45"
               data-active={tool === t.id}
               aria-pressed={tool === t.id}
               aria-label={t.label}
+              disabled={!hasSource}
               onClick={() => activateTool(t.id)}
               style={{
                 background: tool === t.id ? 'var(--surface-hover)' : 'transparent',
@@ -552,8 +543,9 @@ export function ImageStudio() {
         <div className="mt-1 border-t pt-1" style={{ borderColor: 'var(--border)' }}>
           <Tooltip label="Rotate 90°">
             <button
-              className="flex h-9 w-9 items-center justify-center rounded-lg"
+              className="flex h-9 w-9 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-45"
               aria-label="Rotate 90 degrees"
+              disabled={!hasSource}
               style={{ color: 'var(--muted-foreground)' }}
               onClick={() =>
                 mutate((d) => {
@@ -567,8 +559,9 @@ export function ImageStudio() {
           </Tooltip>
           <Tooltip label="Flip horizontal">
             <button
-              className="flex h-9 w-9 items-center justify-center rounded-lg"
+              className="flex h-9 w-9 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-45"
               aria-label="Flip horizontally"
+              disabled={!hasSource}
               style={{ color: 'var(--muted-foreground)' }}
               onClick={() => mutate((d) => void (d.imageDoc!.transform.flipH = !d.imageDoc!.transform.flipH))}
             >
@@ -577,8 +570,9 @@ export function ImageStudio() {
           </Tooltip>
           <Tooltip label="Flip vertical">
             <button
-              className="flex h-9 w-9 items-center justify-center rounded-lg"
+              className="flex h-9 w-9 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-45"
               aria-label="Flip vertically"
+              disabled={!hasSource}
               style={{ color: 'var(--muted-foreground)' }}
               onClick={() => mutate((d) => void (d.imageDoc!.transform.flipV = !d.imageDoc!.transform.flipV))}
             >
@@ -595,30 +589,31 @@ export function ImageStudio() {
           className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1"
           style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
         >
-          <Button variant="ghost" iconOnly aria-label="Undo" onClick={() => useProjectStore.getState().undo()}>
+          <Button variant="ghost" iconOnly aria-label="Undo" disabled={!hasSource} onClick={() => useProjectStore.getState().undo()}>
             <Undo2 size={15} aria-hidden />
           </Button>
-          <Button variant="ghost" iconOnly aria-label="Redo" onClick={() => useProjectStore.getState().redo()}>
+          <Button variant="ghost" iconOnly aria-label="Redo" disabled={!hasSource} onClick={() => useProjectStore.getState().redo()}>
             <Redo2 size={15} aria-hidden />
           </Button>
           <div className="mx-1 h-5 w-px" style={{ background: 'var(--border)' }} />
           <Button
             variant={showOriginal ? 'accent' : 'ghost'}
             small
+            disabled={!hasSource}
             onClick={() => setShowOriginal((v) => !v)}
             aria-pressed={showOriginal}
             title="Before/after comparison (B)"
           >
             <SplitSquareHorizontal size={13} aria-hidden /> {showOriginal ? 'Before' : 'After'}
           </Button>
-          {tool === 'crop' && cropRect ? (
+          {tool === 'crop' && cropRect && doc && source ? (
             <>
               <Select
                 ariaLabel="Crop aspect ratio"
                 value={cropAspect}
                 onValueChange={(v) => {
                   setCropAspect(v)
-                  const out = computeOutputSize(doc, source!.width, source!.height)
+                  const out = computeOutputSize(doc, source.width, source.height)
                   if (v === 'free') return
                   const ratio = ASPECT_PRESETS.find((p) => p.id === v)?.ratio
                   if (!ratio) return
@@ -676,6 +671,7 @@ export function ImageStudio() {
               variant="ghost"
               iconOnly
               aria-label="Zoom out"
+              disabled={!hasSource}
               onClick={() => {
                 setFitMode(false)
                 setZoom((z) => clamp(z / 1.25, 0.05, 8))
@@ -690,6 +686,7 @@ export function ImageStudio() {
               variant="ghost"
               iconOnly
               aria-label="Zoom in"
+              disabled={!hasSource}
               onClick={() => {
                 setFitMode(false)
                 setZoom((z) => clamp(z * 1.25, 0.05, 8))
@@ -697,7 +694,7 @@ export function ImageStudio() {
             >
               <ZoomIn size={15} aria-hidden />
             </Button>
-            <Button variant="ghost" iconOnly aria-label="Fit to screen" onClick={() => setFitMode(true)}>
+            <Button variant="ghost" iconOnly aria-label="Fit to screen" disabled={!hasSource} onClick={() => setFitMode(true)}>
               <Maximize size={15} aria-hidden />
             </Button>
             <Button variant="primary" small disabled={!hasSource} onClick={() => setExportOpen(true)}>
@@ -709,7 +706,7 @@ export function ImageStudio() {
         {/* Viewport */}
         <div
           ref={viewportRef}
-          className="checkerboard relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-4"
+          className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-4"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -732,10 +729,13 @@ export function ImageStudio() {
             e.preventDefault()
             await importAndSetBase(files)
           }}
-          style={{ cursor: tool === 'select' ? 'default' : 'crosshair' }}
+          style={{
+            background: 'var(--canvas-void)',
+            cursor: !hasSource ? 'default' : tool === 'select' ? 'default' : 'crosshair',
+          }}
         >
           {!hasSource ? (
-            <div className="empty-state max-w-md">
+            <div className="empty-state w-full max-w-md" style={{ background: 'var(--surface)' }}>
               {loadingSource ? (
                 <p className="text-sm font-medium">Loading image…</p>
               ) : baseAssetId ? (
@@ -747,26 +747,31 @@ export function ImageStudio() {
                 </>
               ) : (
                 <>
-                  <Upload size={22} aria-hidden />
-                  <p className="text-sm font-medium">Import an image to start editing</p>
-                  <p className="text-xs">PNG, JPEG or WebP up to 40 MP. Drag and drop works too.</p>
+                  <Upload size={24} aria-hidden style={{ color: 'var(--accent-strong)' }} />
+                  <p className="text-base font-medium" style={{ color: 'var(--foreground)' }}>
+                    Create something with your image
+                  </p>
+                  <p className="text-xs">
+                    Drag and drop a file here, or choose an image — PNG, JPEG or WebP up to 40 MP.
+                  </p>
                   <ImportButton onImport={importAndSetBase} />
                 </>
               )}
             </div>
           ) : (
-            <canvas
-              ref={canvasRef}
-              className="max-w-none rounded-sm shadow-lg"
-              aria-label="Image preview"
-              role="img"
-            />
+            <div className="checkerboard relative inline-block rounded-sm shadow-lg">
+              <canvas
+                ref={canvasRef}
+                className="block max-w-none"
+                aria-label="Image preview"
+                role="img"
+              />
+              {/* Crop overlay */}
+              {tool === 'crop' && cropRect && doc && source ? (
+                <CropOverlay cropRect={cropRect} outW={computeOutputSize(doc, source.width, source.height).w} canvasRef={canvasRef} />
+              ) : null}
+            </div>
           )}
-
-          {/* Crop overlay */}
-          {tool === 'crop' && cropRect && hasSource && source ? (
-            <CropOverlay cropRect={cropRect} outW={computeOutputSize(doc, source.width, source.height).w} canvasRef={canvasRef} />
-          ) : null}
         </div>
 
         {/* Status bar */}
@@ -774,7 +779,7 @@ export function ImageStudio() {
           className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-4 gap-y-0.5 border-t px-3 py-1 text-xs"
           style={{ borderColor: 'var(--border)', background: 'var(--surface)', color: 'var(--muted-foreground)' }}
         >
-          {hasSource && source ? (
+          {hasSource && doc && source ? (
             <>
               <span>
                 Source {source.width}×{source.height}
@@ -801,7 +806,7 @@ export function ImageStudio() {
         onSelectLayer={selectLayer}
         hasSource={hasSource}
         onExport={() => setExportOpen(true)}
-        brandColors={project.brand.colors}
+        brandColors={activeProject?.brand.colors ?? ['#2E3A2F', '#C96F4F', '#F8F6EE']}
         className={mobileInspectorOpen ? 'fixed inset-y-12 right-0 z-40 flex shadow-xl lg:static lg:shadow-none' : 'max-lg:hidden'}
         tab={inspectorTab}
         onTabChange={setInspectorTab}
@@ -846,8 +851,8 @@ export function ImageStudio() {
       ) : null}
 
       {/* Export dialog */}
-      {hasSource && source ? (
-        <ImageExportDialog open={exportOpen} onOpenChange={setExportOpen} doc={doc} source={source} projectName={project.name} />
+      {hasSource && doc && source && activeProject ? (
+        <ImageExportDialog open={exportOpen} onOpenChange={setExportOpen} doc={doc} source={source} projectName={activeProject.name} />
       ) : null}
     </div>
   )
