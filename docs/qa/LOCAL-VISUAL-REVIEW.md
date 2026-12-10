@@ -9,7 +9,7 @@
 ## 1. Environment & Tooling Notes
 
 - **Vite dev server startup on Windows PowerShell:** Invoking `npm run dev -- --port 5173` on Windows PowerShell 5.1 strips `--`, causing Vite to misparse `5173` as a directory path. Running `npx vite --port 5173 --strictPort` directly binds `:5173` cleanly with zero console or startup errors.
-- **Desktop Chrome DevTools MCP status:** Interactive desktop Chrome remote debugging (`browser` subagent) encountered a local Chrome `"Allow remote debugging?"` OS permission modal requiring a manual desktop click. All visual, DOM, console, network, and responsive checks were therefore executed in headless Playwright Chromium (`visual-review.mjs`), and the `:5173` dev server remains running continuously so the Founder can open `http://localhost:5173/` directly in any browser.
+- **Desktop Chrome DevTools MCP status:** After the Founder approved Chrome's local `"Allow remote debugging?"` prompt, the `browser` subagent (`400bfa20-410f-41cc-923a-c755d15ef940`) directly verified **desktop Chrome** on both `http://localhost:5173/` and `https://forgestudio-six.vercel.app/` (`0` console errors, `0` failed requests, `0` external analytics/tracking calls, all 6 capabilities + 9 codecs confirmed, Light/Dark themes and `/THIRD_PARTY_NOTICES.txt` verified). Visual screenshot suites across `1440×900` Light/Dark and `360×800` responsive layouts were captured in Playwright Chromium, and the `:5173` dev server remains running continuously for Founder evaluation.
 
 ---
 

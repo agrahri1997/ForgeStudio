@@ -13,11 +13,11 @@
 - [x] `SECURITY.md` updated with GitHub Private Vulnerability Reporting URL and maintainer contact (`admin@forgegrowai.com`).
 - [x] `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, and `.github/` CI & templates added.
 - [x] `zod` upgraded to `^4.6.7` (`z.config({ jitless: true })` enabled for CSP compatibility) — `npm audit --audit-level=high` clean (`0` vulnerabilities).
-- [ ] All quality gates verified passing after final edits: `typecheck`, `lint`, `contrast`, `test:size`, `test:unit`, `test:package`, `test:e2e`, and clean ZIP extraction build/test.
-- [ ] Local dev/preview visual walk captured (`docs/qa/LOCAL-VISUAL-REVIEW.md`).
-- [ ] Git history clean, secret-free, tagged, and pushed to public GitHub repository (`main`).
-- [ ] Vercel static Vite SPA deployed, live HTTP security headers (`CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`) verified, and live workflows smoke-tested.
-- [ ] Independent Critical Release Review signed off (`docs/audit/FINAL-INDEPENDENT-RELEASE-REVIEW.md`) and Final Release Report generated (`docs/release/FORGESTUDIO-RELEASE-REPORT.md`).
+- [x] All quality gates verified passing after final edits: `typecheck`, `lint`, `contrast`, `test:size`, `test:unit`, `test:package`, `test:e2e` (`82/82`), and clean ZIP extraction build/test.
+- [x] Local dev/preview visual walk captured (`docs/qa/LOCAL-VISUAL-REVIEW.md`) + desktop Chrome DevTools MCP verified on `:5173`.
+- [x] Git history clean, secret-free, pushed to public GitHub repository `https://github.com/agrahri1997/ForgeStudio` (`main`) with Private Vulnerability Reporting enabled.
+- [x] Vercel static Vite SPA deployed (`https://forgestudio-six.vercel.app`), live HTTP security headers (`CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `HSTS`) verified, and live workflows + desktop Chrome verified.
+- [x] Independent Critical Release Review completed (`docs/audit/FINAL-INDEPENDENT-RELEASE-REVIEW.md`: `PASS WITH EXPLICIT LIMITATIONS`), post-review `WM-ASSET-01` defect resolved with regression test, and Final Release Report generated (`docs/release/FORGESTUDIO-RELEASE-REPORT.md`).
 
 ## Founder Follow-Up Actions
 

@@ -13,8 +13,9 @@ Date: 2026-12-10 · Environment: Windows 11 (x64), Node 24.2.0, ffmpeg 9.0.1, Py
 | Packaging integrity | `npm run test:package` | **PASS** — **7/7** (`unzip -t` + Python `testzip` + SHA-256 + DOS year check, `0` skipped) |
 | E2E (Chromium + Firefox) | `npm run test:e2e` | **PASS** — **82/82** (`41` Chromium + `41` Firefox, `0` skipped) |
 | WebKit compatibility probe | Playwright WebKit 27.2 smoke script | **PASS (with honest WebCodecs gate)** — Hub, Settings capability check, Image Studio upload/render, and GIF Maker worker encode passed (`0` console/page errors); `WebCodecs=false` / `OffscreenCanvas=false` / `showSaveFilePicker=false` cleanly gated |
-| Size budgets (raw bytes) | `npm run test:size` | **PASS** — **7/7** unmodified budgets (`app core` 256 KB/400, `react` 205/350, `ui` 111/250, `media` 508/800, `misc` 143/200, `workers` 16/40, `total` ~1.24 MB/1.50 MB) |
+| Size budgets (raw bytes) | `npm run test:size` | **PASS** — **7/7** unmodified budgets (`app core` 256.7 KB/400, `react` 205.3/350, `ui` 111.1/250, `media` 508.0/800, `misc` 142.8/200, `workers` 16.3/40, `total` 1238.5 KB/1500 KB) |
 | WCAG 2.2 AA contrast | `npm run contrast` | **PASS** — **62/62** pairs (light + dark, including `--border-strong` on `--surface`) |
+| Live Vercel & Desktop Chrome | Chrome DevTools MCP + Playwright Chromium against `https://forgestudio-six.vercel.app` & `http://localhost:5173/` | **PASS** — Image PNG export (`43.4 KB`), Watermark cleanup, `GIF89a` export (`40.7 KB`), WebCodecs MP4 export (`116.7 KB`), SPA rewrite (`200 OK`), strict HTTP CSP/security headers, `0` console/page/failed/external requests |
 
 ## Key improvements verified beyond baseline 1.0.1
 
