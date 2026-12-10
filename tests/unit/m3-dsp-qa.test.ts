@@ -9,6 +9,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  StreamingLoudnessMeter,
+  StreamingTruePeakLimiter,
   applyLoudnessAndLimiter,
   buildNonSilentClips,
   computeWaveformPeaks,
@@ -41,6 +43,32 @@ describe('M3: Broadcast Audio DSP (ITU-R BS.1770 & True-Peak)', () => {
     const loudLow = measureIntegratedLoudnessLufs([chL2, chR2], sr)
 
     expect(loudHigh.integratedLufs - loudLow.integratedLufs).toBeCloseTo(20.0, 1)
+
+    // Streaming multi-window BS.1770 equals single contiguous measurement with zero 10s boundary drift
+    const srPart1 = makeSine(997, sr, 2.0, 0.04)
+    const srPart2 = new Float32Array(sr * 2) // silent gap across window boundary
+    const srPart3 = makeSine(997, sr, 2.0, 0.4)
+    const full = new Float32Array(sr * 6)
+    full.set(srPart1, 0)
+    full.set(srPart2, sr * 2)
+    full.set(srPart3, sr * 4)
+
+    const single = measureIntegratedLoudnessLufs([full, full], sr)
+    const stream = new StreamingLoudnessMeter(sr)
+    stream.push([srPart1, srPart1])
+    stream.push([srPart2, srPart2])
+    stream.push([srPart3, srPart3])
+    expect(stream.finalize().integratedLufs).toBeCloseTo(single.integratedLufs, 4)
+
+    // StreamingTruePeakLimiter maintains smooth envelope across window split
+    const wA = makeSine(440, sr, 0.5, 0.95)
+    const wB = makeSine(440, sr, 0.5, 0.95, 2 * Math.PI * 440 * 0.5)
+    const lim = new StreamingTruePeakLimiter(sr, -1.0)
+    lim.processWindow([wA], 1.5)
+    lim.processWindow([wB], 1.5)
+    expect(measureTruePeakDbtp([wA, wB])).toBeLessThanOrEqual(-0.95)
+    // Continuity at boundary: step across wA[end] -> wB[0] matches wave delta, no sudden jump
+    expect(Math.abs(wB[0]! - wA[wA.length - 1]!)).toBeLessThan(0.1)
 
     for (const target of [-14, -16, -23]) {
       const a = new Float32Array(chL2)

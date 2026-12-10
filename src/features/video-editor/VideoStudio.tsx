@@ -27,7 +27,7 @@ import {
 import { drawVideoFrame, type FrameSource } from '@/engine/video/video-frame'
 import type { StarAlphaMask, StarFinishMode } from '@/engine/watermark/star-alpha'
 import { exportVideo, ExportError, preflightExport, type VideoExportResult, type PreflightResult } from '@/engine/video/export'
-import { detectSilenceIntervals, buildNonSilentClips } from '@/engine/audio/dsp'
+import { detectSilenceIntervals, buildNonSilentClips, computeWaveformPeaks } from '@/engine/audio/dsp'
 import { runPreExportQualityGate } from '@/engine/qa/quality-gate'
 import { pickSaveFile, supportsDiskExport, UserCancelledError } from '@/engine/video/output'
 import { getAssetBlob } from '@/engine/projects/io'
@@ -260,6 +260,37 @@ export function VideoStudio() {
   const clips = useMemo(() => doc?.clips ?? [], [doc])
   const duration = useMemo(() => totalDuration(clips), [clips])
   const selectedClip = clips.find((c) => c.id === selectedClipId) ?? null
+  const [waveforms, setWaveforms] = useState<Record<string, Float32Array>>({})
+
+  useEffect(() => {
+    const audioIds = [...new Set((doc?.audioClips ?? []).map((a) => a.assetId))].filter((id) => !waveforms[id])
+    if (audioIds.length === 0) return
+    let alive = true
+    void (async () => {
+      for (const id of audioIds) {
+        const blob = await getAssetBlob(id)
+        if (!alive || !blob || blob.size > 30 * 1024 * 1024) continue
+        try {
+          const actx = new AudioContext()
+          try {
+            const decoded = await actx.decodeAudioData(await blob.arrayBuffer())
+            const peaks = computeWaveformPeaks(
+              Array.from({ length: decoded.numberOfChannels }, (_, c) => decoded.getChannelData(c)),
+              24,
+            )
+            if (alive) setWaveforms((prev) => ({ ...prev, [id]: peaks }))
+          } finally {
+            await actx.close()
+          }
+        } catch {
+          /* ignore undecodable preview waveform */
+        }
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [doc?.audioClips, waveforms])
 
   /* ------------------------------ Rendering ------------------------------ */
   const draw = useCallback(
@@ -897,12 +928,21 @@ export function VideoStudio() {
                       >
                         <Music size={10} aria-hidden className="mr-1 shrink-0" />
                         <span className="z-10 truncate text-[10px]">{activeProject?.assets.find((x) => x.id === a.assetId)?.name ?? 'Audio'}</span>
-                        <svg className="pointer-events-none absolute inset-0 h-full w-full opacity-35" preserveAspectRatio="none" viewBox="0 0 80 20" aria-hidden>
-                          {Array.from({ length: 20 }, (_, bi) => {
-                            const h = a.muted ? 2 : 5 + ((bi * 7 + a.id.charCodeAt(0)) % 13)
-                            return <rect key={bi} x={bi * 4 + 0.5} y={10 - h / 2} width="2.2" height={h} fill="currentColor" rx="0.6" />
-                          })}
-                        </svg>
+                        {(() => {
+                          const peaks = waveforms[a.assetId]
+                          return (
+                            <svg className="pointer-events-none absolute inset-0 h-full w-full opacity-40" preserveAspectRatio="none" viewBox="0 0 96 20" aria-hidden>
+                              {peaks ? (
+                                Array.from(peaks, (pk, bi) => {
+                                  const h = a.muted ? 2 : Math.max(2, pk * 16)
+                                  return <rect key={bi} x={bi * 4 + 0.5} y={10 - h / 2} width="2.4" height={h} fill="currentColor" rx="0.6" />
+                                })
+                              ) : (
+                                <line x1="0" y1="10" x2="96" y2="10" stroke="currentColor" strokeWidth="1" />
+                              )}
+                            </svg>
+                          )
+                        })()}
                       </div>
                     ))}
                   </div>
@@ -1420,20 +1460,23 @@ function AudioInspector({
     try {
       const blob = await getAssetBlob(firstClip.assetId)
       if (!blob) throw new Error('Source media missing locally.')
+      if (blob.size > 100 * 1024 * 1024) {
+        throw new Error('Clip exceeds 100 MB AudioContext silence-scan safety limit.')
+      }
       const actx = new AudioContext()
       try {
         const decoded = await actx.decodeAudioData(await blob.arrayBuffer())
         const chans = Array.from({ length: decoded.numberOfChannels }, (_, c) => decoded.getChannelData(c))
         const silences = detectSilenceIntervals(chans, decoded.sampleRate, { thresholdDb: -42, minSilenceMs: 450 })
-        if (silences.length === 0) {
-          toast('info', 'No long silent pauses found below -42 dBFS.')
+        const splitClips = buildNonSilentClips(firstClip, silences)
+        if (silences.length === 0 || splitClips.length <= 1) {
+          toast('info', 'No silent pauses found below -42 dBFS wide enough to split.')
           return
         }
-        const splitClips = buildNonSilentClips(firstClip, silences)
         editDoc((d) => {
           d.clips.splice(0, 1, ...splitClips)
         }, 'Trim silence (RMS)')
-        toast('success', `Trimmed ${silences.length} silent gap(s) non-destructively.`)
+        toast('success', `Split around ${silences.length} silent gap(s) cleanly.`)
       } finally {
         await actx.close()
       }
@@ -1635,6 +1678,24 @@ export function VideoExportDialog({
   const chosen = presets.find((p) => p.id === preset) ?? presets[0]!
 
   const [audioInfo, setAudioInfo] = useState<PreflightResult | null>(null)
+  const [qa, setQa] = useState(() => runPreExportQualityGate(doc))
+
+  useEffect(() => {
+    if (duration <= 0) return
+    const c = document.createElement('canvas')
+    c.width = 64
+    c.height = 36
+    const ctx = c.getContext('2d')
+    if (!ctx) return
+    const sampleFrames: Uint8ClampedArray[] = []
+    for (const frac of [0.1, 0.5, 0.9]) {
+      const t = duration * frac
+      drawVideoFrame(ctx, { ...doc, width: 64, height: 36 }, t, (clip) => videoCache.get(clip.assetId) ?? null)
+      sampleFrames.push(ctx.getImageData(0, 0, 64, 36).data)
+    }
+    const id = window.setTimeout(() => setQa(runPreExportQualityGate(doc, { sampleFrames })), 0)
+    return () => window.clearTimeout(id)
+  }, [doc, duration])
   useEffect(() => {
     let alive = true
     void preflightExport({
@@ -1871,18 +1932,13 @@ export function VideoExportDialog({
           <p className="hint mt-2">
             {frameCount(duration, doc.fps)} frames · {formatDuration(duration)}. All encoding happens on this device.
           </p>
-          {(() => {
-            const qa = runPreExportQualityGate(doc)
-            return (
-              <div className="mt-2 flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs" style={{ borderColor: 'var(--border)' }}>
-                <ShieldCheck size={14} style={{ color: qa.passed ? 'var(--success)' : 'var(--warning)' }} aria-hidden />
-                <span>
-                  Pre-Export QA: {qa.checks.filter((c) => c.passed).length}/{qa.checks.length} checks passed
-                  {doc.audioProfile ? ` · Loudness ${doc.audioProfile.targetLufs} LUFS` : ''}
-                </span>
-              </div>
-            )
-          })()}
+          <div className="mt-2 flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs" style={{ borderColor: 'var(--border)' }}>
+            <ShieldCheck size={14} style={{ color: qa.passed ? 'var(--success)' : 'var(--warning)' }} aria-hidden />
+            <span>
+              Pre-Export QA: {qa.checks.filter((c) => c.passed).length}/{qa.checks.length} checks passed
+              {doc.audioProfile ? ` · Loudness ${doc.audioProfile.targetLufs} LUFS` : ''}
+            </span>
+          </div>
         </div>
       )}
     </Dialog>
