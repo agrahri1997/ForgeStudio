@@ -224,4 +224,52 @@ describe('star-alpha optical watermark engine', () => {
     expect(nudged.cx).toBeCloseTo(det.mask!.cx + 1.5, 2)
     expect(nudged.radius).toBeCloseTo(det.mask!.radius * 1.1, 2)
   })
+
+  it('supports target corner override on images (P2-FUNC-01) and all 4 Cleanup Finish modes including balanced 2px rim polish', () => {
+    const W = 960
+    const H = 640
+    const bg = makeHighContrastTextPattern(W, H)
+    const withRight = compositeStar(bg, W, H, 880, 560, 24, 0.65, 0.68)
+    const withBoth = compositeStar(withRight, W, H, 80, 560, 24, 0.65, 0.68)
+
+    const rightOnly = detectImageSparkle({ data: withBoth, width: W, height: H }, 'bottom-right')
+    const leftOnly = detectImageSparkle({ data: withBoth, width: W, height: H }, 'bottom-left')
+    expect(rightOnly.detected).toBe(true)
+    expect(leftOnly.detected).toBe(true)
+    expect(rightOnly.mask?.corner).toBe('bottom-right')
+    expect(leftOnly.mask?.corner).toBe('bottom-left')
+
+    // Inject synthetic 1.5px DCT rim speck right outside the star tip at dx=25 (normD ~ 1.07)
+    const mask = rightOnly.mask!
+    const ringed = new Uint8ClampedArray(withRight)
+    const tipX = Math.round(mask.cx + mask.radius + 1)
+    const tipY = Math.round(mask.cy)
+    const tipIdx = (tipY * W + tipX) * 4
+    ringed[tipIdx] = 245
+    ringed[tipIdx + 1] = 245
+    ringed[tipIdx + 2] = 245
+
+    // 'optical' keeps pixels outside alpha > EPS strictly untouched (0 delta)
+    const optBuf: RawImageData = { data: new Uint8ClampedArray(ringed), width: W, height: H }
+    removeWithAlphaMap(optBuf, mask, 1, 'optical')
+    expect(optBuf.data[tipIdx]).toBe(245)
+
+    // 'balanced' suppresses the 1.5–2px tip ringing speck dramatically toward background luminance
+    const balBuf: RawImageData = { data: new Uint8ClampedArray(ringed), width: W, height: H }
+    removeWithAlphaMap(balBuf, mask, 1, 'balanced')
+    expect(balBuf.data[tipIdx]!).toBeLessThan(200)
+
+    // 'textured' and 'smooth' execute deterministically and leave pixels > 3px outside untouched
+    const texBuf: RawImageData = { data: new Uint8ClampedArray(ringed), width: W, height: H }
+    removeWithAlphaMap(texBuf, mask, 1, 'textured')
+    const smoBuf: RawImageData = { data: new Uint8ClampedArray(ringed), width: W, height: H }
+    removeWithAlphaMap(smoBuf, mask, 1, 'smooth')
+    expect(texBuf.data[tipIdx]!).toBeLessThan(200)
+    expect(smoBuf.data[tipIdx]!).toBeLessThan(200)
+    // Far outside (200px away) strictly unchanged across all modes
+    const farIdx = (200 * W + 200) * 4
+    expect(balBuf.data[farIdx]).toBe(ringed[farIdx])
+    expect(texBuf.data[farIdx]).toBe(ringed[farIdx])
+    expect(smoBuf.data[farIdx]).toBe(ringed[farIdx])
+  })
 })

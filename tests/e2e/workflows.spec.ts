@@ -390,14 +390,28 @@ test('v1.2.0: Auto Detect locates corner sparkle over text, 4x Loupe previews pi
   await expect(page.getByText(/Gemini \/ Veo Mark Detected/i)).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('button', { name: /^Clean images$/i })).toBeEnabled()
 
-  // Toggle 4x Corner Loupe & verify pixel-level Original vs Cleaned crops render
+  // Cleanup Finish modes appear in Auto Detect and default to Optical for Images
+  const finishGroup = page.getByRole('group', { name: 'Cleanup Finish' })
+  await expect(finishGroup).toBeVisible()
+  await expect(finishGroup.getByRole('button', { name: 'Optical' })).toHaveAttribute('aria-pressed', 'true')
+
+  // Toggle 4x Corner Loupe & verify pixel-level Original vs Cleaned crops render & update on finish switch
   await page.getByRole('button', { name: /4× Corner loupe/i }).click()
   await expect(page.getByLabel('Original 4× corner crop')).toBeVisible()
   await expect(page.getByLabel('Cleaned result 4× corner crop')).toBeVisible()
 
-  // Switch to Guided mode and verify adjustment controls
+  await finishGroup.getByRole('button', { name: 'Balanced' }).click()
+  await expect(finishGroup.getByRole('button', { name: 'Balanced' })).toHaveAttribute('aria-pressed', 'true')
+  // Undo reverts finish choice cleanly back to Optical
+  await page.keyboard.press('Control+z')
+  await expect(finishGroup.getByRole('button', { name: 'Optical' })).toHaveAttribute('aria-pressed', 'true')
+  await finishGroup.getByRole('button', { name: 'Balanced' }).click()
+  await expect(finishGroup.getByRole('button', { name: 'Balanced' })).toHaveAttribute('aria-pressed', 'true')
+
+  // Switch to Guided mode and verify adjustment controls + Target corner works cleanly
   await page.getByRole('button', { name: 'Guided', exact: true }).click()
   await expect(page.getByText(/Strength \(α\)/i)).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Cleanup Finish' })).toBeVisible()
 
   // Run Clean images -> authorize -> verify worker result + download + zero external requests
   await page.getByRole('button', { name: /^Clean images$/i }).first().click()

@@ -1,4 +1,4 @@
-# QA Report — ForgeStudio 1.1.0 (UI/UX & Watermark Studio Release)
+# QA Report — ForgeStudio 1.2.0 (Precision Star-Mask Engine & Live Watermark UX)
 
 Date: 2026-12-10 · Environment: Windows 11 (x64), Node 24.2.0, ffmpeg 9.0.1, Python 3.13.5 + Pillow, Info-ZIP unzip, Playwright Chromium + Firefox
 
@@ -9,14 +9,18 @@ Date: 2026-12-10 · Environment: Windows 11 (x64), Node 24.2.0, ffmpeg 9.0.1, Py
 | Dependency security | `npm audit --audit-level=high` | **PASS** — `0` vulnerabilities (`zod@4.6.7`, `jitless: true`) |
 | Typecheck | `npm run typecheck` | **PASS** — `0` errors |
 | Lint | `npm run lint` | **PASS** — `0` errors, `0` warnings |
-| Unit suite | `npm run test:unit` | **PASS** — **156/156** (`12` test files, `0` skipped) |
+| Unit suite | `npm run test:unit` | **PASS** — **160/160** (`13` test files, `0` skipped) |
 | Packaging integrity | `npm run test:package` | **PASS** — **7/7** (`unzip -t` + Python `testzip` + SHA-256 + DOS year check, `0` skipped) |
-| E2E (Chromium + Firefox) | `npm run test:e2e` | **PASS** — **86/86** (`43` Chromium + `43` Firefox, `0` skipped) |
-| Size budgets (raw bytes) | `npm run test:size` | **PASS** — **7/7** unmodified budgets (`app core` 279.3 KB/400, `react` 205.3/350, `ui` 112.0/250, `media` 508.0/800, `misc` 142.8/200, `workers` 16.4/40, `total` 1260.9 KB/1500 KB) |
+| E2E (Chromium + Firefox) | `npm run test:e2e` | **PASS** — **90/90** (`45` Chromium + `45` Firefox, `0` skipped) |
+| Size budgets (raw bytes) | `npm run test:size` | **PASS** — **7/7** unmodified budgets (`app core` 325.1 KB/400, `react` 205.3/350, `ui` 112.7/250, `media` 597.0/800, `misc` 142.8/200, `workers` 34.3/40, `total` 1414.3 KB/1500 KB) |
 | WCAG 2.2 AA contrast | `npm run contrast` | **PASS** — **62/62** pairs (light + dark, including `--border-strong` on `--surface`) |
-| 6-Viewport DOM Forensics | `forensics-capture.mjs --phase=post` | **PASS** — `45` captures at 100% zoom (`1440×900`, `1366×768`, `1280×720`, `768×1024`, `390×844`, `360×800`); `overflowX=0`, `disRail=0`, `1280×720` Video timeline `bot:720` (`docs/release/1.1.0/SCREENSHOT-FORENSICS.md`) |
+| Independent CV Finish Benchmark | `docs/release/1.2.0/CV-FINISH-BENCHMARK.md` | **PASS WITH EXPLICIT LIMITATIONS** — `Balanced` reduces 2 px rim halo MAE by **18.1%** vs `fa16e1a` (`7.37` vs `9.00`), preserves `starInteriorMAE = 5.53` with zero temporal flicker (`14.26` vs `Original 14.41`), `Optical` preserves `outsideMaxDiff = 0` on crisp backside text, `1366×768` & `1280×720` Video Studio inspector vertical scroll verified (`0 px` horizontal overflow) |
 
-## Key improvements verified beyond baseline 1.0.1
+## Key improvements verified beyond baseline 1.1.0
+
+- Clean-room MIT optical star-mask engine (`src/engine/watermark/star-alpha.ts`): sub-pixel single-frame corner detector + multi-frame temporal self-calibration in Web Worker, algebraic reverse alpha-blending, and four selectable `Cleanup Finish` presets (`Balanced` default for Video with strict 1.5–2 px dilated rim polish, `Optical` default for Images with strict `outsideMaxDiff = 0`, `Textured` 3×3 patch finish, and `Smooth` biharmonic finish).
+- Guided mode fixes & UX (`P2-FUNC-01`, `StarCornerLoupe.tsx`, `WatermarkStudio.tsx`): pulsing copper astroid silhouette overlay, instant `4× Corner loupe` updates when switching finish modes, Guided `Target corner` support for both images and videos, and live side-by-side Original vs. Processed encoding transitioning into `SyncedVideoComparePlayer`.
+- Video Studio responsive scrolling (`VideoStudio.tsx`): fixed flex `min-h-0` + pinned inspector tabs + dedicated `[data-testid="video-inspector-scroll"]` vertical scroll pane (`0 px` horizontal overflow at `1366×768` and `1280×720`).
 
 - Cross-platform Windows + Unix support: `fileURLToPath` Vite alias, DOS epoch second math (`/ 1000`), forward-slash ffmpeg concat lists, cross-platform Python & Info-ZIP resolvers (`0` skipped tests on Windows).
 - Security hardening (`SEC-01`–`SEC-13`): `zod@^4.6.7` (`jitless: true`), `16 MB` JSON manifest cap, ZIP traversal (`\` / `..` / prototype keys) & remaining-total inflation enforcement, encrypted & ZIP64 sentinel rejection, `importProjectZip` MIME/SVG/dimension/size/re-ID checks, unsigned PNG & masked 14-bit WebP headers, HTTP CSP headers (`vercel.json`) + `public/THIRD_PARTY_NOTICES.txt`.
