@@ -61,6 +61,8 @@ export function ProjectHub() {
   const navigate = useAppStore((s) => s.navigate)
   const toast = useAppStore((s) => s.toast)
   const capabilities = useAppStore((s) => s.capabilities)
+  const setTemplatesOpen = useAppStore((s) => s.setTemplatesOpen)
+  const setBatchRunnerOpen = useAppStore((s) => s.setBatchRunnerOpen)
   const openProject = useProjectStore((s) => s.open)
   const { importAndToast } = useImportFiles()
 
@@ -271,6 +273,12 @@ export function ProjectHub() {
               </Button>
               <Button variant="outline" onClick={() => projectInput.current?.click()}>
                 <FolderOpen size={15} aria-hidden /> Open project file
+              </Button>
+              <Button variant="outline" onClick={() => setTemplatesOpen(true)}>
+                <Sparkles size={15} aria-hidden /> Templates
+              </Button>
+              <Button variant="outline" onClick={() => setBatchRunnerOpen(true)}>
+                <FileJson size={15} aria-hidden /> Batch recipes
               </Button>
               <a
                 href="https://github.com/agrahri1997/ForgeStudio"

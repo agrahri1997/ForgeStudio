@@ -30,6 +30,9 @@ interface AppState {
   capabilities: MediaCapabilities | null
   toasts: Toast[]
   busyMessage: string | null
+  templatesOpen: boolean
+  batchRunnerOpen: boolean
+  paletteOpen: boolean
 
   navigate: (route: Route) => void
   setTheme: (theme: ThemeMode) => void
@@ -38,6 +41,9 @@ interface AppState {
   toast: (kind: Toast['kind'], message: string, detail?: string) => void
   dismissToast: (id: string) => void
   setBusy: (message: string | null) => void
+  setTemplatesOpen: (open: boolean) => void
+  setBatchRunnerOpen: (open: boolean) => void
+  setPaletteOpen: (open: boolean) => void
 }
 
 const THEME_KEY = 'forgestudio:theme'
@@ -54,6 +60,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   capabilities: null,
   toasts: [],
   busyMessage: null,
+  templatesOpen: false,
+  batchRunnerOpen: false,
+  paletteOpen: false,
 
   navigate: (route) => set({ route }),
 
@@ -89,6 +98,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
   setBusy: (message) => set({ busyMessage: message }),
+  setTemplatesOpen: (templatesOpen) => set({ templatesOpen }),
+  setBatchRunnerOpen: (batchRunnerOpen) => set({ batchRunnerOpen }),
+  setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
 }))
 
 /** Route view for a project kind (starter workflow routing). */
