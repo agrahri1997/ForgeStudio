@@ -2,7 +2,7 @@
 
 **Reviewer Role:** Independent Reviewer (Read-Only on source/tests/config)  
 **Repository:** `c:\Product\ForgeVedio editor\ForgeStudio-1.0.1-Source`  
-**Reviewed Ref:** `feature/forgestudio-1.1.0` @ `24cdb28` (`main` / `v1.0.1` baseline)  
+**Reviewed Ref:** `feature/forgestudio-1.1.0` @ `790ee29` (initial review @ `24cdb28`, delta addendum `24cdb28..790ee29`; `main` / `v1.0.1` baseline)  
 **Review Date:** 2026-12-10  
 
 ---
@@ -115,3 +115,45 @@ Executed via an out-of-repo temporary Playwright Chromium script (`$env:TEMP`, d
   1. **Vite chunk-size advisory on `vendor-media`:** `vite build` emits a `> 500 kB` informational rollup warning for `dist/assets/vendor-media-*.js` (`520.22 kB` minified / `508.0 KB` raw KiB). This is strictly due to `mediabunny` and remains well inside the project's `800 KB` `vendor-media` budget (`npm run test:size` passes).
   2. **Disabled slider visual cue in empty Image Studio:** In `src/design-system/components.tsx`, `Slider` forwards `disabled` to `SliderPrimitive.Root` (setting `data-disabled=""` and blocking interaction, paired with the inspector notice `"Import an image to enable adjustments, crop, and annotation layers."`), though `SliderPrimitive.Root`/`Thumb` do not apply a `data-[disabled]:opacity-50` visual dim style.
   3. **Production URL remains `v1.0.1` until merge:** Confirmed intentional — `main` / production (`forgestudio-six.vercel.app`) serves `1.0.1` until `feature/forgestudio-1.1.0` is merged and promoted.
+
+---
+
+## 3. Final Delta Addendum (`24cdb28..790ee29`)
+
+**Delta Commit Reviewed:** `790ee29` (`feat(1.1.0): Midnight Graphite theme, brand identity, VID-PREVIEW-01 fix, flagship README & media pack`)  
+**Delta Scope:** 33 files changed (`470 insertions(+)`, `116 deletions(-)`).  
+**Final Recommendation:** **`PASS WITH EXPLICIT LIMITATIONS`** (no P0/P1/P2 findings introduced in `790ee29`; P3 #2 from Section 2 resolved in `components.tsx`).
+
+### 3.1 Delta Code, Brand & Privacy Inspection
+- **Midnight Graphite `.dark` Palette & Light Theme Preservation (`src/design-system/main.css`):**
+  - Replaced green-tinted dark tokens with Midnight Graphite charcoal surfaces (`--background: #111318`, `--surface: #1f232c`, `--surface-muted: #181b22`, `--surface-hover: #2a303c`), ivory text (`--foreground: #f1f0ec`), champagne primary (`--primary: #d5b58c`), and copper accent (`--accent: #e47c55`). Light theme `:root` tokens preserved unchanged.
+  - Added `.dark` depth/elevation rules (`.panel`, `button.panel:hover`, `.panel[data-selected="true"]`, `.rail-btn[data-active="true"]`, `.input`, `.btn-primary`).
+- **Disabled Slider Visual State (`src/design-system/components.tsx`):**
+  - Updated `SliderPrimitive.Root` with `data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45`; verified compiled CSS emits `.data-\[disabled\]\:cursor-not-allowed[data-disabled]{cursor:not-allowed}.data-\[disabled\]\:opacity-45[data-disabled]{opacity:.45}` (resolving P3 #2 from initial review).
+- **Brand Identity & Metadata (`src/app/App.tsx`, `public/icons/*`, `public/manifest.webmanifest`, `scripts/generate-icons.js`, `index.html`):**
+  - Replaced `<Clapperboard>` header icon with `<picture>` serving `/icons/brand-mark-64.webp` with `/icons/brand-mark-64.png` fallback (`width={24} height={24}`).
+  - Added `public/icons/social-preview.png`, `brand-mark-64.{png,webp}`, updated `favicon-32.png`, `favicon-192.png`, `apple-touch-180.png`, removed `favicon.svg`, and updated `manifest.webmanifest` (`theme_color: "#181B22"` + 64×64 icon).
+  - Updated `index.html` with `<link rel="canonical" href="https://studio.forgegrowai.com/" />`, light/dark `theme-color` meta tags, and OpenGraph / Twitter Card tags pointing to `https://studio.forgegrowai.com/icons/social-preview.png`.
+  - Guarded `scripts/generate-icons.js` behind `--force-procedural` so checked-in custom brand assets are not overwritten accidentally.
+- **`VID-PREVIEW-01` Live Video Preview Fix (`src/engine/video/video-frame.ts`, `src/features/video-editor/VideoStudio.tsx`, `tests/`):**
+  - `drawVideoFrame()` now prefers `frame.videoWidth` / `frame.videoHeight` when `HTMLVideoElement` `width`/`height` attributes are `0` (guarding `fw > 0 && fh > 0`), and `getVideoEl()` in `VideoStudio.tsx` assigns `el.width = el.videoWidth; el.height = el.videoHeight` on load.
+  - Regression coverage added in `tests/unit/timeline-model.test.ts` (`drawVideoFrame HTMLVideoElement source sizing`) and `tests/e2e/workflows.spec.ts` (asserting non-zero RGB pixel sum on center `16×16` preview canvas region before unmount cleanup).
+- **`README.md` & Local Media Pack Verification:**
+  - Verified `img.shields.io` badge URLs appear **only** in `README.md` (zero occurrences in `src/` or `dist/`, and zero external `<script>` tags in `dist/`).
+  - Verified all 18 local relative asset/doc paths referenced in `README.md` (`docs/assets/forgestudio-lockup-readme.png`, `docs/media/forgestudio-demo.{gif,mp4}`, `docs/media/{home-dark,home-light,watermark-studio,video-studio,image-studio}.png`, `LICENSE`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `public/THIRD_PARTY_NOTICES.txt`, `docs/architecture/SYSTEM-ARCHITECTURE.md`, and `src/engine/*` links) exist on disk.
+
+### 3.2 Delta Verification Gates Executed (`790ee29`)
+
+| Gate / Check | Command / Target | Observed Result |
+| --- | --- | --- |
+| TypeScript strict check | `npm run typecheck` | **PASS** — `0` errors |
+| ESLint | `npm run lint` | **PASS** — `0` errors, `0` warnings |
+| WCAG 2.2 AA contrast | `npm run contrast` | **PASS** — **62 / 62** pairs passed (Midnight Graphite dark + light tokens) |
+| Production build & size budgets | `npm run test:size` | **PASS** — **7 / 7** raw byte budgets (`app core`: `279.3 / 400 KB`, `vendor-react`: `205.3 / 350 KB`, `vendor-ui`: `112.0 / 250 KB`, `vendor-media`: `508.0 / 800 KB`, `vendor-misc`: `142.8 / 200 KB`, `workers`: `16.4 / 40 KB`, `total assets`: `1260.9 / 1500 KB`) |
+| Unit tests | `npm run test:unit` | **PASS** — **12 / 12** files, **156 / 156** tests passed (`0` skipped; includes new `VID-PREVIEW-01` unit test in `timeline-model.test.ts`) |
+| Source archive packaging | `npm run test:package` | **PASS** — **7 / 7** tests passed (`0` skipped) |
+| Focused Chromium runtime spot-check | `vite preview --port 4175 --strictPort` | **PASS** — Midnight Graphite `.dark` applied (`--background: #111318`, `--surface: #1f232c`, `--primary: #d5b58c`, `body` `rgb(17, 19, 24)`); header brand mark `<picture><img>` loaded `/icons/brand-mark-64.webp` (`naturalWidth: 64`, `naturalHeight: 64`); empty Image Studio slider `[data-disabled]` present with `cursor: not-allowed` and `.data-[disabled]:opacity-45` in CSS; `VideoStudio` live `<video>` preview (`640×360`, `attrWidth: 640`, `attrHeight: 360`) rendered non-black canvas pixels (`16×16` center RGB sum = `33456`); `0` `consoleErrors`, `0` `pageErrors`, `0` `failedRequests`, `0` `externalRequests` |
+
+### 3.3 Updated Limitations
+- Full `npm run test:e2e` (`86/86`) was executed and passed on `24cdb28`; for `790ee29`, all unit/build/contrast/package gates were re-run cleanly alongside the focused Chromium runtime spot-check covering Midnight Graphite, brand assets, and `VID-PREVIEW-01`.
+- Remaining explicit operational/platform limitations from Section 1.C unchanged (Vercel Preview SSO Protection on unauthenticated direct preview URLs; macOS/iOS Apple Safari untested on `v1.1.0`; Opus-in-MP4 browser WebCodecs audio constraint; `https://studio.forgegrowai.com/` canonical URL target not live-DNS verified in this delta).
