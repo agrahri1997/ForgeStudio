@@ -15,9 +15,9 @@ export const WORKFLOW_SCHEMA_VERSION = '1.0' as const
 export const WORKFLOW_LIMITS = {
   maxBytes: 2 * 1024 * 1024, // 2 MB
   maxDepth: 16,
-  maxNodes: 256,
+  maxNodes: 4096, // accommodates 64-step recipes & 500-item reports while blocking node bombs
   maxRecipeSteps: 64,
-  maxConcurrency: 4,
+  maxConcurrency: 2,
 } as const
 
 export const ALLOWED_RECIPE_OPS = [
@@ -115,11 +115,20 @@ export type FsProfile = z.infer<typeof fsProfileSchema>
 
 /* ---------------------------- .fsrecipe.json ----------------------------- */
 
+const safeNoPathString = (max = 200) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .refine((v) => !/[\\/]|\.\./.test(v), 'Path separators and traversal sequences are disallowed.')
+
 export const recipeStepSchema = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,48}$/),
   op: z.enum(ALLOWED_RECIPE_OPS),
   dependsOn: z.array(z.string().regex(/^[a-zA-Z0-9_-]{1,48}$/)).max(16).default([]),
-  params: z.record(z.string().max(64), z.union([z.string().max(300), z.number(), z.boolean()])).default({}),
+  params: z
+    .record(z.string().max(64), z.union([safeNoPathString(300), z.number().finite(), z.boolean()]))
+    .default({}),
 })
 export type RecipeStep = z.infer<typeof recipeStepSchema>
 
@@ -132,7 +141,7 @@ export const fsRecipeSchema = z.object({
   license: licenseMetaSchema,
   concurrency: z.number().int().min(1).max(WORKFLOW_LIMITS.maxConcurrency).default(1),
   checkpointing: z.boolean().default(true),
-  profileId: z.string().max(64).optional(),
+  profileId: safeNoPathString(64).optional(),
   steps: z.array(recipeStepSchema).min(1).max(WORKFLOW_LIMITS.maxRecipeSteps),
 })
 export type FsRecipe = z.infer<typeof fsRecipeSchema>

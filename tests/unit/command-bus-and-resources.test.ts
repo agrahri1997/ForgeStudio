@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { createProject } from '@/engine/projects/schema'
 import { MediaResourceManager } from '@/engine/resources/manager'
-import { CommandBus, registerCoreCommands } from '@/engine/commands/bus'
+import { CommandBus, registerCoreCommands, sharedCommandBus } from '@/engine/commands/bus'
 import {
   evaluateSpringZoomAt,
   projectToSceneGraph,
@@ -80,6 +80,23 @@ describe('M1: Transactional CommandBus + ProjectStore Integration', () => {
     useProjectStore.getState().redo()
     expect(useProjectStore.getState().project?.name).toBe('Launch Reel')
     expect(useProjectStore.getState().project?.videoDoc?.width).toBe(1080)
+
+    // Concurrent revision conflict must fail loudly instead of masquerading as committed
+    const realRun = sharedCommandBus.runTransaction.bind(sharedCommandBus)
+    const spy = vi.spyOn(sharedCommandBus, 'runTransaction').mockImplementationOnce(async (proj, invs, tok) => {
+      const result = await realRun(proj, invs, tok)
+      useProjectStore.getState().mutate((d) => {
+        d.name = 'Concurrent Edit'
+      })
+      return result
+    })
+    const stale = await useProjectStore.getState().applyTransaction([
+      { type: 'project.rename', input: { name: 'Should Not Overwrite' } },
+    ])
+    spy.mockRestore()
+    expect(stale?.ok).toBe(false)
+    expect(stale?.rolledBackState).toBe(true)
+    expect(useProjectStore.getState().project?.name).toBe('Concurrent Edit')
   })
 
   it('rolls back all in-memory state and cleans scratch on mid-transaction failure or cancellation', async () => {
@@ -110,6 +127,15 @@ describe('M1: Transactional CommandBus + ProjectStore Integration', () => {
     expect(res.rolledBackState).toBe(true)
     expect(res.project.name).toBe('Original')
     expect(res.cleanedScratchKeys.length).toBe(1)
+    expect(resources.snapshot().opfsScratchCount).toBe(0)
+
+    // Successful opfs-scratch transaction must ALSO release scratch via finally
+    const okScratchRes = await bus.runTransaction(initial, [
+      { type: 'project.rename', input: { name: 'Clean Commit' } },
+      { type: 'test.prepScratchAndFail', input: { shouldFail: false } },
+    ])
+    expect(okScratchRes.ok).toBe(true)
+    expect(okScratchRes.cleanedScratchKeys.length).toBe(1)
     expect(resources.snapshot().opfsScratchCount).toBe(0)
 
     const cancelRes = await bus.runTransaction(
@@ -170,10 +196,14 @@ describe('M1: MediaResourceManager LRU, Quota, Device Loss & Cascade Release', (
 
   it('evicts proxies, reports quota status, handles GPU device loss, and cascades project deletion', async () => {
     const mgr = new MediaResourceManager({ maxBitmaps: 4, byteBudget: 1000 })
+    const keepBmp = fakeBitmap(8, 8) // 256 bytes
+    mgr.putBitmap('keep_bmp', keepBmp)
     mgr.putProxy('p1', new Blob([new Uint8Array(600)]), 640, 360)
     mgr.putProxy('p2', new Blob([new Uint8Array(600)]), 640, 360)
     expect(mgr.getProxy('p1')).toBeUndefined()
     expect(mgr.getProxy('p2')).toBeDefined()
+    expect(keepBmp.closed).toBe(false)
+    expect(mgr.getBitmap('keep_bmp')).toBe(keepBmp)
 
     await mgr.allocateScratch('proj_9', 'temp.pcm', new Blob([new Uint8Array(32)]))
     expect(mgr.snapshot().opfsScratchCount).toBe(1)
@@ -253,5 +283,15 @@ describe('M1: Unified Scene Graph v1.0 & Spring Zoom Physics', () => {
     expect(mid.scale).toBeCloseTo(1.6, 2)
     expect(mid.focusX).toBe(0.7)
     expect(evaluateSpringZoomAt(restored.springZoomKeyframes, 3.5).scale).toBe(1)
+
+    // Short softly-damped keyframe must have zero boundary jump discontinuity at rampDur & end
+    const soft = [{ id: 'z_soft', start: 0, end: 0.25, focusX: 0.5, focusY: 0.5, scale: 1.5, stiffness: 40, damping: 8 }]
+    const rampDur = Math.min(0.45, 0.25 * 0.45)
+    expect(Math.abs(evaluateSpringZoomAt(soft, rampDur - 1e-4).scale - evaluateSpringZoomAt(soft, rampDur + 1e-4).scale)).toBeLessThan(0.01)
+    expect(Math.abs(evaluateSpringZoomAt(soft, 0.25 - 1e-4).scale - 1)).toBeLessThan(0.01)
+
+    // Overdamped curve smoothly reaches target without overshoot
+    const over = [{ id: 'z_over', start: 0, end: 1.5, focusX: 0.5, focusY: 0.5, scale: 1.4, stiffness: 40, damping: 40 }]
+    expect(evaluateSpringZoomAt(over, 0.75).scale).toBeCloseTo(1.4, 3)
   })
 })

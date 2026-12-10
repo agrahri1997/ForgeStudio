@@ -130,22 +130,32 @@ describe('M1: Open Creative Workflow Standard v1.0', () => {
     }
   })
 
-  it('rejects script/HTML payloads and remote external URLs', () => {
+  it('rejects script/HTML payloads, check-before-trim URLs, and path-traversal tokens', () => {
     const maliciousStrings = [
       '<script>alert(1)</script>',
       '<iframe src="evil"></iframe>',
       'javascript:alert(1)',
-      'hello onerror=alert(1)',
-      'https://evil.example/payload.json',
+      'hello onfocus=alert(1)',
+      ' https://evil.example/payload.json',
+      'fetch https://evil.example/a.json',
       'http://127.0.0.1:8080/steal',
       'file:///etc/passwd',
       'ftp://example.com/x',
+      'data:text/html,<script>1</script>',
+      'vbscript:msgbox(1)',
+      '//evil.example/script.js',
+      '../secrets.json',
+      'foo\\bar',
     ]
     for (const s of maliciousStrings) {
       const evil = structuredClone(validTemplate)
       evil.description = s
       expect(() => parseTemplateJson(JSON.stringify(evil))).toThrow(WorkflowValidationError)
     }
+
+    const slashParam = structuredClone(validRecipe)
+    ;(slashParam.steps[0] as { params: Record<string, unknown> }).params = { outDir: '../outside' }
+    expect(() => parseRecipeJson(JSON.stringify(slashParam))).toThrow(WorkflowValidationError)
   })
 
   it('rejects cyclic DAGs, self-dependencies, missing deps, and unknown ops', () => {
@@ -169,7 +179,7 @@ describe('M1: Open Creative Workflow Standard v1.0', () => {
     expect(() => parseRecipeJson(JSON.stringify(badOp))).toThrow(WorkflowValidationError)
   })
 
-  it('enforces size (>2MB), nesting depth (>16), and node count (>256) bombs', () => {
+  it('enforces size (>2MB), nesting depth (>16), and node count (>4096) bombs while allowing max-step recipes', () => {
     const tooLarge = ' '.repeat(WORKFLOW_LIMITS.maxBytes + 32)
     expect(() => parseTemplateJson(tooLarge)).toThrow(/byte limit/i)
 
@@ -181,12 +191,22 @@ describe('M1: Open Creative Workflow Standard v1.0', () => {
 
     const nodeBomb = {
       ...validTemplate,
-      placeholders: Array.from({ length: 100 }, (_, i) => ({
+      placeholders: Array.from({ length: 1200 }, (_, i) => ({
         key: `k_${i}`,
         label: `Label ${i}`,
         defaultValue: `Val ${i}`,
       })),
     }
     expect(() => parseTemplateJson(JSON.stringify(nodeBomb))).toThrow(/node count/i)
+
+    // Maximum allowed 64-step recipe must pass comfortably inside maxNodes=4096
+    const maxRecipe = structuredClone(validRecipe)
+    maxRecipe.steps = Array.from({ length: 64 }, (_, i) => ({
+      id: `s_${i}`,
+      op: 'qa.verifyMedia' as const,
+      dependsOn: i > 0 ? [`s_${i - 1}`] : [],
+      params: { strict: true },
+    }))
+    expect(parseRecipeJson(JSON.stringify(maxRecipe)).orderedSteps).toHaveLength(64)
   })
 })

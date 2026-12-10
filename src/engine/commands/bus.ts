@@ -174,6 +174,7 @@ export class CommandBus {
       }
 
       const changes = collectDiffs(beforeSnapshot, draft)
+      const cleaned = await this.resources.cleanupScratch(txId)
       return {
         ok: true,
         transactionId: txId,
@@ -182,11 +183,10 @@ export class CommandBus {
         changes,
         affectedIds: [...affected],
         rolledBackState: false,
-        cleanedScratchKeys: scratchKeys,
+        cleanedScratchKeys: cleaned > 0 ? scratchKeys : [],
         externalRollback: !externalCommitted,
       }
     } catch (err) {
-      await this.resources.cleanupScratch(txId)
       return {
         ok: false,
         transactionId: txId,
@@ -199,6 +199,8 @@ export class CommandBus {
         externalRollback: !externalCommitted,
         error: err instanceof Error ? err.message : 'Transaction failed',
       }
+    } finally {
+      await this.resources.cleanupScratch(txId)
     }
   }
 }

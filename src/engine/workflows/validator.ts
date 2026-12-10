@@ -24,11 +24,15 @@ export class WorkflowValidationError extends Error {
 
 const POISON_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const UNSAFE_STRING_PATTERNS = [
-  /<\s*script\b/i,
-  /<\s*iframe\b/i,
-  /javascript\s*:/i,
-  /\bon(?:error|load|click|mouseover)\s*=/i,
-  /^(?:https?|ftp|file):\/\//i,
+  /<\s*(?:script|iframe|object|embed)\b/i,
+  /\b(?:javascript|vbscript)\s*:/i,
+  /^data\s*:/i,
+  /\bon[a-z]{2,}\s*=/i,
+  /(?:^|[\s"'=(])(?:https?|ftp|file):\/\//i,
+  /^\/\//,
+  /(?:^|[\\/])\.\.(?:$|[\\/])/,
+  /\\/,
+  /\0/,
 ]
 
 function scanUntrustedTree(value: unknown, depth: number, counter: { count: number }): void {
@@ -41,9 +45,10 @@ function scanUntrustedTree(value: unknown, depth: number, counter: { count: numb
   }
 
   if (typeof value === 'string') {
+    const normalized = value.trim()
     for (const pat of UNSAFE_STRING_PATTERNS) {
-      if (pat.test(value)) {
-        throw new WorkflowValidationError('Workflow rejected: disallowed HTML/script content or external URL detected.')
+      if (pat.test(normalized)) {
+        throw new WorkflowValidationError('Workflow rejected: disallowed HTML/script content, path traversal, or external URL detected.')
       }
     }
     return

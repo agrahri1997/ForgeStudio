@@ -161,7 +161,16 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     if (!current) return null
     const startRev = revision
     const res = await sharedCommandBus.runTransaction(current, invocations, cancelToken)
-    if (res.ok && res.changes.length > 0 && get().project?.id === current.id && revision === startRev) {
+    if (get().project?.id !== current.id || revision !== startRev) {
+      return {
+        ...res,
+        ok: false,
+        project: get().project ?? res.beforeSnapshot,
+        rolledBackState: true,
+        error: 'Concurrent edit invalidated transaction; please retry.',
+      }
+    }
+    if (res.ok && res.changes.length > 0) {
       const h = history.get(current.id) ?? { past: [], future: [] }
       h.past.push(res.beforeSnapshot)
       if (h.past.length > HISTORY_LIMIT) h.past.shift()

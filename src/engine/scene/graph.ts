@@ -328,28 +328,37 @@ export function evaluateSpringZoomAt(
   const active = keyframes.find((k) => t >= k.start && t <= k.end)
   if (!active) return { scale: 1, focusX: 0.5, focusY: 0.5 }
 
-  const dur = Math.max(0.2, active.end - active.start)
-  const local = t - active.start
-  const rampDur = Math.min(0.45, dur * 0.35)
+  const dur = active.end - active.start
+  if (dur <= 0.01) return { scale: 1, focusX: 0.5, focusY: 0.5 }
+  const local = clamp(t - active.start, 0, dur)
+  const rampDur = Math.min(0.45, dur * 0.45)
   const omega0 = Math.sqrt(Math.max(40, active.stiffness))
-  const zeta = clamp(active.damping / (2 * omega0), 0.35, 1.2)
+  const zeta = clamp(active.damping / (2 * omega0), 0.35, 1.5)
 
   const springStep = (elapsed: number): number => {
     const u = Math.max(0, elapsed)
     const exp = Math.exp(-zeta * omega0 * u)
-    if (zeta < 1) {
-      const wd = omega0 * Math.sqrt(1 - zeta * zeta)
-      return clamp(1 - exp * (Math.cos(wd * u) + (zeta / Math.sqrt(1 - zeta * zeta)) * Math.sin(wd * u)), 0, 1.08)
+    if (zeta < 0.9999) {
+      const root = Math.sqrt(1 - zeta * zeta)
+      const wd = omega0 * root
+      return clamp(1 - exp * (Math.cos(wd * u) + (zeta / root) * Math.sin(wd * u)), 0, 1.08)
+    }
+    if (zeta > 1.0001) {
+      const root = Math.sqrt(zeta * zeta - 1)
+      const wq = omega0 * root
+      return clamp(1 - exp * (Math.cosh(wq * u) + (zeta / root) * Math.sinh(wq * u)), 0, 1)
     }
     return clamp(1 - exp * (1 + omega0 * u), 0, 1)
   }
 
   let env: number
   if (local < rampDur) {
-    env = springStep(local * 1.4)
-  } else if (t > active.end - rampDur) {
-    const outElapsed = t - (active.end - rampDur)
-    env = Math.max(0, 1 - springStep(outElapsed * 1.6))
+    const sEnd = springStep(rampDur * 1.4)
+    env = sEnd > 1e-6 ? clamp(springStep(local * 1.4) / sEnd, 0, 1.08) : local / rampDur
+  } else if (dur - local < rampDur) {
+    const rem = dur - local
+    const sEnd = springStep(rampDur * 1.6)
+    env = sEnd > 1e-6 ? clamp(springStep(rem * 1.6) / sEnd, 0, 1.08) : rem / rampDur
   } else {
     env = 1
   }

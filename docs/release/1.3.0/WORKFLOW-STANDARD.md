@@ -1,6 +1,6 @@
 # ForgeStudio Open Creative Workflow Standard v1.0 (`WORKFLOW-STANDARD.md`)
 
-All automation formats share a hardened envelope (`schemaVersion: "1.0"`), strict bounds (`MAX_WORKFLOW_BYTES = 2 * 1024 * 1024`, `MAX_NESTING_DEPTH = 16`, `MAX_NODE_COUNT = 256`), `zod` (`jitless: true`) validation, **zero executable code (`eval` / HTML / script tags rejected)**, **zero remote URL fetching**, and `license` / `attribution` metadata.
+All automation formats share a hardened envelope (`schemaVersion: "1.0"`), strict bounds (`MAX_WORKFLOW_BYTES = 2 * 1024 * 1024`, `MAX_NESTING_DEPTH = 16`, `MAX_NODE_COUNT = 4096`), `zod` (`jitless: true`) validation, **zero executable code (`eval` / HTML / script tags rejected)**, **zero remote URL fetching**, and `license` / `attribution` metadata.
 
 ---
 

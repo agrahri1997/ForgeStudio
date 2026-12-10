@@ -72,15 +72,11 @@ export class MediaResourceManager {
     return sum
   }
 
-  /** Enforce count and byte LRU caps strictly on cached ImageBitmaps. */
-  private evictIfNeeded(incomingBytes: number): void {
-    while (
-      this.bitmaps.size > 0 &&
-      (this.bitmaps.size >= this.maxBitmaps ||
-        this.totalBitmapBytes() + this.totalProxyBytes() + incomingBytes > this.byteBudget)
-    ) {
+  /** Enforce count and byte LRU caps, evicting the matching cache pool first. */
+  private evictIfNeeded(incomingBytes: number, priority: 'bitmap' | 'proxy' = 'bitmap'): void {
+    const evictOldestBitmap = () => {
       const oldestKey = this.bitmaps.keys().next().value
-      if (!oldestKey) break
+      if (!oldestKey) return false
       const entry = this.bitmaps.get(oldestKey)
       try {
         entry?.bitmap.close?.()
@@ -88,15 +84,26 @@ export class MediaResourceManager {
         /* ignore closed bitmap */
       }
       this.bitmaps.delete(oldestKey)
+      return true
     }
 
-    while (
-      this.proxies.size > 0 &&
-      this.totalBitmapBytes() + this.totalProxyBytes() + incomingBytes > this.byteBudget
-    ) {
+    const evictOldestProxy = () => {
       const oldestProxy = this.proxies.keys().next().value
-      if (!oldestProxy) break
+      if (!oldestProxy) return false
       this.proxies.delete(oldestProxy)
+      return true
+    }
+
+    while (this.bitmaps.size > 0 && this.bitmaps.size >= this.maxBitmaps) {
+      if (!evictOldestBitmap()) break
+    }
+
+    while (this.totalBitmapBytes() + this.totalProxyBytes() + incomingBytes > this.byteBudget) {
+      const evicted =
+        priority === 'proxy'
+          ? evictOldestProxy() || evictOldestBitmap()
+          : evictOldestBitmap() || evictOldestProxy()
+      if (!evicted) break
     }
   }
 
@@ -122,7 +129,7 @@ export class MediaResourceManager {
       this.bitmaps.delete(assetId)
     }
     const bytes = Math.max(4, (bitmap.width || 1) * (bitmap.height || 1) * 4)
-    this.evictIfNeeded(bytes)
+    this.evictIfNeeded(bytes, 'bitmap')
     this.bitmaps.set(assetId, { bitmap, bytes })
   }
 
@@ -150,7 +157,7 @@ export class MediaResourceManager {
   putProxy(assetId: string, blob: Blob, width: number, height: number): void {
     this.proxies.delete(assetId)
     const bytes = Math.max(0, blob.size)
-    this.evictIfNeeded(bytes)
+    this.evictIfNeeded(bytes, 'proxy')
     this.proxies.set(assetId, { blob, bytes, width, height })
   }
 
@@ -162,27 +169,36 @@ export class MediaResourceManager {
     return p
   }
 
-  /** Register temporary OPFS/in-memory scratch for transactional cleanup. */
+  /** Register temporary OPFS/in-memory scratch cleanly without async cleanup races. */
   async allocateScratch(scopeId: string, name: string, blob?: Blob): Promise<string> {
     const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_')
     const key = `${scopeId}/${safeName}`
+    this.scratchKeys.set(key, { scopeId, blob })
     let opfsPath: string | undefined
     try {
       const root = await navigator?.storage?.getDirectory?.()
       if (root) {
         const dir = await root.getDirectoryHandle('forgestudio-scratch', { create: true })
-        const fh = await dir.getFileHandle(`${scopeId}_${safeName}`, { create: true })
+        const opfsName = `${scopeId}_${safeName}`
+        const fh = await dir.getFileHandle(opfsName, { create: true })
         if (blob && typeof fh.createWritable === 'function') {
           const w = await fh.createWritable()
           await w.write(blob)
           await w.close()
         }
-        opfsPath = `${scopeId}_${safeName}`
+        // If cleanupScratch(scopeId) ran while awaiting OPFS I/O, remove the file immediately
+        if (!this.scratchKeys.has(key)) {
+          await dir.removeEntry?.(opfsName).catch(() => undefined)
+          return key
+        }
+        opfsPath = opfsName
       }
     } catch {
       /* OPFS unavailable — tracked cleanly in memory map */
     }
-    this.scratchKeys.set(key, { scopeId, opfsPath, blob })
+    if (this.scratchKeys.has(key)) {
+      this.scratchKeys.set(key, { scopeId, opfsPath, blob })
+    }
     return key
   }
 
