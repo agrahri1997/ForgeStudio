@@ -105,3 +105,56 @@ All commands were executed directly in `c:\Product\ForgeVedio editor\ForgeStudio
   - **Pure Engine Boundary Preserved:** `templates.ts`, `visual-to-code.ts`, and `recipe-runner.ts` reside cleanly under `src/engine/workflows/` with zero React or `src/features/` imports; shared `assertSafeWorkflowString` is wired cleanly from `validator.ts` into `templates.ts`.
   - **No Unauthorized IDB Schema Mutation:** `src/engine/storage/db.ts` was untouched (`forgestudio` IDB object stores remain `projects`, `assets`, `thumbs`). `LocalStorageCheckpointStore` isolates batch checkpoint metadata in `localStorage` (`forgestudio:batch-checkpoints-v1`).
   - **Lazy Code Splitting:** `TemplateGalleryModal`, `RecipeRunnerModal`, and `CommandPaletteModal` are lazy-loaded via `React.lazy()` + `Suspense` in `src/app/App.tsx`, keeping `app core` at `344.1 KB / 400 KB`.
+
+
+---
+
+## Milestone 3 (M3 — Timeline v2, Broadcast Audio DSP, Pre-Export Quality Gate & NLE Shortcuts)
+
+- **Initial Reviewed Commit:** `9845f85` (`FAIL` — 1 P1, 4 P2s logged)
+- **Re-Reviewed Commit:** `2c52336` (`diff 9845f85..2c52336`, 4 files changed: `+422 / -255`)
+- **Review Date:** 2026-12-10
+- **Milestone Verdict:** **`PASS WITH EXPLICIT LIMITATIONS` (`APPROVED` to proceed to M4)**
+
+### Explicit Scope Limitations & Carry-Forward Watchlist
+1. **Critical Bundle Budget Watch (`M3-F5`):** `total assets` stands at `1491.2 KB / 1500 KB` (**only `8.8 KB` remaining** under `scripts/check-size.js` for M4; `app core` is `358.4 / 400 KB`). M4 must fit its multi-backend compositor (`WebGPU -> WebGL2 -> Canvas2D`) within `8.8 KB` or optimize existing bundle weight without modifying `scripts/check-size.js`.
+2. **Silence Scan & Waveform Limits (`M3-F2` / `M3-F4`):** Waveform preview decodes `doc.audioClips` up to `30 MB` (`VideoStudio.tsx:272`), and `handleAutoTrimSilence` scans `doc.clips[0]` up to `100 MB` (`VideoStudio.tsx:1463`) failing loudly above the cap.
+3. **Export QA Sampling Scope (`M3-F3`):** `VideoExportDialog` renders 3 sampled frames (`0.1`, `0.5`, `0.9` of `duration`) via `drawVideoFrame` into `runPreExportQualityGate(doc, { sampleFrames })`; `measuredTruePeakDbtp` is enforced during export by `StreamingTruePeakLimiter`.
+
+---
+
+### 1. M3 Findings Resolution & Verification (`2c52336`)
+
+| ID | Severity | Component / Lines | Defect Summary | Verification at `2c52336` | Status |
+| --- | :---: | --- | --- | --- | :---: |
+| **M3-F1** | **P1** | `src/engine/audio/dsp.ts:125-271`; `src/engine/video/export.ts:549-619` | Per-10s-window audio normalization caused step-gain jumps & broke integrated BS.1770 loudness | Verified two-pass O(1)-PCM `mixAudioWindows()` using `StreamingLoudnessMeter` (continuous biquad state + 100ms sub-energies across windows -> single uniform `globalGainLin`) and `StreamingTruePeakLimiter` (continuous `env` across windows). `m3-dsp-qa.test.ts:47-72` verifies `StreamingLoudnessMeter` matches contiguous measurement to `4` decimal places and `StreamingTruePeakLimiter` keeps `< 0.1` continuity across window split. | **CLOSED** |
+| **M3-F2** | **P2** | `src/features/video-editor/VideoStudio.tsx:263-293, 931-945` | Fake pseudo-hash waveform bars in Timeline v2; `computeWaveformPeaks()` unused | Verified `graft_find_all` shows `VideoStudio.tsx:277` now calls `computeWaveformPeaks(chans, 24)` (`blob.size <= 30 MB`), rendering real waveform bars or a flat baseline `<line>` before decode (zero fake modulo bars). | **CLOSED** |
+| **M3-F3** | **P2** | `src/features/video-editor/VideoStudio.tsx:1681-1698, 1935-1941` | `VideoExportDialog` called `runPreExportQualityGate(doc)` without `sampleFrames` | Verified `VideoExportDialog` renders 3 sampled `64x36` frames (`0.1`, `0.5`, `0.9` of `duration`) via `drawVideoFrame()` and passes `sampleFrames` to `runPreExportQualityGate(doc, { sampleFrames })`. | **CLOSED** |
+| **M3-F4** | **P2** | `src/features/video-editor/VideoStudio.tsx:1463-1479`; `src/engine/audio/dsp.ts:103-118, 250-263` | Unbounded `handleAutoTrimSilence` read, no-op toast, & `0.5*(a+b)*1.12` lookahead | Verified `100 MB` safety limit (`VideoStudio.tsx:1463`), `silences.length === 0 || splitClips.length <= 1` guard before mutating/toasting (`VideoStudio.tsx:1472`), and exact 4x Lanczos-4 `sampleTruePeakAbs()` inside `StreamingTruePeakLimiter.processWindow()`. | **CLOSED** |
+| **M3-F5** | **P2** | `scripts/check-size.js`; `vite build` | Critical bundle headroom (`1491.2 KB / 1500 KB`) | Passes at `2c52336` with **`8.8 KB`** total remaining; must be actively managed in M4. | **MONITORED** |
+
+---
+
+### 2. Direct Verification Evidence (`2c52336` + `9845f85` Baseline)
+
+All commands were executed directly in `c:\Product\ForgeVedio editor\ForgeStudio-1.0.1-Source` on Node `v24` / Windows PowerShell:
+
+| Gate | Command | Commit | Result | Observed Output Summary |
+| --- | --- | :---: | :---: | --- |
+| **Typecheck** | `npm run typecheck` | `2c52336` | **PASS** | `tsc -b --pretty` exited `0` (`0` errors). |
+| **Lint** | `npm run lint` | `2c52336` | **PASS** | `eslint .` exited `0` (`0` errors, `0` warnings). |
+| **M3 DSP + QA Unit Suite** | `npx vitest run tests/unit/m3-dsp-qa.test.ts` | `2c52336` | **PASS** | `1` file, `5/5` tests passed (includes streaming multi-window BS.1770 equality, cross-window `StreamingTruePeakLimiter` continuity, `fs/4` 4x inter-sample peak, silence split, QA gate). |
+| **Bundle Size Budget** | `npm run test:size` | `2c52336` | **PASS** | `app core`: `358.4 KB / 400 KB`; `vendor-react`: `205.3 KB / 350 KB`; `vendor-ui`: `115.3 KB / 250 KB`; `vendor-media`: `597.0 KB / 800 KB`; `vendor-misc`: `142.8 KB / 200 KB`; `workers`: `34.3 KB / 40 KB`; `total assets`: `1491.2 KB / 1500 KB` (`8.8 KB` remaining). |
+| **M3 E2E (Chromium & Firefox)** | `npx playwright test tests/e2e/m3-timeline-dsp.spec.ts` | `2c52336` | **PASS** | `2/2` passed (`1` Chromium + `1` Firefox; Spring Zoom track, `L`/`S` shortcuts, `-14 LUFS` DSP profile, inspector toggle, Pre-Export QA dialog, `0` external requests). |
+| **Timeline Unit + Layout E2E** | `timeline-model.test.ts`, `app-shell.spec.ts -g "video studio\|360px: video"` | `9845f85` | **PASS** | `25/25` timeline unit tests passed; `6/6` layout E2E tests passed (`3` Chromium + `3` Firefox across `360px`, `1280x720`, `1366x768`). |
+
+---
+
+### 3. Graft MCP Trace & Architectural Observations (`2c52336`)
+
+- **Graph Freshness (`graft_check_freshness`):**
+  - Wiring graph is in sync with source (`graph check: OK`; meaning tier `0%` — `833` pending nodes).
+- **Wiring & Single-Compositor Verification (`graft_file_api`, `graft_find_all`):**
+  - **Preview = Export Parity Preserved:** `drawVideoFrame()` (`src/engine/video/video-frame.ts:64-73`) evaluates `evaluateSpringZoomAt` inside the single shared compositor used by `VideoStudio` preview, `VideoExportDialog` QA sampling, and `exportVideo`.
+  - **Real Waveform Wiring Confirmed:** `graft_find_all("computeWaveformPeaks")` confirms production wiring in `VideoStudio.tsx:277`.
+  - **Pure Engine Boundary Preserved:** `StreamingLoudnessMeter`, `StreamingTruePeakLimiter`, and `runPreExportQualityGate` remain framework-free under `src/engine/`.
