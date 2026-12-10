@@ -15,11 +15,25 @@ import { useAppStore } from '@/app/app-store'
 import { ensureStudioProject } from '@/app/ensure-project'
 import type { WatermarkDoc, WatermarkRegion } from '@/engine/projects/schema'
 import { REGION_PRESETS, regionFromPreset, manualRegion, type RegionPreset } from '@/engine/watermark/regions'
-import { processImageBatch, inpaintPreview, type BatchResult } from '@/engine/watermark/process'
+import {
+  detectImageSparkleOffscreen,
+  detectVideoSparkleOffscreen,
+  processImageBatch,
+  inpaintPreview,
+  type BatchResult,
+} from '@/engine/watermark/process'
+import {
+  buildAdjustedStarMask,
+  type StarAlphaMask,
+  type StarAdjustment,
+} from '@/engine/watermark/star-alpha'
+import { exportVideo, ExportError, preflightExport, type VideoExportResult } from '@/engine/video/export'
+import { ENCODE_TARGETS, type VideoEncodeTarget } from '@/engine/capabilities'
 import { getAssetBlob } from '@/engine/projects/io'
 import { getSourceBitmap, decodeVideoPreviewFrame } from '@/engine/media/bitmap-cache'
 import { makeClip, totalDuration } from '@/engine/video/timeline-model'
 import { VideoExportDialog } from '@/features/video-editor/VideoStudio'
+import { StarCornerLoupe, drawStarContourOverlay, SyncedVideoComparePlayer } from './StarCornerLoupe'
 import { useImportFiles } from '@/features/import/use-import'
 import type { InpaintMethod } from '@/engine/watermark/types'
 import { uid, clamp, formatBytes, downloadBlob, safeFilename, baseName, CancelledError } from '@/shared/utils'
@@ -39,6 +53,10 @@ import {
   Image as ImageIcon,
   Film,
   GripVertical,
+  ZoomIn,
+  SlidersHorizontal,
+  Crosshair,
+  RotateCcw,
 } from 'lucide-react'
 
 export function WatermarkStudio() {
@@ -58,11 +76,34 @@ export function WatermarkStudio() {
   const [splitPct, setSplitPct] = useState(50)
   const [videoTime, setVideoTime] = useState(0)
   const [mobileRamDismissed, setMobileRamDismissed] = useState(false)
+  const [showLoupe, setShowLoupe] = useState(false)
+  const [previewTick, setPreviewTick] = useState(0)
+  const [starCorner, setStarCorner] = useState<'bottom-right' | 'bottom-left'>('bottom-right')
+  const [scanTrigger, setScanTrigger] = useState(0)
+  const [detectedStar, setDetectedStar] = useState<{
+    assetId: string
+    corner: 'bottom-right' | 'bottom-left'
+    scanKey: number
+    mask: StarAlphaMask | null
+    reason?: string
+    elapsedMs?: number
+  }>({ assetId: '', corner: 'bottom-right', scanKey: -1, mask: null })
+  const [liveVideo, setLiveVideo] = useState<{
+    status: 'encoding' | 'done'
+    progress: number
+    phase: string
+    origUrl?: string
+    cleanedUrl?: string
+    result?: VideoExportResult
+    target?: VideoEncodeTarget
+  } | null>(null)
   const [results, setResults] = useState<BatchResult[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const [batchProgress, setBatchProgress] = useState(0)
   const [videoExportOpen, setVideoExportOpen] = useState(false)
   const cancelRef = useRef<{ cancelled: boolean; reason?: string }>({ cancelled: false })
+  const liveCancelRef = useRef<{ cancelled: boolean; reason?: string }>({ cancelled: false })
+  const liveUrlsRef = useRef<{ origUrl?: string; cleanedUrl?: string }>({})
   const importInputRef = useRef<HTMLInputElement>(null)
   const splitFrameRef = useRef<HTMLDivElement>(null)
   const splitDraggingRef = useRef(false)
@@ -73,7 +114,23 @@ export function WatermarkStudio() {
   const activeProject = project?.kind === 'watermark' ? project : null
   const doc = activeProject?.watermarkDoc ?? null
   const effectiveMode = doc?.mode ?? pendingMode
+  const detectionMode = doc?.detectionMode ?? 'auto'
   const authorized = doc?.authorizedAt != null
+
+  const clearLiveVideo = useCallback(() => {
+    if (liveUrlsRef.current.origUrl) URL.revokeObjectURL(liveUrlsRef.current.origUrl)
+    if (liveUrlsRef.current.cleanedUrl) URL.revokeObjectURL(liveUrlsRef.current.cleanedUrl)
+    liveUrlsRef.current = {}
+    setLiveVideo(null)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (liveUrlsRef.current.origUrl) URL.revokeObjectURL(liveUrlsRef.current.origUrl)
+      if (liveUrlsRef.current.cleanedUrl) URL.revokeObjectURL(liveUrlsRef.current.cleanedUrl)
+      liveUrlsRef.current = {}
+    }
+  }, [])
 
   /* ------------------------- Doc mutation helpers ------------------------- */
   const editDoc = useCallback(
@@ -107,7 +164,12 @@ export function WatermarkStudio() {
         }
         if (compatible.length === 0) return
         setPendingMode(targetMode)
-        if (!curDoc || curDoc.assetIds.length === 0) setVideoTime(0)
+        if (!curDoc || curDoc.assetIds.length === 0) {
+          setVideoTime(0)
+          clearLiveVideo()
+          setResults([])
+          setCompareMode(targetMode === 'video' ? 'side-by-side' : 'split')
+        }
 
         mutate(
           (d) => {
@@ -119,6 +181,8 @@ export function WatermarkStudio() {
                 method: 'diffusion',
                 temporalSmoothing: true,
                 authorizedAt: null,
+                detectionMode: 'auto',
+                starAdjustment: { dx: 0, dy: 0, scale: 1, strength: 1 },
               }
             }
             for (const a of compatible) {
@@ -150,7 +214,7 @@ export function WatermarkStudio() {
         )
       }
     },
-    [importAndToast, mutate, toast],
+    [importAndToast, mutate, toast, clearLiveVideo],
   )
 
   /* --------------------------- Region manipulation -------------------------- */
@@ -163,8 +227,10 @@ export function WatermarkStudio() {
       const preset = REGION_PRESETS.find((p) => p.id === presetId)
       if (!preset) return
       const region = regionFromPreset(preset)
+      clearLiveVideo()
       editDoc(
         (d) => {
+          d.detectionMode = 'manual'
           if (d.regions.length >= 16) return
           d.regions.push(region)
         },
@@ -172,20 +238,22 @@ export function WatermarkStudio() {
       )
       setSelectedRegionId(region.id)
     },
-    [doc, editDoc],
+    [doc, editDoc, clearLiveVideo],
   )
 
   const addManual = useCallback(() => {
     const region = manualRegion()
+    clearLiveVideo()
     editDoc(
       (d) => {
+        d.detectionMode = 'manual'
         if (d.regions.length >= 16) return
         d.regions.push(region)
       },
       'Add manual region',
     )
     setSelectedRegionId(region.id)
-  }, [editDoc])
+  }, [editDoc, clearLiveVideo])
 
   const updateRegion = useCallback(
     (id: string, patch: Partial<WatermarkRegion>, label = 'Adjust region') => {
@@ -300,7 +368,98 @@ export function WatermarkStudio() {
     }
   }, [firstAssetId, firstAsset?.kind, videoTime])
 
-  /** Draw the original plus region overlays (mask editor view). */
+  const imgDetectBitmap = firstAsset?.kind === 'image' ? sourceBitmap : null
+  const isDetectingStar =
+    detectionMode !== 'manual' &&
+    !!firstAssetId &&
+    !!firstAsset &&
+    (firstAsset.kind === 'video' || !!imgDetectBitmap) &&
+    (detectedStar.assetId !== firstAssetId ||
+      detectedStar.corner !== starCorner ||
+      detectedStar.scanKey !== scanTrigger)
+
+  /** Automatic optical sparkle detection (image single-frame or video multi-frame temporal solver). */
+  useEffect(() => {
+    if (!firstAssetId || !firstAsset || detectionMode === 'manual') return
+    if (firstAsset.kind === 'image' && !imgDetectBitmap) return
+    const detToken = { cancelled: false, reason: 'Superseded by newer scan' }
+    let cancelled = false
+
+    if (firstAsset.kind === 'video') {
+      void getAssetBlob(firstAssetId).then(async (blob) => {
+        if (!blob || cancelled) return
+        try {
+          const w = firstAsset.width ?? 1280
+          const h = firstAsset.height ?? 720
+          const dur = firstAsset.duration ?? 5
+          const { detection } = await detectVideoSparkleOffscreen(blob, dur, w, h, detToken, starCorner)
+          if (cancelled) return
+          setDetectedStar({
+            assetId: firstAssetId,
+            corner: starCorner,
+            scanKey: scanTrigger,
+            mask: detection.detected ? detection.mask : null,
+            reason: detection.reason,
+            elapsedMs: detection.elapsedMs,
+          })
+        } catch (err) {
+          if (cancelled || err instanceof CancelledError) return
+          setDetectedStar({
+            assetId: firstAssetId,
+            corner: starCorner,
+            scanKey: scanTrigger,
+            mask: null,
+            reason: err instanceof Error ? err.message : 'Sparkle scan failed',
+          })
+        }
+      })
+    } else if (imgDetectBitmap) {
+      void detectImageSparkleOffscreen(imgDetectBitmap, detToken)
+        .then(({ detection }) => {
+          if (cancelled) return
+          setDetectedStar({
+            assetId: firstAssetId,
+            corner: starCorner,
+            scanKey: scanTrigger,
+            mask: detection.detected ? detection.mask : null,
+            reason: detection.reason,
+            elapsedMs: detection.elapsedMs,
+          })
+        })
+        .catch((err) => {
+          if (cancelled || err instanceof CancelledError) return
+          setDetectedStar({
+            assetId: firstAssetId,
+            corner: starCorner,
+            scanKey: scanTrigger,
+            mask: null,
+            reason: err instanceof Error ? err.message : 'Sparkle scan failed',
+          })
+        })
+    }
+
+    return () => {
+      cancelled = true
+      detToken.cancelled = true
+    }
+  }, [firstAssetId, firstAsset, imgDetectBitmap, detectionMode, starCorner, scanTrigger])
+
+  const starAdjustment: StarAdjustment = useMemo(
+    () => doc?.starAdjustment ?? { dx: 0, dy: 0, scale: 1, strength: 1 },
+    [doc?.starAdjustment],
+  )
+  const starStrength = starAdjustment.strength ?? 1
+  const activeStarMask: StarAlphaMask | null = useMemo(() => {
+    if (detectionMode === 'manual' || !firstAssetId || !detectedStar.mask || detectedStar.assetId !== firstAssetId) {
+      return null
+    }
+    const fullW = sourceBitmap?.width ?? firstAsset?.width ?? 0
+    const fullH = sourceBitmap?.height ?? firstAsset?.height ?? 0
+    if (fullW <= 0 || fullH <= 0) return detectedStar.mask
+    return buildAdjustedStarMask(detectedStar.mask, starAdjustment, fullW, fullH)
+  }, [detectionMode, firstAssetId, detectedStar, sourceBitmap?.width, sourceBitmap?.height, firstAsset?.width, firstAsset?.height, starAdjustment])
+
+  /** Draw the original plus exact star contour (or manual region boxes). */
   useEffect(() => {
     const canvas = sourceCanvasRef.current
     if (!canvas || !sourceBitmap) return
@@ -309,7 +468,9 @@ export function WatermarkStudio() {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     ctx.drawImage(sourceBitmap, 0, 0)
-    if (doc) {
+    if (activeStarMask) {
+      drawStarContourOverlay(ctx, activeStarMask, canvas.width, canvas.height)
+    } else if (doc && detectionMode === 'manual') {
       for (const r of doc.regions) {
         const x = r.x * canvas.width
         const y = r.y * canvas.height
@@ -333,10 +494,11 @@ export function WatermarkStudio() {
         ctx.restore()
       }
     }
-  }, [sourceBitmap, doc, selectedRegionId, compareMode])
+  }, [sourceBitmap, doc, selectedRegionId, compareMode, activeStarMask, detectionMode])
 
-  /** Live result preview: inpainted off the UI thread when > 2 MP. Stale runs discarded via cancel token. */
+  /** Live result preview: optical star removal or worker inpaint. Skipped while live encoding owns resultCanvasRef. */
   useEffect(() => {
+    if (liveVideo?.status === 'encoding') return
     const canvas = resultCanvasRef.current
     if (!canvas || !sourceBitmap || !doc) return
     canvas.width = sourceBitmap.width
@@ -344,13 +506,29 @@ export function WatermarkStudio() {
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
     if (!ctx) return
     ctx.drawImage(sourceBitmap, 0, 0)
-    if (doc.regions.length === 0) return
+    const manualRegions = detectionMode === 'manual' ? doc.regions : []
+    if (!activeStarMask && manualRegions.length === 0) {
+      const id = window.setTimeout(() => setPreviewTick((t) => t + 1), 0)
+      return () => window.clearTimeout(id)
+    }
     const previewCancel = { cancelled: false, reason: 'Superseded by newer preview render' }
-    void inpaintPreview(ctx, canvas.width, canvas.height, doc.regions, doc.method, previewCancel).catch(() => undefined)
+    void inpaintPreview(
+      ctx,
+      canvas.width,
+      canvas.height,
+      manualRegions,
+      doc.method,
+      previewCancel,
+      activeStarMask ? { mask: activeStarMask, strength: starStrength } : null,
+    )
+      .then(() => {
+        if (!previewCancel.cancelled) setPreviewTick((t) => t + 1)
+      })
+      .catch(() => undefined)
     return () => {
       previewCancel.cancelled = true
     }
-  }, [sourceBitmap, doc, compareMode])
+  }, [sourceBitmap, doc, compareMode, activeStarMask, starStrength, detectionMode, liveVideo?.status])
 
   /* ------------------------- Drag region on canvas ------------------------- */
   const dragRef = useRef<{
@@ -454,10 +632,13 @@ export function WatermarkStudio() {
         if (blob) items.push({ id: assetId, name: assets.find((a) => a.id === assetId)?.name ?? assetId, blob })
       }
       const out = await processImageBatch(items, {
-        regions: doc.regions,
+        regions: doc.detectionMode === 'manual' ? doc.regions : [],
         method: doc.method,
         format: 'png',
         quality: 0.95,
+        starMask: items.length === 1 ? activeStarMask : null,
+        starStrength,
+        autoDetectStar: doc.detectionMode !== 'manual',
         cancelToken: cancelRef.current,
         onProgress: (done, total, currentName) => {
           setBatchProgress(done / Math.max(1, total))
@@ -473,7 +654,7 @@ export function WatermarkStudio() {
     } finally {
       setBusy(null)
     }
-  }, [doc, cancelRef, assets, toast])
+  }, [doc, cancelRef, assets, toast, activeStarMask, starStrength])
 
   const saveResult = useCallback(
     (r: BatchResult) => {
@@ -496,7 +677,7 @@ export function WatermarkStudio() {
   }
 
   // Lazily ensure videoDoc is ready for video cleanup export even if video was attached via Project Hub.
-  const ensureVideoDocForExport = () => {
+  const ensureVideoDocForExport = useCallback(() => {
     if (!activeProject || !doc) return null
     const firstId = doc.assetIds[0]
     const vidAsset = activeProject.assets.find((a) => a.id === firstId && a.kind === 'video') ?? mediaAssets.find((a) => a.kind === 'video')
@@ -516,7 +697,91 @@ export function WatermarkStudio() {
       if (!d.videoDoc) d.videoDoc = generated
     })
     return generated
-  }
+  }, [activeProject, doc, mediaAssets, mutate])
+
+  const runLiveVideoClean = useCallback(async () => {
+    const vDoc = ensureVideoDocForExport()
+    const liveProj = useProjectStore.getState().project
+    const liveDoc = liveProj?.watermarkDoc
+    if (!liveProj || !liveDoc?.authorizedAt) return
+    if (!vDoc || vDoc.clips.length === 0) {
+      toast('error', 'Import a video clip first before exporting cleaned video.')
+      return
+    }
+    const bestTarget = (ENCODE_TARGETS.find((t) => capabilities?.videoEncoders[t.id])?.id ?? 'mp4-avc') as VideoEncodeTarget
+    const origBlob = firstAssetId ? await getAssetBlob(firstAssetId) : null
+    if (!origBlob) {
+      toast('error', 'Source video blob is unavailable.')
+      return
+    }
+
+    clearLiveVideo()
+    if (compareMode === 'original') setCompareMode('side-by-side')
+    liveCancelRef.current = { cancelled: false }
+    setLiveVideo({ status: 'encoding', progress: 0.02, phase: 'Preparing encoder & cleaning frames…' })
+
+    try {
+      const pre = await preflightExport({
+        target: bestTarget,
+        quality: 'high',
+        width: vDoc.width,
+        height: vDoc.height,
+        fps: vDoc.fps,
+        includeAudio: true,
+        audioQuality: 'high',
+      })
+      const res = await exportVideo(liveProj, (assetId) => getAssetBlob(assetId), {
+        target: bestTarget,
+        quality: 'high',
+        width: vDoc.width,
+        height: vDoc.height,
+        fps: vDoc.fps,
+        includeAudio: pre.audioOk,
+        audioQuality: 'high',
+        starMask: activeStarMask,
+        starStrength,
+        cancelToken: liveCancelRef.current,
+        output: { mode: 'memory' },
+        onProgress: (p) => {
+          setLiveVideo((cur) => (cur ? { ...cur, progress: p.ratio, phase: p.detail ?? p.phase } : cur))
+        },
+        onPreviewFrame: (canvas) => {
+          const dst = resultCanvasRef.current
+          if (!dst) return
+          if (dst.width !== canvas.width || dst.height !== canvas.height) {
+            dst.width = canvas.width
+            dst.height = canvas.height
+          }
+          const rctx = dst.getContext('2d')
+          if (rctx) rctx.drawImage(canvas, 0, 0)
+        },
+      })
+      if (!res.blob) {
+        clearLiveVideo()
+        return
+      }
+      const origUrl = URL.createObjectURL(origBlob)
+      const cleanedUrl = URL.createObjectURL(res.blob)
+      liveUrlsRef.current = { origUrl, cleanedUrl }
+      setLiveVideo({
+        status: 'done',
+        progress: 1,
+        phase: 'Verified MP4 ready',
+        origUrl,
+        cleanedUrl,
+        result: res,
+        target: bestTarget,
+      })
+      toast('success', 'Cleaned video ready & verified.', 'Original and processed streams are synchronized for instant comparison.')
+    } catch (err) {
+      clearLiveVideo()
+      if (err instanceof CancelledError) {
+        toast('info', 'Video cleaning cancelled.')
+      } else {
+        toast('error', err instanceof ExportError ? err.message : err instanceof Error ? err.message : 'Video cleaning failed.')
+      }
+    }
+  }, [activeStarMask, capabilities, clearLiveVideo, compareMode, ensureVideoDocForExport, firstAssetId, starStrength, toast])
 
   const startCleanupAction = () => {
     if (!doc) return
@@ -525,6 +790,10 @@ export function WatermarkStudio() {
       return
     }
     if (doc.mode === 'video') {
+      if (activeStarMask && detectionMode !== 'manual') {
+        void runLiveVideoClean()
+        return
+      }
       if (!ensureVideoDocForExport()) {
         toast('error', 'Import a video clip first before exporting cleaned video.')
         return
@@ -534,6 +803,13 @@ export function WatermarkStudio() {
       void runImageBatch()
     }
   }
+
+  const canClean =
+    hasMedia &&
+    !!doc &&
+    !busy &&
+    liveVideo?.status !== 'encoding' &&
+    (activeStarMask !== null || (detectionMode === 'manual' && doc.regions.length > 0))
 
   return (
     <div
@@ -618,6 +894,15 @@ export function WatermarkStudio() {
         <Button variant="outline" small onClick={addManual} disabled={!hasMedia || (doc?.regions.length ?? 0) >= 16}>
           <SquareDashedMousePointer size={13} aria-hidden /> Manual region
         </Button>
+        <Button
+          variant={showLoupe ? 'secondary' : 'outline'}
+          small
+          disabled={!hasMedia}
+          aria-pressed={showLoupe}
+          onClick={() => setShowLoupe((v) => !v)}
+        >
+          <ZoomIn size={13} aria-hidden /> 4× Corner loupe
+        </Button>
         <span className="mx-1 h-5 w-px" style={{ background: 'var(--border)' }} />
         <div className="flex flex-wrap items-center rounded-lg border" style={{ borderColor: 'var(--border)' }} role="group" aria-label="Compare mode">
           {(
@@ -654,11 +939,57 @@ export function WatermarkStudio() {
               <ShieldAlert size={12} aria-hidden /> Authorization required
             </span>
           )}
-          <Button variant="primary" onClick={startCleanupAction} disabled={!hasMedia || !doc || doc.regions.length === 0 || !!busy}>
+          <Button variant="primary" onClick={startCleanupAction} disabled={!canClean}>
             <Sparkles size={14} aria-hidden /> Clean {effectiveMode === 'image' ? 'images' : 'video'}
           </Button>
         </div>
       </div>
+
+      {/* Auto-detect optical telemetry pill */}
+      {hasMedia && detectionMode !== 'manual' ? (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+        >
+          {isDetectingStar ? (
+            <span className="inline-flex items-center gap-2" style={{ color: 'var(--muted-foreground)' }}>
+              <span className="inline-block h-2 w-2 rounded-full motion-safe:animate-pulse" style={{ background: 'var(--accent)' }} />
+              Scanning {effectiveMode === 'video' ? 'video frames' : 'corners'} for Gemini / Veo sparkle…
+            </span>
+          ) : activeStarMask ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium" style={{ background: 'var(--accent-strong)', color: 'var(--accent-foreground)' }}>
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-current motion-safe:animate-pulse" aria-hidden />
+                Gemini / Veo Mark Detected · {Math.round(activeStarMask.confidence * 100)}%
+              </span>
+              <span className="font-mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                {activeStarMask.source === 'temporal-video' ? 'Multi-frame calibrated' : 'Boundary-gradient fit'} · ({Math.round(activeStarMask.cx)}, {Math.round(activeStarMask.cy)}) · r={Math.round(activeStarMask.radius)}px
+                {detectedStar.elapsedMs ? ` · ${Math.round(detectedStar.elapsedMs)} ms` : ''}
+              </span>
+            </div>
+          ) : (
+            <span style={{ color: 'var(--muted-foreground)' }}>
+              No corner sparkle detected{detectedStar.reason ? ` (${detectedStar.reason})` : ''} — select a preset or switch to Manual region for custom marks.
+            </span>
+          )}
+          {effectiveMode === 'video' && doc && !videoExportOpen && liveVideo?.status !== 'encoding' ? (
+            <Button
+              variant="ghost"
+              small
+              disabled={!hasMedia}
+              onClick={() => {
+                if (!authorized) {
+                  setConfirmAuthorize(true)
+                  return
+                }
+                if (ensureVideoDocForExport()) setVideoExportOpen(true)
+              }}
+            >
+              Export options…
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Mobile Video RAM Advisory (<768px) */}
       {effectiveMode === 'video' && !mobileRamDismissed ? (
@@ -701,7 +1032,47 @@ export function WatermarkStudio() {
           ) : (
             <>
               <div className="flex min-h-[220px] flex-1 flex-wrap items-center justify-center gap-4 overflow-auto p-4 lg:min-h-0" style={{ background: 'var(--canvas-void)' }}>
-                {compareMode === 'split' ? (
+                {liveVideo?.status === 'done' && liveVideo.origUrl && liveVideo.cleanedUrl ? (
+                  <div className="flex w-full max-w-5xl flex-col items-center gap-3">
+                    <SyncedVideoComparePlayer
+                      origUrl={liveVideo.origUrl}
+                      cleanedUrl={liveVideo.cleanedUrl}
+                      compareMode={compareMode}
+                      splitPct={splitPct}
+                      onSplitChange={setSplitPct}
+                      duration={liveVideo.result?.duration ?? firstAsset?.duration ?? 5}
+                    />
+                    {liveVideo.result ? (
+                      <div className="flex w-full flex-col gap-2 rounded-lg border p-3" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="status-success text-xs font-medium">
+                            ✓ Verified {liveVideo.result.videoCodec.toUpperCase()} · {liveVideo.result.width}×{liveVideo.result.height} · {liveVideo.result.frameCount} frames · {formatBytes(liveVideo.result.bytes)}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button variant="outline" small onClick={clearLiveVideo}>
+                              <RotateCcw size={12} aria-hidden /> Back to frame preview
+                            </Button>
+                            <Button
+                              variant="primary"
+                              small
+                              onClick={() => {
+                                if (!liveVideo.result?.blob) return
+                                const ext = liveVideo.target?.startsWith('webm') ? 'webm' : 'mp4'
+                                downloadBlob(
+                                  liveVideo.result.blob,
+                                  `${safeFilename(baseName(activeProject?.name ?? 'video'))}-cleaned.${ext}`,
+                                )
+                              }}
+                            >
+                              <Download size={13} aria-hidden /> Download {liveVideo.target?.startsWith('webm') ? 'WebM' : 'MP4'}
+                            </Button>
+                          </div>
+                        </div>
+                        <ForgeSocialCallout />
+                      </div>
+                    ) : null}
+                  </div>
+                ) : compareMode === 'split' ? (
                   <figure className="m-0 flex max-w-full flex-col items-center gap-2">
                     <div ref={splitFrameRef} className="relative inline-block max-w-full select-none">
                       <canvas
@@ -794,13 +1165,15 @@ export function WatermarkStudio() {
                     </figcaption>
                   </figure>
                 ) : (
-                  <>
+                  <div className="flex w-full max-w-5xl flex-wrap items-center justify-center gap-4">
                     {/* Original / mask editor */}
                     {compareMode !== 'result' ? (
-                      <figure className="m-0 flex flex-col items-center gap-1">
+                      <figure
+                        className={`m-0 flex flex-col items-center gap-1 ${compareMode === 'side-by-side' ? 'min-w-[240px] flex-1 sm:max-w-[48%]' : 'max-w-full'}`}
+                      >
                         <canvas
                           ref={sourceCanvasRef}
-                          className="max-h-[56vh] max-w-full rounded-lg border-2 shadow-lg"
+                          className={`${showLoupe ? 'max-h-[40vh]' : 'max-h-[48vh]'} max-w-full rounded-lg border-2 object-contain shadow-lg`}
                           style={{ borderColor: 'var(--border)' }}
                           onPointerDown={onCanvasPointerDown}
                           onPointerMove={onCanvasPointerMove}
@@ -813,30 +1186,76 @@ export function WatermarkStudio() {
                             : videoTime <= 0.1
                               ? 'First frame with regions'
                               : `Frame at ${videoTime.toFixed(1)}s with regions`}{' '}
-                          — drag to move, corner to resize
+                          {activeStarMask && detectionMode !== 'manual' ? '— star contour detected' : '— drag to move, corner to resize'}
                         </figcaption>
                       </figure>
                     ) : null}
                     {/* Result preview */}
                     {compareMode !== 'original' ? (
-                      <figure className="m-0 flex flex-col items-center gap-1">
+                      <figure
+                        className={`m-0 flex flex-col items-center gap-1 ${compareMode === 'side-by-side' ? 'min-w-[240px] flex-1 sm:max-w-[48%]' : 'max-w-full'}`}
+                      >
                         <canvas
                           ref={resultCanvasRef}
-                          className="max-h-[56vh] max-w-full rounded-lg border-2 shadow-lg"
+                          className={`${showLoupe ? 'max-h-[40vh]' : 'max-h-[48vh]'} max-w-full rounded-lg border-2 object-contain shadow-lg`}
                           style={{ borderColor: 'var(--accent)' }}
                           aria-label="Cleaned result preview"
                         />
-                        <figcaption className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                          Result preview ({doc.method === 'diffusion' ? 'diffusion' : 'patch match'})
+                        <figcaption className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>
+                          {liveVideo?.status === 'encoding'
+                            ? 'Processed (live frame stream)'
+                            : activeStarMask && detectionMode !== 'manual'
+                              ? 'Processed (optical star mask)'
+                              : `Result preview (${doc.method === 'diffusion' ? 'diffusion' : 'patch match'})`}
                         </figcaption>
                       </figure>
                     ) : null}
-                  </>
+                  </div>
                 )}
               </div>
 
+              {/* Live side-by-side encoding progress strip */}
+              {liveVideo?.status === 'encoding' ? (
+                <div
+                  className="flex shrink-0 flex-wrap items-center gap-3 border-t px-3 py-2"
+                  style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+                  role="status"
+                >
+                  <span className="inline-block h-2 w-2 rounded-full motion-safe:animate-pulse" style={{ background: 'var(--accent)' }} />
+                  <span className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>
+                    {liveVideo.phase} ({Math.round(liveVideo.progress * 100)}%)
+                  </span>
+                  <div className="min-w-[140px] flex-1">
+                    <Progress value={liveVideo.progress} ariaLabel="Live video cleaning progress" />
+                  </div>
+                  <Button
+                    variant="ghost"
+                    small
+                    onClick={() => {
+                      liveCancelRef.current.cancelled = true
+                      liveCancelRef.current.reason = 'Cancelled by user'
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : null}
+
+              {/* 4× Corner Magnifier Loupe */}
+              {showLoupe && liveVideo?.status !== 'done' ? (
+                <StarCornerLoupe
+                  cleanSourceBitmap={sourceBitmap}
+                  resultCanvasRef={resultCanvasRef}
+                  starMask={activeStarMask}
+                  regions={doc.regions}
+                  fullW={sourceBitmap?.width ?? firstAsset?.width ?? 0}
+                  fullH={sourceBitmap?.height ?? firstAsset?.height ?? 0}
+                  refreshTick={previewTick}
+                />
+              ) : null}
+
               {/* Video frame scrubber */}
-              {doc.mode === 'video' ? (
+              {doc.mode === 'video' && liveVideo?.status !== 'done' && liveVideo?.status !== 'encoding' ? (
                 <div className="flex shrink-0 items-center gap-3 border-t px-3 py-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
                   <span className="shrink-0 text-xs font-medium" style={{ color: 'var(--muted-foreground)' }}>
                     Frame scrubber
@@ -911,12 +1330,167 @@ export function WatermarkStudio() {
               </div>
             ) : (
               <>
-                <p className="section-title mb-2">Regions ({doc.regions.length}/16)</p>
-                {doc.regions.length === 0 ? (
-                  <p className="hint mb-3">
-                    Add a preset for common Gemini / Veo mark positions, or a manual region, then drag it over the mark. Zoom the page if you need finer control.
-                  </p>
+                <p className="section-title mb-2">Detection & cleanup mode</p>
+                <div
+                  className="mb-3 grid grid-cols-3 rounded-lg border p-0.5"
+                  style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+                  role="group"
+                  aria-label="Watermark detection mode"
+                >
+                  {(
+                    [
+                      ['auto', 'Auto Detect'],
+                      ['guided', 'Guided'],
+                      ['manual', 'Manual'],
+                    ] as const
+                  ).map(([mode, label]) => {
+                    const active = detectionMode === mode
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          editDoc(
+                            (d) => {
+                              d.detectionMode = mode
+                              if (!d.starAdjustment) d.starAdjustment = { dx: 0, dy: 0, scale: 1, strength: 1 }
+                            },
+                            `Switch detection mode to ${label}`,
+                          )
+                        }
+                        className="rounded-md px-2 py-1 text-[11px] font-medium transition-colors"
+                        style={{
+                          background: active ? 'var(--surface)' : 'transparent',
+                          color: active ? 'var(--foreground)' : 'var(--muted-foreground)',
+                          boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+                        }}
+                      >
+                        {label}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {detectionMode !== 'manual' ? (
+                  <div className="panel mb-4 flex flex-col gap-2.5 p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+                        {detectionMode === 'guided' ? <SlidersHorizontal size={13} aria-hidden /> : <Crosshair size={13} aria-hidden />}
+                        {activeStarMask ? 'Corner sparkle locked' : isDetectingStar ? 'Scanning corners…' : 'Auto star detector'}
+                      </span>
+                      <Button
+                        variant="outline"
+                        small
+                        disabled={isDetectingStar}
+                        onClick={() => setScanTrigger((n) => n + 1)}
+                      >
+                        Re-scan
+                      </Button>
+                    </div>
+                    {activeStarMask ? (
+                      <p className="hint m-0">
+                        Reverse optical alpha preserves surrounding textures & underlying text 100% intact outside the star boundary.
+                      </p>
+                    ) : (
+                      <p className="hint m-0">
+                        If the mark is custom or non-star (e.g. a timestamp or banner), switch to <strong>Manual</strong> or click a preset above.
+                      </p>
+                    )}
+
+                    {detectionMode === 'guided' ? (
+                      <div className="flex flex-col gap-1 border-t pt-2" style={{ borderColor: 'var(--border)' }}>
+                        <Field label="Target corner">
+                          <Select<'bottom-right' | 'bottom-left'>
+                            value={starCorner}
+                            onValueChange={setStarCorner}
+                            ariaLabel="Target sparkle corner"
+                            options={[
+                              { value: 'bottom-right', label: 'Bottom-right corner' },
+                              { value: 'bottom-left', label: 'Bottom-left corner' },
+                            ]}
+                          />
+                        </Field>
+                        <Field label={`Strength (α) ${Math.round(starStrength * 100)}%`}>
+                          <Slider
+                            value={starStrength}
+                            min={0.5}
+                            max={1.4}
+                            step={0.02}
+                            ariaLabel="Star strength"
+                            onValueChange={(v) =>
+                              editDoc((d) => {
+                                d.starAdjustment = { dx: 0, dy: 0, scale: 1, ...(d.starAdjustment ?? {}), strength: v }
+                              }, 'Adjust star strength')
+                            }
+                          />
+                        </Field>
+                        <Field label={`Size ${(starAdjustment.scale ?? 1).toFixed(2)}×`}>
+                          <Slider
+                            value={starAdjustment.scale ?? 1}
+                            min={0.75}
+                            max={1.35}
+                            step={0.02}
+                            ariaLabel="Star scale"
+                            onValueChange={(v) =>
+                              editDoc((d) => {
+                                d.starAdjustment = { dx: 0, dy: 0, strength: 1, ...(d.starAdjustment ?? {}), scale: v }
+                              }, 'Adjust star size')
+                            }
+                          />
+                        </Field>
+                        <Field label={`Nudge X ${starAdjustment.dx ?? 0} px`}>
+                          <Slider
+                            value={starAdjustment.dx ?? 0}
+                            min={-8}
+                            max={8}
+                            step={0.5}
+                            ariaLabel="Nudge star X"
+                            onValueChange={(v) =>
+                              editDoc((d) => {
+                                d.starAdjustment = { dy: 0, scale: 1, strength: 1, ...(d.starAdjustment ?? {}), dx: v }
+                              }, 'Nudge star X')
+                            }
+                          />
+                        </Field>
+                        <Field label={`Nudge Y ${starAdjustment.dy ?? 0} px`}>
+                          <Slider
+                            value={starAdjustment.dy ?? 0}
+                            min={-8}
+                            max={8}
+                            step={0.5}
+                            ariaLabel="Nudge star Y"
+                            onValueChange={(v) =>
+                              editDoc((d) => {
+                                d.starAdjustment = { dx: 0, scale: 1, strength: 1, ...(d.starAdjustment ?? {}), dy: v }
+                              }, 'Nudge star Y')
+                            }
+                          />
+                        </Field>
+                        <Button
+                          variant="ghost"
+                          small
+                          onClick={() =>
+                            editDoc((d) => {
+                              d.starAdjustment = { dx: 0, dy: 0, scale: 1, strength: 1 }
+                            }, 'Reset guided star adjustments')
+                          }
+                        >
+                          <RotateCcw size={12} aria-hidden /> Reset adjustments
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
+
+                {detectionMode === 'manual' ? (
+                  <>
+                    <p className="section-title mb-2">Regions ({doc.regions.length}/16)</p>
+                    {doc.regions.length === 0 ? (
+                      <p className="hint mb-3">
+                        Add a preset for common Gemini / Veo mark positions, or a manual region, then drag it over the mark.
+                      </p>
+                    ) : null}
                 <ul className="mb-4 flex flex-col gap-1.5">
                   {doc.regions.map((r, i) => (
                     <li key={r.id} className="panel p-2" data-selected={r.id === selectedRegionId}>
@@ -994,6 +1568,8 @@ export function WatermarkStudio() {
                     <p className="hint mt-1">Blends each region toward the previous frame to suppress flicker when exporting video.</p>
                   </div>
                 ) : null}
+                  </>
+                ) : null}
 
                 <div className="mt-4">
                   <p className="section-title mb-2">Media in this project ({doc.assetIds.length})</p>
@@ -1009,7 +1585,8 @@ export function WatermarkStudio() {
                             iconOnly
                             small
                             aria-label={`Remove ${a?.name ?? id}`}
-                            onClick={() =>
+                            onClick={() => {
+                              clearLiveVideo()
                               mutate(
                                 (d) => {
                                   if (!d.watermarkDoc) return
@@ -1031,7 +1608,7 @@ export function WatermarkStudio() {
                                 },
                                 { label: 'Remove media' },
                               )
-                            }
+                            }}
                           >
                             <Trash2 size={11} />
                           </Button>
@@ -1075,13 +1652,25 @@ export function WatermarkStudio() {
         </Dialog>
       ) : null}
 
-      {/* Video export dialog (for video cleanup mode) */}
+      {/* Video export dialog (manual video cleanup & advanced options) */}
       {videoExportOpen && activeProject?.videoDoc ? (
         <VideoExportDialog
           project={activeProject}
           doc={activeProject.videoDoc}
           capabilities={capabilities}
           duration={totalDuration(activeProject.videoDoc.clips)}
+          starMask={detectionMode !== 'manual' ? activeStarMask : null}
+          starStrength={starStrength}
+          onPreviewFrame={(canvas) => {
+            const dst = resultCanvasRef.current
+            if (!dst) return
+            if (dst.width !== canvas.width || dst.height !== canvas.height) {
+              dst.width = canvas.width
+              dst.height = canvas.height
+            }
+            const rctx = dst.getContext('2d')
+            if (rctx) rctx.drawImage(canvas, 0, 0)
+          }}
           onClose={() => setVideoExportOpen(false)}
         />
       ) : null}
@@ -1101,6 +1690,7 @@ export function WatermarkStudio() {
           const nextMode = confirmModeSwitch
           setConfirmModeSwitch(null)
           setPendingMode(nextMode)
+          clearLiveVideo()
           setResults([])
           setSelectedRegionId(null)
           setVideoTime(0)
@@ -1127,7 +1717,11 @@ export function WatermarkStudio() {
             'Authorize Watermark Studio',
           )
           if (doc?.mode === 'video') {
-            if (ensureVideoDocForExport()) setVideoExportOpen(true)
+            if (activeStarMask && detectionMode !== 'manual') {
+              void runLiveVideoClean()
+            } else if (ensureVideoDocForExport()) {
+              setVideoExportOpen(true)
+            }
           } else {
             void runImageBatch()
           }

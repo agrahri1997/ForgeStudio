@@ -25,6 +25,7 @@ import {
   audioGainAt,
 } from '@/engine/video/timeline-model'
 import { drawVideoFrame, type FrameSource } from '@/engine/video/video-frame'
+import type { StarAlphaMask } from '@/engine/watermark/star-alpha'
 import { exportVideo, ExportError, preflightExport, type VideoExportResult, type PreflightResult } from '@/engine/video/export'
 import { pickSaveFile, supportsDiskExport, UserCancelledError } from '@/engine/video/output'
 import { getAssetBlob } from '@/engine/projects/io'
@@ -1396,12 +1397,20 @@ export function VideoExportDialog({
   capabilities,
   duration,
   onClose,
+  starMask,
+  starStrength,
+  onPreviewFrame,
+  onCompleted,
 }: {
   project: Project
   doc: VideoDoc
   capabilities: MediaCapabilities | null
   duration: number
   onClose: () => void
+  starMask?: StarAlphaMask | null
+  starStrength?: number
+  onPreviewFrame?: (canvas: HTMLCanvasElement | OffscreenCanvas, timeSec: number, frameIdx: number, totalFrames: number) => void
+  onCompleted?: (result: VideoExportResult, target: VideoEncodeTarget) => void
 }) {
   const toast = useAppStore((s) => s.toast)
   const [target, setTarget] = useState<VideoEncodeTarget>('mp4-avc')
@@ -1499,6 +1508,9 @@ export function VideoExportDialog({
         fps: doc.fps,
         includeAudio,
         audioQuality: 'high',
+        starMask,
+        starStrength,
+        onPreviewFrame,
         cancelToken: cancelRef.current,
         output,
         onProgress: (p) => {
@@ -1508,6 +1520,7 @@ export function VideoExportDialog({
         onBytes: (b) => setBytesSoFar(b),
       })
       setResult(res)
+      onCompleted?.(res, target)
       if (res.mode === 'disk' && res.handle) {
         setSavedTo(res.handle.name || 'file')
         toast('success', `Saved to ${res.handle.name || 'file'} and verified.`, 'The file was re-opened after writing; container, tracks and duration were checked.')
