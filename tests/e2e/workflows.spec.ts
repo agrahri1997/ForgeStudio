@@ -163,6 +163,14 @@ test('watermark: without authorization, cleanup is blocked', async ({ page }) =>
   // The gate dialog appears; cancelling leaves everything untouched
   await page.getByRole('button', { name: 'Cancel' }).last().click()
   await expect(page.getByText(/Authorization required/i)).toBeVisible()
+  // Removing the sole remaining asset clears watermarkDoc instead of saving invalid assetIds: [] (WM-ASSET-01)
+  await page.getByRole('button', { name: 'Remove marked.png' }).click()
+  await expect(page.getByText('Import the images or video you have rights to, then place regions over the visible marks.')).toBeVisible({ timeout: 5_000 })
+  await page.keyboard.press('Control+s')
+  await expect(page.getByText('Project saved').first()).toBeVisible({ timeout: 5_000 })
+  await page.reload()
+  await page.getByRole('button', { name: 'ForgeStudio home' }).click()
+  await expect(page.getByText(/No projects yet/i)).toHaveCount(0)
 })
 
 /* ------------------------------ Project bundles ---------------------------- */

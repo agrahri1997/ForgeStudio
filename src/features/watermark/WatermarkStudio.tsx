@@ -784,9 +784,26 @@ export function WatermarkStudio() {
                         small
                         aria-label={`Remove ${a?.name ?? id}`}
                         onClick={() =>
-                          editDoc(
-                            (d) => void (d.assetIds = d.assetIds.filter((x) => x !== id)),
-                            'Remove media',
+                          mutate(
+                            (d) => {
+                              if (!d.watermarkDoc) return
+                              const mode = d.watermarkDoc.mode
+                              const next = d.watermarkDoc.assetIds.filter((x) => x !== id)
+                              if (next.length === 0) {
+                                d.watermarkDoc = undefined
+                                if (mode === 'video') d.videoDoc = undefined
+                              } else {
+                                d.watermarkDoc.assetIds = next
+                                if (mode === 'video' && d.videoDoc) {
+                                  d.videoDoc.clips = d.videoDoc.clips.filter((c) => c.assetId !== id)
+                                  if (d.videoDoc.clips.length === 0) {
+                                    const fallback = d.assets.find((a) => a.id === next[0])
+                                    if (fallback) d.videoDoc.clips.push(makeClip(fallback.id, fallback.duration ?? 5))
+                                  }
+                                }
+                              }
+                            },
+                            { label: 'Remove media' },
                           )
                         }
                       >
