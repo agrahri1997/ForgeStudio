@@ -1,0 +1,277 @@
+/**
+ * ForgeStudio application shell.
+ * Official product: ForgeStudio by ForgeGrow AI.
+ */
+import { useEffect, useRef } from 'react'
+import { useAppStore, routeForKind } from './app-store'
+import { useProjectStore } from './project-store'
+import { TooltipRoot } from '@/design-system/components'
+import { ProjectHub } from '@/features/project-hub/ProjectHub'
+import { ImageStudio } from '@/features/image-editor/ImageStudio'
+import { VideoStudio } from '@/features/video-editor/VideoStudio'
+import { WatermarkStudio } from '@/features/watermark/WatermarkStudio'
+import { GifMaker } from '@/features/gif-maker/GifMaker'
+import { SettingsView } from '@/features/settings/SettingsView'
+import { StudioHeader } from './StudioHeader'
+import { ErrorBoundary } from './ErrorBoundary'
+import { House, Image as ImageIcon, Clapperboard, Eraser, Film, Settings, ShieldCheck, Sun, Moon, MonitorSmartphone } from 'lucide-react'
+
+export function App() {
+  const route = useAppStore((s) => s.route)
+  const theme = useAppStore((s) => s.theme)
+  const setTheme = useAppStore((s) => s.setTheme)
+  const initTheme = useAppStore((s) => s.initTheme)
+  const initCapabilities = useAppStore((s) => s.initCapabilities)
+  const navigate = useAppStore((s) => s.navigate)
+  const project = useProjectStore((s) => s.project)
+  const toasts = useAppStore((s) => s.toasts)
+  const dismissToast = useAppStore((s) => s.dismissToast)
+
+  useEffect(() => {
+    initTheme()
+    void initCapabilities()
+  }, [initTheme, initCapabilities])
+
+  /* ---------------------- Global keyboard shortcuts ------------------------ */
+  const undo = useProjectStore((s) => s.undo)
+  const redo = useProjectStore((s) => s.redo)
+  const save = useProjectStore((s) => s.save)
+  useEffect(() => {
+    const isTyping = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false
+      return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e.target)) return
+      const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key.toLowerCase() === 'z') {
+        const store = useProjectStore.getState()
+        if (!store.project) return
+        e.preventDefault()
+        if (e.shiftKey) {
+          store.redo()
+          toastIfSave('info', 'Redo')
+        } else {
+          store.undo()
+          toastIfSave('info', 'Undo')
+        }
+      } else if (mod && e.key.toLowerCase() === 'y') {
+        const store = useProjectStore.getState()
+        if (!store.project) return
+        e.preventDefault()
+        store.redo()
+        toastIfSave('info', 'Redo')
+      } else if (mod && e.key.toLowerCase() === 's') {
+        const store = useProjectStore.getState()
+        if (!store.project) return
+        e.preventDefault()
+        void store
+          .save()
+          .then(() => toastIfSave('success', 'Project saved'))
+          .catch(() => toastIfSave('error', 'Could not save — storage may be full.'))
+      }
+    }
+    // Local shim: reuses the toast store when present (no-op otherwise).
+    const toastIfSave = (kind: 'info' | 'success' | 'error', message: string) => {
+      useAppStore.getState().toast(kind, message)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [undo, redo, save])
+
+  // Opening a project routes to its studio once. Navigating back to the hub
+  // afterwards must STICK (the project stays open in the background), so this
+  // tracks the project id rather than reacting to every route change.
+  const lastOpenedProjectRef = useRef<string | null>(null)
+  useEffect(() => {
+    const openedId = project?.id ?? null
+    if (openedId && openedId !== lastOpenedProjectRef.current) {
+      lastOpenedProjectRef.current = openedId
+      navigate(routeForKind(project!.kind))
+    }
+    if (!openedId) lastOpenedProjectRef.current = null
+  }, [project, navigate])
+
+  const inStudio = route.view !== 'hub' && route.view !== 'settings'
+
+  return (
+    <TooltipRoot>
+      <div className="flex h-full flex-col" style={{ background: 'var(--background)', color: 'var(--foreground)' }}>
+        {/* ------------------------- Top bar ------------------------- */}
+        <header
+          className="flex min-h-12 shrink-0 flex-wrap items-center gap-3 border-b px-3 py-1"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+        >
+          <button
+            className="flex items-center gap-2 rounded-lg px-2 py-1 font-semibold"
+            onClick={() => navigate({ view: 'hub' })}
+            aria-label="ForgeStudio home"
+            style={{ color: 'var(--foreground)' }}
+          >
+            <Clapperboard size={18} style={{ color: 'var(--accent)' }} aria-hidden />
+            <span className="hidden text-[15px] tracking-tight min-[420px]:inline">ForgeStudio</span>
+            <span className="hidden text-xs font-normal sm:inline" style={{ color: 'var(--muted-foreground)' }}>
+              by ForgeGrow AI
+            </span>
+          </button>
+
+          {inStudio ? <StudioHeader /> : null}
+
+          <div className="ml-auto flex items-center gap-1.5">
+            <span
+              className="badge hidden md:inline-flex"
+              title="All processing happens in your browser. Your media never leaves this device."
+            >
+              <ShieldCheck size={12} aria-hidden /> Local &amp; private
+            </span>
+            <div className="flex items-center rounded-lg border" style={{ borderColor: 'var(--border)' }} role="group" aria-label="Theme">
+              {(
+                [
+                  ['light', Sun, 'Light theme'],
+                  ['dark', Moon, 'Dark theme'],
+                  ['system', MonitorSmartphone, 'System theme'],
+                ] as const
+              ).map(([mode, Icon, label]) => (
+                <button
+                  key={mode}
+                  onClick={() => setTheme(mode)}
+                  aria-label={label}
+                  aria-pressed={theme === mode}
+                  className="rounded-md px-2 py-1.5"
+                  style={{
+                    color: theme === mode ? 'var(--foreground)' : 'var(--muted-foreground)',
+                    background: theme === mode ? 'var(--surface-hover)' : 'transparent',
+                  }}
+                >
+                  <Icon size={14} aria-hidden />
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => navigate({ view: 'settings' })}
+              aria-label="Settings"
+              className="rounded-lg px-2 py-1.5"
+              style={{ color: route.view === 'settings' ? 'var(--foreground)' : 'var(--muted-foreground)', background: route.view === 'settings' ? 'var(--surface-hover)' : 'transparent' }}
+            >
+              <Settings size={15} aria-hidden />
+            </button>
+          </div>
+        </header>
+
+        {/* ------------------------- Body ------------------------- */}
+        <div className="flex min-h-0 flex-1">
+          {/* Left rail */}
+          <nav
+            className="flex w-[76px] shrink-0 flex-col gap-1 border-r p-2 max-md:hidden"
+            style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+            aria-label="Studios"
+          >
+            {(
+              [
+                ['hub', House, 'Home'],
+                ['image', ImageIcon, 'Image'],
+                ['video', Clapperboard, 'Video'],
+                ['gif', Film, 'GIF'],
+                ['watermark', Eraser, 'Cleanup'],
+              ] as const
+            ).map(([view, Icon, label]) => (
+              <button
+                key={view}
+                className="rail-btn"
+                data-active={route.view === view}
+                onClick={() => navigate({ view } as never)}
+                aria-current={route.view === view ? 'page' : undefined}
+                disabled={view !== 'hub' && (!project || project.kind !== view)}
+                title={
+                  view === 'hub'
+                    ? 'Project home'
+                    : !project
+                      ? `Open ${label} studio (requires an open project)`
+                      : project.kind !== view
+                        ? `Active project uses ${project.kind} studio — return to Home to switch projects`
+                        : `Open ${label} studio`
+                }
+              >
+                <Icon size={17} aria-hidden />
+                <span className="hidden lg:inline">{label}</span>
+              </button>
+            ))}
+            <div className="mt-auto px-1 pb-1 text-center text-[10px] leading-tight" style={{ color: 'var(--muted-foreground)' }}>
+              local-first
+              <br />
+              MIT licensed
+            </div>
+          </nav>
+
+          <main className="min-w-0 flex-1 overflow-hidden">
+            <ErrorBoundary onResetToHub={() => navigate({ view: 'hub' })}>
+              {route.view === 'hub' ? <ProjectHub /> : null}
+              {route.view === 'image' ? <ImageStudio /> : null}
+              {route.view === 'video' ? <VideoStudio /> : null}
+              {route.view === 'watermark' ? <WatermarkStudio /> : null}
+              {route.view === 'gif' ? <GifMaker /> : null}
+              {route.view === 'settings' ? <SettingsView /> : null}
+            </ErrorBoundary>
+          </main>
+        </div>
+
+        {/* Compact mobile navigation (<768px) */}
+        <nav
+          className="flex shrink-0 items-center justify-around border-t px-2 py-1 md:hidden"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+          aria-label="Mobile navigation"
+        >
+          <button
+            className="btn-ghost px-2 py-1 text-xs"
+            onClick={() => navigate({ view: 'hub' })}
+            aria-current={route.view === 'hub' ? 'page' : undefined}
+          >
+            <House size={14} aria-hidden /> Home
+          </button>
+          {project ? (
+            <button
+              className="btn-ghost px-2 py-1 text-xs"
+              onClick={() => navigate(routeForKind(project.kind))}
+              aria-current={route.view === project.kind ? 'page' : undefined}
+            >
+              <Clapperboard size={14} aria-hidden /> Active Studio
+            </button>
+          ) : null}
+        </nav>
+
+        {/* ------------------------- Toasts ------------------------- */}
+        <div className="pointer-events-none fixed bottom-16 left-1/2 z-[60] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 flex-col gap-2 md:bottom-4" role="status" aria-live="polite">
+          {toasts.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => dismissToast(t.id)}
+              className="pointer-events-auto rounded-lg border p-3 text-left text-sm shadow-lg"
+              style={{
+                background: 'var(--surface)',
+                borderColor:
+                  t.kind === 'error'
+                    ? 'var(--danger)'
+                    : t.kind === 'success'
+                      ? 'var(--success)'
+                      : t.kind === 'warning'
+                        ? 'var(--warning)'
+                        : 'var(--border-strong)',
+                color: 'var(--foreground)',
+              }}
+            >
+              <span className="font-medium capitalize" style={{ marginRight: 8 }}>
+                {t.kind === 'error' ? 'Error' : t.kind === 'success' ? 'Done' : t.kind === 'warning' ? 'Note' : 'Info'}
+              </span>
+              {t.message}
+              {t.detail ? (
+                <span className="mt-1 block text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                  {t.detail}
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+      </div>
+    </TooltipRoot>
+  )
+}

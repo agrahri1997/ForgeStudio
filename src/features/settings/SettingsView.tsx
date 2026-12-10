@@ -1,0 +1,265 @@
+/**
+ * Settings — capability report, storage usage, privacy statement, data tools.
+ * Everything here reflects REAL runtime detection and measured usage; nothing
+ * is assumed from the browser name.
+ */
+import { useCallback, useEffect, useState } from 'react'
+import { useAppStore } from '@/app/app-store'
+import { useProjectStore } from '@/app/project-store'
+import { detectCapabilities, ENCODE_TARGETS, type MediaCapabilities } from '@/engine/capabilities'
+import { wipeAllData } from '@/engine/storage/db'
+import { clearBitmapCache } from '@/engine/media/bitmap-cache'
+import { clearHeartbeat, listProjects } from '@/engine/projects/io'
+import { releasePreviewMedia } from '@/features/video-editor/VideoStudio'
+import { formatBytes } from '@/shared/utils'
+import { Button, ConfirmDialog, Progress } from '@/design-system/components'
+import { ShieldCheck, Cpu, HardDrive, Trash2, RefreshCw, Check, X, Info, Scale, ExternalLink } from 'lucide-react'
+
+export function SettingsView() {
+  const toast = useAppStore((s) => s.toast)
+  const theme = useAppStore((s) => s.theme)
+  const setTheme = useAppStore((s) => s.setTheme)
+  const storedCaps = useAppStore((s) => s.capabilities)
+
+  const [caps, setCaps] = useState<MediaCapabilities | null>(storedCaps)
+  const [usage, setUsage] = useState<{ usage: number; quota: number } | null>(null)
+  const [projectCount, setProjectCount] = useState<number | null>(null)
+  const [confirmWipe, setConfirmWipe] = useState(false)
+  const [rechecking, setRechecking] = useState(false)
+
+  const refresh = useCallback(async (opts: { silent?: boolean } = {}) => {
+    await Promise.resolve()
+    if (!opts.silent) setRechecking(true)
+    try {
+      const detected = await detectCapabilities(!opts.silent)
+      setCaps(detected)
+      useAppStore.setState({ capabilities: detected })
+      let usageBytes = 0
+      let quota = 0
+      try {
+        const est = await navigator.storage?.estimate?.()
+        usageBytes = est?.usage ?? 0
+        quota = est?.quota ?? 0
+      } catch {
+        /* Storage estimate unavailable in this browser */
+      }
+      setUsage({ usage: usageBytes, quota })
+      const projects = await listProjects().catch(() => [])
+      setProjectCount(projects.length)
+    } finally {
+      setRechecking(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const detected = await detectCapabilities()
+      if (!cancelled) setCaps(detected)
+      try {
+        const est = await navigator.storage?.estimate?.()
+        if (!cancelled) setUsage({ usage: est?.usage ?? 0, quota: est?.quota ?? 0 })
+      } catch {
+        /* Storage estimate unavailable in this browser */
+      }
+      const projects = await listProjects().catch(() => [])
+      if (!cancelled) setProjectCount(projects.length)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const codecRows: { label: string; ok: boolean }[] = caps
+    ? [
+        ...ENCODE_TARGETS.map((t) => ({ label: `Encode ${t.label}`, ok: caps.videoEncoders[t.id] })),
+        { label: 'Encode AAC audio', ok: caps.audioEncoders.aac },
+        { label: 'Encode Opus audio', ok: caps.audioEncoders.opus },
+        { label: 'Decode H.264 (AVC)', ok: caps.decoders.avc },
+        { label: 'Decode VP9', ok: caps.decoders.vp9 },
+        { label: 'Decode AV1', ok: caps.decoders.av1 },
+      ]
+    : []
+
+  return (
+    <div className="mx-auto h-full max-w-3xl overflow-y-auto p-4 sm:p-6">
+      <h1 className="mb-1 text-lg font-semibold">Settings</h1>
+      <p className="mb-6 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+        Local environment, storage and privacy. Nothing here requires an account, and no data leaves this device.
+      </p>
+
+      {/* Theme */}
+      <section className="panel mb-4 p-4" aria-labelledby="theme-heading">
+        <h2 id="theme-heading" className="mb-3 text-sm font-semibold">
+          Appearance
+        </h2>
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ['light', 'Light'],
+              ['dark', 'Dark'],
+              ['system', 'Follow system'],
+            ] as const
+          ).map(([mode, label]) => (
+            <Button key={mode} variant={theme === mode ? 'primary' : 'outline'} small onClick={() => setTheme(mode)}>
+              {label}
+            </Button>
+          ))}
+        </div>
+      </section>
+
+      {/* Privacy */}
+      <section className="panel mb-4 p-4" aria-labelledby="privacy-heading">
+        <h2 id="privacy-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold">
+          <ShieldCheck size={15} aria-hidden /> Privacy
+        </h2>
+        <ul className="flex list-none flex-col gap-1.5 text-sm" style={{ margin: 0, padding: 0, color: 'var(--muted-foreground)' }}>
+          <li>· All media processing (decoding, editing, encoding) runs in this browser tab.</li>
+          <li>· Your media and projects are stored in this browser's IndexedDB and never uploaded.</li>
+          <li>· The app makes no network requests for media, analytics or accounts — the e2e suite asserts this.</li>
+          <li>· Exports are verified locally by re-decoding the produced file before delivery.</li>
+        </ul>
+      </section>
+
+      {/* Capabilities */}
+      <section className="panel mb-4 p-4" aria-labelledby="caps-heading">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 id="caps-heading" className="flex items-center gap-2 text-sm font-semibold">
+            <Cpu size={15} aria-hidden /> Media capabilities
+          </h2>
+          <Button variant="outline" small onClick={() => void refresh()} disabled={rechecking}>
+            <RefreshCw size={12} aria-hidden /> {rechecking ? 'Checking…' : 'Re-check'}
+          </Button>
+        </div>
+        {caps === null ? (
+          <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+            Detecting codecs…
+          </p>
+        ) : (
+          <>
+            <ul className="grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-2">
+              <li className="flex items-center gap-1.5">
+                {caps.webCodecs ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} WebCodecs
+              </li>
+              <li className="flex items-center gap-1.5">
+                {caps.offscreenCanvas ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} OffscreenCanvas
+              </li>
+              <li className="flex items-center gap-1.5">
+                {caps.webWorker ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} Web Workers
+              </li>
+              <li className="flex items-center gap-1.5">
+                {caps.indexedDB ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} IndexedDB
+              </li>
+              <li className="flex items-center gap-1.5">
+                {caps.opfs ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} Origin Private File System
+              </li>
+              <li className="flex items-center gap-1.5">
+                {caps.showSaveFilePicker ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} Save-file picker (disk-streamed export){caps.showSaveFilePicker ? '' : ' — exports stay in memory, capped at 512 MB'}
+              </li>
+            </ul>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr style={{ color: 'var(--muted-foreground)' }}>
+                    <th scope="col" className="py-1 pr-3 font-medium">Codec</th>
+                    <th scope="col" className="py-1 font-medium">Available</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {codecRows.map((r) => (
+                    <tr key={r.label} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                      <td className="py-1 pr-3">{r.label}</td>
+                      <td className="py-1">{r.ok ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="hint mt-2 flex items-start gap-1.5">
+              <Info size={12} aria-hidden className="mt-0.5 shrink-0" />
+              Detected by real encode/decode configuration checks, not browser names. Unavailable formats are hidden or marked in the export dialogs.
+            </p>
+          </>
+        )}
+      </section>
+
+      {/* Storage */}
+      <section className="panel mb-4 p-4" aria-labelledby="storage-heading">
+        <h2 id="storage-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold">
+          <HardDrive size={15} aria-hidden /> Local storage
+        </h2>
+        {usage === null ? (
+          <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+            Measuring…
+          </p>
+        ) : (
+          <>
+            <Progress value={usage.quota > 0 ? usage.usage / usage.quota : 0} ariaLabel="Storage usage" />
+            <p className="mt-2 text-sm">
+              {formatBytes(usage.usage)} used{usage.quota > 0 ? ` of ~${formatBytes(usage.quota)} available` : ''}
+              {projectCount !== null ? ` · ${projectCount} project${projectCount === 1 ? '' : 's'}` : ''}
+            </p>
+            <p className="hint mt-1">Everything is stored in this browser. Clearing site data in your browser settings also removes your projects.</p>
+          </>
+        )}
+      </section>
+
+      {/* Licenses */}
+      <section className="panel mb-4 p-4" aria-labelledby="license-heading">
+        <h2 id="license-heading" className="mb-2 flex items-center gap-2 text-sm font-semibold">
+          <Scale size={15} aria-hidden /> License &amp; Open-Source Notices
+        </h2>
+        <p className="mb-3 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+          ForgeStudio is open-source software licensed under the MIT License by ForgeGrow AI, bundling unmodified{' '}
+          <code>mediabunny</code> (MPL-2.0) and permissive UI libraries.
+        </p>
+        <a
+          href="/THIRD_PARTY_NOTICES.txt"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 text-sm font-medium underline"
+          style={{ color: 'var(--accent-strong)' }}
+        >
+          View Third-Party &amp; MPL-2.0 Source Notices <ExternalLink size={13} aria-hidden />
+        </a>
+      </section>
+
+      {/* Danger zone */}
+      <section className="panel p-4" aria-labelledby="danger-heading" style={{ borderColor: 'var(--danger-muted-bg)' }}>
+        <h2 id="danger-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--danger)' }}>
+          <Trash2 size={15} aria-hidden /> Delete all local data
+        </h2>
+        <p className="mb-3 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+          Permanently deletes every project, imported media file and thumbnail stored by ForgeStudio in this browser. Exported files already on disk are not affected.
+        </p>
+        <Button variant="danger" onClick={() => setConfirmWipe(true)}>
+          <Trash2 size={13} aria-hidden /> Delete everything
+        </Button>
+      </section>
+
+      <ConfirmDialog
+        open={confirmWipe}
+        onOpenChange={setConfirmWipe}
+        title="Delete all local data?"
+        message="Every project and imported media file in this browser will be permanently deleted. This cannot be undone."
+        confirmLabel="Delete everything"
+        danger
+        onConfirm={() => {
+          void (async () => {
+            try {
+              releasePreviewMedia()
+              clearBitmapCache()
+              await wipeAllData()
+              clearHeartbeat()
+              useProjectStore.getState().close({ discard: true })
+              toast('success', 'All local data deleted.')
+              void refresh()
+            } catch (err) {
+              toast('error', err instanceof Error ? err.message : 'Could not delete all data.')
+            }
+          })()
+        }}
+      />
+    </div>
+  )
+}
