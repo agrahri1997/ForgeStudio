@@ -29,14 +29,23 @@ export interface BatchCheckpointRecord {
   completedAt: number
 }
 
+export interface CachedOutputArtifact {
+  outputSha256: string
+  bytes: Uint8Array
+  imageData?: RawImageData
+}
+
 export interface CheckpointStore {
   get(recipeHash: string, itemId: string, inputSha256: string): BatchCheckpointRecord | undefined
   set(record: BatchCheckpointRecord): void
+  getOutput?(recipeHash: string, itemId: string, inputSha256: string, outputSha256: string): CachedOutputArtifact | undefined
+  setOutput?(recipeHash: string, itemId: string, inputSha256: string, artifact: CachedOutputArtifact): void
   clearRecipe(recipeHash: string): void
 }
 
 export class MemoryCheckpointStore implements CheckpointStore {
   private map = new Map<string, BatchCheckpointRecord>()
+  private artifacts = new Map<string, CachedOutputArtifact>()
 
   private key(recipeHash: string, itemId: string, inputSha256: string): string {
     return `${recipeHash}::${itemId}::${inputSha256}`
@@ -50,12 +59,26 @@ export class MemoryCheckpointStore implements CheckpointStore {
     this.map.set(this.key(record.recipeHash, record.itemId, record.inputSha256), record)
   }
 
+  getOutput(recipeHash: string, itemId: string, inputSha256: string, outputSha256: string): CachedOutputArtifact | undefined {
+    const a = this.artifacts.get(this.key(recipeHash, itemId, inputSha256))
+    return a && a.outputSha256 === outputSha256 ? a : undefined
+  }
+
+  setOutput(recipeHash: string, itemId: string, inputSha256: string, artifact: CachedOutputArtifact): void {
+    this.artifacts.set(this.key(recipeHash, itemId, inputSha256), artifact)
+  }
+
   clearRecipe(recipeHash: string): void {
     for (const k of this.map.keys()) {
-      if (k.startsWith(`${recipeHash}::`)) this.map.delete(k)
+      if (k.startsWith(`${recipeHash}::`)) {
+        this.map.delete(k)
+        this.artifacts.delete(k)
+      }
     }
   }
 }
+
+const sessionArtifacts = new Map<string, CachedOutputArtifact>()
 
 const LS_KEY = 'forgestudio:batch-checkpoints-v1'
 
@@ -91,10 +114,26 @@ export class LocalStorageCheckpointStore implements CheckpointStore {
     this.save(db)
   }
 
+  getOutput(recipeHash: string, itemId: string, inputSha256: string, outputSha256: string): CachedOutputArtifact | undefined {
+    const a = sessionArtifacts.get(`${recipeHash}::${itemId}::${inputSha256}`)
+    return a && a.outputSha256 === outputSha256 ? a : undefined
+  }
+
+  setOutput(recipeHash: string, itemId: string, inputSha256: string, artifact: CachedOutputArtifact): void {
+    if (sessionArtifacts.size >= 24) {
+      const oldest = sessionArtifacts.keys().next().value
+      if (oldest) sessionArtifacts.delete(oldest)
+    }
+    sessionArtifacts.set(`${recipeHash}::${itemId}::${inputSha256}`, artifact)
+  }
+
   clearRecipe(recipeHash: string): void {
     const db = this.load()
     for (const k of Object.keys(db)) {
-      if (k.startsWith(`${recipeHash}::`)) delete db[k]
+      if (k.startsWith(`${recipeHash}::`)) {
+        delete db[k]
+        sessionArtifacts.delete(k)
+      }
     }
     this.save(db)
   }
@@ -122,10 +161,23 @@ export type RecipeStepExecutor = (
   cancelToken?: CancelToken,
 ) => Promise<StepExecutionResult> | StepExecutionResult
 
-/** Default deterministic local step executor (clean-room image/pixel transforms + QA checks). */
+export const SUPPORTED_BATCH_OPS = new Set([
+  'watermark.clean',
+  'image.crop',
+  'image.resize',
+  'image.adjust',
+  'image.export',
+  'qa.verifyMedia',
+])
+
+/** Default deterministic local step executor (clean-room image/pixel transforms + strict QA checks). */
 export const defaultRecipeStepExecutor: RecipeStepExecutor = (step, state, cancelToken) => {
   throwIfCancelled(cancelToken)
-  if (step.op === 'watermark.clean' && state.imageData) {
+
+  if (step.op === 'watermark.clean') {
+    if (!state.imageData) {
+      throw new Error('watermark.clean requires decoded image pixels; video batch requires Studio export.')
+    }
     const out: RawImageData = {
       width: state.imageData.width,
       height: state.imageData.height,
@@ -151,7 +203,64 @@ export const defaultRecipeStepExecutor: RecipeStepExecutor = (step, state, cance
     }
   }
 
-  if (step.op === 'image.adjust' && state.imageData) {
+  if (step.op === 'image.crop') {
+    if (!state.imageData) throw new Error('image.crop requires decoded image pixels.')
+    const src = state.imageData
+    const sx = clamp(Math.round(Number(step.params.x ?? 0)), 0, Math.max(0, src.width - 1))
+    const sy = clamp(Math.round(Number(step.params.y ?? 0)), 0, Math.max(0, src.height - 1))
+    const cw = clamp(Math.round(Number(step.params.w ?? src.width)), 1, src.width - sx)
+    const ch = clamp(Math.round(Number(step.params.h ?? src.height)), 1, src.height - sy)
+    const outData = new Uint8ClampedArray(cw * ch * 4)
+    for (let y = 0; y < ch; y++) {
+      const srcRow = ((sy + y) * src.width + sx) * 4
+      outData.set(src.data.subarray(srcRow, srcRow + cw * 4), y * cw * 4)
+    }
+    const out: RawImageData = { width: cw, height: ch, data: outData }
+    return {
+      imageData: out,
+      bytes: new Uint8Array(out.data.buffer, out.data.byteOffset, out.data.byteLength),
+      qaChecks: [{ check: 'image-crop', passed: true, detail: `Cropped to ${cw}x${ch}` }],
+    }
+  }
+
+  if (step.op === 'image.resize') {
+    if (!state.imageData) throw new Error('image.resize requires decoded image pixels.')
+    const src = state.imageData
+    const tw = clamp(Math.round(Number(step.params.w ?? src.width)), 8, 4096)
+    const th = clamp(Math.round(Number(step.params.h ?? src.height)), 8, 4096)
+    const outData = new Uint8ClampedArray(tw * th * 4)
+    for (let y = 0; y < th; y++) {
+      const fy = (y * (src.height - 1)) / Math.max(1, th - 1)
+      const y0 = Math.floor(fy)
+      const y1 = Math.min(src.height - 1, y0 + 1)
+      const wy = fy - y0
+      for (let x = 0; x < tw; x++) {
+        const fx = (x * (src.width - 1)) / Math.max(1, tw - 1)
+        const x0 = Math.floor(fx)
+        const x1 = Math.min(src.width - 1, x0 + 1)
+        const wx = fx - x0
+        const di = (y * tw + x) * 4
+        const i00 = (y0 * src.width + x0) * 4
+        const i10 = (y0 * src.width + x1) * 4
+        const i01 = (y1 * src.width + x0) * 4
+        const i11 = (y1 * src.width + x1) * 4
+        for (let c = 0; c < 4; c++) {
+          const top = src.data[i00 + c]! * (1 - wx) + src.data[i10 + c]! * wx
+          const bot = src.data[i01 + c]! * (1 - wx) + src.data[i11 + c]! * wx
+          outData[di + c] = Math.round(top * (1 - wy) + bot * wy)
+        }
+      }
+    }
+    const out: RawImageData = { width: tw, height: th, data: outData }
+    return {
+      imageData: out,
+      bytes: new Uint8Array(out.data.buffer, out.data.byteOffset, out.data.byteLength),
+      qaChecks: [{ check: 'image-resize', passed: true, detail: `Resized to ${tw}x${th}` }],
+    }
+  }
+
+  if (step.op === 'image.adjust') {
+    if (!state.imageData) throw new Error('image.adjust requires decoded image pixels.')
     const brightness = Number(step.params.brightness ?? 0)
     const contrast = Number(step.params.contrast ?? 0)
     const mult = clamp(1 + brightness, 0.2, 2)
@@ -175,22 +284,32 @@ export const defaultRecipeStepExecutor: RecipeStepExecutor = (step, state, cance
     }
   }
 
+  if (step.op === 'image.export') {
+    if (!state.imageData) throw new Error('image.export requires decoded image pixels.')
+    return {
+      bytes: new Uint8Array(state.imageData.data.buffer, state.imageData.data.byteOffset, state.imageData.data.byteLength),
+      qaChecks: [{ check: 'image-export-prep', passed: true, detail: `Verified ${state.imageData.width}x${state.imageData.height} export buffer` }],
+    }
+  }
+
   if (step.op === 'qa.verifyMedia') {
-    const nonEmpty = state.bytes.byteLength > 0
+    const validPixels = !state.imageData || (state.imageData.width > 0 && state.imageData.height > 0 && state.imageData.data.byteLength === state.imageData.width * state.imageData.height * 4)
+    const passed = state.bytes.byteLength > 0 && validPixels
+    if (!passed) throw new Error('QA verification failed: empty payload or pixel dimensions mismatch.')
     return {
       qaChecks: [
         {
           check: 'media-integrity',
-          passed: nonEmpty,
-          detail: nonEmpty ? `Verified ${state.bytes.byteLength} bytes locally` : 'Empty payload',
+          passed: true,
+          detail: state.imageData
+            ? `Verified ${state.imageData.width}x${state.imageData.height} pixels (${state.bytes.byteLength} bytes)`
+            : `Verified ${state.bytes.byteLength} bytes locally`,
         },
       ],
     }
   }
 
-  return {
-    qaChecks: [{ check: step.op, passed: true, detail: `Executed ${step.op}` }],
-  }
+  throw new Error(`Unsupported batch step "${step.op}": batch runner supports image cleanup/transforms; run video/GIF workflows inside Studio.`)
 }
 
 export interface BatchRunOutput {
@@ -260,7 +379,10 @@ export async function runRecipeBatch(
         if (hit && hit.status === 'passed') {
           anyResumed = true
           completed++
-          outputs.set(item.id, { bytes: item.bytes, imageData: item.imageData })
+          const cached = store.getOutput?.(recipeHash, item.id, inputSha256, hit.outputSha256)
+          if (cached) {
+            outputs.set(item.id, { bytes: cached.bytes, imageData: cached.imageData })
+          }
           reportItems[idx] = {
             itemId: item.id,
             name: item.name,
@@ -268,7 +390,15 @@ export async function runRecipeBatch(
             outputSha256: hit.outputSha256,
             status: 'resumed',
             elapsedMs: Math.round(performance.now() - itemStart),
-            qaChecks: [{ check: 'checkpoint-resume', passed: true, detail: 'Matched recipeHash + inputSha256' }],
+            qaChecks: [
+              {
+                check: 'checkpoint-resume',
+                passed: true,
+                detail: cached
+                  ? 'Matched recipeHash + inputSha256 (verified output cached)'
+                  : `Skipped: already verified (output ${hit.outputSha256.slice(0, 12)}…)`,
+              },
+            ],
           }
           opts.onProgress?.(completed, items.length, item.name)
           continue
@@ -298,6 +428,11 @@ export async function runRecipeBatch(
             outputSha256,
             status: 'passed',
             completedAt: Date.now(),
+          })
+          store.setOutput?.(recipeHash, item.id, inputSha256, {
+            outputSha256,
+            bytes: curBytes,
+            imageData: curImage,
           })
         }
 

@@ -18,7 +18,7 @@ import {
   remixTemplateFromProject,
 } from '@/engine/workflows/templates'
 import { commandsToRecipe, projectToRecipe } from '@/engine/workflows/visual-to-code'
-import { MemoryCheckpointStore, runRecipeBatch } from '@/engine/workflows/recipe-runner'
+import { MemoryCheckpointStore, hashBytesSync, runRecipeBatch } from '@/engine/workflows/recipe-runner'
 import { parseRecipeJson } from '@/engine/workflows/validator'
 import type { RawImageData } from '@/engine/watermark/inpaint-core'
 
@@ -67,10 +67,16 @@ describe('M2: Built-in Templates (.fstemplate.json) & Profiles', () => {
     expect(applied.videoDoc?.springZoomKeyframes).toHaveLength(1)
     expect(applied.videoDoc?.audioProfile?.targetLufs).toBe(-14)
 
-    // Reject script injection inside placeholders
-    expect(() =>
-      applyTemplateToProject(p, saas, { feature: '<script>alert(1)</script>' }),
-    ).toThrow(/disallowed/i)
+    // Reject XSS / URLs inside placeholders (parity with validator.ts)
+    for (const evil of ['<script>alert(1)</script>', 'data:text/html,hi', 'onerror=alert(1)', '../secret']) {
+      expect(() => applyTemplateToProject(p, saas, { feature: evil })).toThrow(/disallowed/i)
+    }
+
+    // ImageDoc overlay X centers without spurious * 0.2 shrink factor
+    const imgProj = createProject({ id: 'img_tpl', name: 'Img', kind: 'image' })
+    const cardTpl = BUILTIN_TEMPLATES.find((t) => t.category === 'card')!
+    const imgApplied = applyTemplateToProject(imgProj, cardTpl)
+    expect((imgApplied.imageDoc?.layers[0] as { x?: number })?.x).toBe(600)
 
     const remixed = remixTemplateFromProject(applied, { id: 'my-saas-remix', name: 'My SaaS Remix' })
     const reparsed = importTemplateJson(exportTemplateJson(remixed))
@@ -136,6 +142,43 @@ describe('M2: Visual-to-Code Recipes & Batch Runner', () => {
     expect(batch.report.cancelled).toBe(false)
     expect(batch.report.items[0]?.status).toBe('passed')
     expect(batch.report.items[0]?.outputSha256).not.toBe(batch.report.items[0]?.inputSha256)
+
+    // Crop + resize real pixel ops & strict failure on unsupported video batch op
+    const cropResizeRecipe = parseRecipeJson(
+      JSON.stringify({
+        schemaVersion: '1.0',
+        kind: 'fsrecipe',
+        id: 'crop-resize-ok',
+        name: 'Crop & Resize',
+        description: 'Crop and resize image pixels.',
+        license: { license: 'MIT', attribution: 'ForgeGrow AI' },
+        concurrency: 1,
+        checkpointing: false,
+        steps: [
+          { id: 'c1', op: 'image.crop', dependsOn: [], params: { x: 10, y: 10, w: 100, h: 80 } },
+          { id: 'r1', op: 'image.resize', dependsOn: ['c1'], params: { w: 50, h: 40 } },
+          { id: 'e1', op: 'image.export', dependsOn: ['r1'], params: { format: 'png' } },
+        ],
+      }),
+    ).recipe
+    const cropRes = await runRecipeBatch(cropResizeRecipe, [
+      { id: 'cr1', name: 'cr.png', bytes: rawCopy, width: imgA.width, height: imgA.height, imageData: imgA },
+    ])
+    expect(cropRes.report.items[0]?.status).toBe('passed')
+    expect(cropRes.outputs.get('cr1')?.imageData?.width).toBe(50)
+    expect(cropRes.outputs.get('cr1')?.imageData?.height).toBe(40)
+
+    const unsupportedRes = await runRecipeBatch(
+      { ...recipe, id: 'bad-video-batch', steps: [{ id: 'v1', op: 'video.export', dependsOn: [], params: {} }] },
+      [{ id: 'bin1', name: 'clip.mp4', bytes: new Uint8Array([1, 2, 3]) }],
+    )
+    expect(unsupportedRes.report.items[0]?.status).toBe('failed')
+    expect(unsupportedRes.report.items[0]?.error).toMatch(/unsupported batch step/i)
+
+    // watermark.clean fails loudly if non-image item lacks imageData
+    const missingImgRes = await runRecipeBatch(recipe, [{ id: 'no_px', name: 'raw.mp4', bytes: new Uint8Array([1, 2, 3]) }])
+    expect(missingImgRes.report.items[0]?.status).toBe('failed')
+    expect(missingImgRes.report.items[0]?.error).toMatch(/decoded image pixels/i)
   })
 
   it('supports idempotent checkpoint resume matching recipeHash + inputSha256, invalidating on edits, and cancellation', async () => {
@@ -163,12 +206,24 @@ describe('M2: Visual-to-Code Recipes & Batch Runner', () => {
     expect(run1.report.items.every((i) => i.status === 'passed')).toBe(true)
     expect(spyExec).toHaveBeenCalledTimes(2)
 
-    // 2. Resume with same recipe + identical bytes skips execution cleanly
+    // 2. Resume with cached processed output matching outputSha256 (never serving stale input bytes)
     spyExec.mockClear()
     const run2 = await runRecipeBatch(recipeObj, items, { resume: true, checkpoints: store, executor: spyExec })
     expect(run2.report.resumedFromCheckpoint).toBe(true)
     expect(run2.report.items.every((i) => i.status === 'resumed')).toBe(true)
     expect(spyExec).not.toHaveBeenCalled()
+    expect(hashBytesSync(run2.outputs.get('f1')!.bytes)).toBe(run2.report.items[0]!.outputSha256)
+
+    // Simulate reload where persisted store has checkpoint hash only (getOutput returns undefined):
+    // must NOT inject raw input bytes as processed output
+    const reloadStore = {
+      get: store.get.bind(store),
+      set: store.set.bind(store),
+      clearRecipe: store.clearRecipe.bind(store),
+    }
+    const reloadRun = await runRecipeBatch(recipeObj, items, { resume: true, checkpoints: reloadStore, executor: spyExec })
+    expect(reloadRun.report.items[0]?.status).toBe('resumed')
+    expect(reloadRun.outputs.has('f1')).toBe(false)
 
     // 3. Modifying item[1] bytes must invalidate only item[1] checkpoint
     const modifiedItems = [items[0]!, { id: 'f2', name: 'two.bin', bytes: new Uint8Array([9, 9, 9]) }]

@@ -14,10 +14,12 @@ import { parseRecipeJson } from '@/engine/workflows/validator'
 import { projectToRecipe } from '@/engine/workflows/visual-to-code'
 import {
   LocalStorageCheckpointStore,
+  SUPPORTED_BATCH_OPS,
+  hashBytesSync,
   runRecipeBatch,
   type BatchInputItem,
 } from '@/engine/workflows/recipe-runner'
-import { downloadBlob, uid } from '@/shared/utils'
+import { downloadBlob } from '@/shared/utils'
 
 const DEFAULT_BATCH_RECIPE: FsRecipe = parseRecipeJson(
   JSON.stringify({
@@ -37,9 +39,16 @@ const DEFAULT_BATCH_RECIPE: FsRecipe = parseRecipeJson(
   }),
 ).recipe
 
-async function decodeFileToBatchItem(file: File): Promise<BatchInputItem> {
+const MAX_BATCH_FILE_BYTES = 50 * 1024 * 1024 // 50 MB guard per image batch item
+
+async function decodeFileToBatchItem(file: File): Promise<BatchInputItem | null> {
+  if (!file.type.startsWith('image/') || file.size > MAX_BATCH_FILE_BYTES) {
+    return null
+  }
   const bytes = new Uint8Array(await file.arrayBuffer())
-  if (file.type.startsWith('image/') && typeof createImageBitmap === 'function') {
+  const digest = hashBytesSync(bytes)
+  const deterministicId = `${file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 60)}::${digest.slice(0, 12)}`
+  if (typeof createImageBitmap === 'function') {
     try {
       const bmp = await createImageBitmap(file)
       const canvas = document.createElement('canvas')
@@ -50,7 +59,7 @@ async function decodeFileToBatchItem(file: File): Promise<BatchInputItem> {
       bmp.close()
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
       return {
-        id: uid('item'),
+        id: deterministicId,
         name: file.name,
         bytes,
         width: img.width,
@@ -58,10 +67,10 @@ async function decodeFileToBatchItem(file: File): Promise<BatchInputItem> {
         imageData: { width: img.width, height: img.height, data: img.data },
       }
     } catch {
-      /* fallback to byte-only item */
+      return null
     }
   }
-  return { id: uid('item'), name: file.name, bytes }
+  return { id: deterministicId, name: file.name, bytes }
 }
 
 export function RecipeRunnerModal() {
@@ -80,6 +89,7 @@ export function RecipeRunnerModal() {
   })
   const [report, setReport] = useState<FsReport | null>(null)
   const [outputs, setOutputs] = useState<Map<string, { bytes: Uint8Array; width?: number; height?: number }>>(new Map())
+  const unsupportedOps = recipe.steps.filter((s) => !SUPPORTED_BATCH_OPS.has(s.op)).map((s) => s.op)
   const cancelRef = useRef<{ cancelled: boolean }>({ cancelled: false })
   const recipeFileRef = useRef<HTMLInputElement>(null)
   const mediaFileRef = useRef<HTMLInputElement>(null)
@@ -226,13 +236,18 @@ export function RecipeRunnerModal() {
             ref={mediaFileRef}
             type="file"
             multiple
-            accept="image/*,video/*,audio/*"
+            accept="image/png,image/jpeg,image/webp"
             className="hidden"
             onChange={async (e) => {
               const files = Array.from(e.target.files ?? [])
               e.target.value = ''
               if (files.length === 0) return
-              const decoded = await Promise.all(files.map(decodeFileToBatchItem))
+              const raw = await Promise.all(files.map(decodeFileToBatchItem))
+              const decoded = raw.filter((x): x is BatchInputItem => x !== null)
+              const skipped = raw.length - decoded.length
+              if (skipped > 0) {
+                toast('warning', `Skipped ${skipped} unsupported or >50 MB file(s); Batch Runner processes decoded images cleanly.`)
+              }
               setItems((prev) => [...prev, ...decoded])
             }}
           />
@@ -252,6 +267,12 @@ export function RecipeRunnerModal() {
             </Button>
           </div>
         </div>
+
+        {unsupportedOps.length > 0 ? (
+          <p className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--warning)', color: 'var(--warning)' }}>
+            Recipe step(s) require Studio video/GIF pipeline and will fail if executed in image batch mode: {unsupportedOps.join(', ')}.
+          </p>
+        ) : null}
 
         {running || progress.total > 0 ? (
           <div className="space-y-1">
@@ -304,6 +325,8 @@ export function RecipeRunnerModal() {
                       <Button variant="ghost" small onClick={() => void downloadOutputItem(it.itemId, it.name)}>
                         <Download size={12} aria-hidden /> Output
                       </Button>
+                    ) : it.status === 'resumed' ? (
+                      <span style={{ color: 'var(--muted-foreground)' }}>Skipped (hash verified)</span>
                     ) : null}
                   </div>
                 </div>

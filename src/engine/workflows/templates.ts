@@ -11,7 +11,7 @@ import {
   type FsProfile,
   type FsTemplate,
 } from './schemas'
-import { WorkflowValidationError, parseProfileJson, parseTemplateJson } from './validator'
+import { assertSafeWorkflowString, parseProfileJson, parseTemplateJson } from './validator'
 
 export const BUILTIN_TEMPLATES: readonly FsTemplate[] = [
   fsTemplateSchema.parse({
@@ -209,11 +209,8 @@ export function applyTemplateToProject(
 ): Project {
   const safeValues: Record<string, string> = {}
   for (const [k, v] of Object.entries(placeholderValues)) {
-    const trimmed = v.trim()
-    if (/<\s*script|javascript:|(?:https?|ftp|file):\/\//i.test(trimmed)) {
-      throw new WorkflowValidationError('Placeholder value contains disallowed HTML or external URL content.')
-    }
-    safeValues[k] = trimmed.slice(0, 240)
+    assertSafeWorkflowString(v)
+    safeValues[k] = v.trim().slice(0, 240)
   }
 
   const draft = structuredClone(project)
@@ -247,7 +244,7 @@ export function applyTemplateToProject(
         locked: false,
         opacity: 1,
         name: 'Template Headline',
-        x: Math.round(firstText.x * template.canvas.width * 0.2),
+        x: Math.round(firstText.x * template.canvas.width),
         y: Math.round(firstText.y * template.canvas.height * 0.8),
         text: substitutePlaceholders(firstText.text, template.placeholders, safeValues),
         fontFamily: 'system-ui, sans-serif',

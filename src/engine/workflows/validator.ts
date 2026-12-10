@@ -35,6 +35,16 @@ const UNSAFE_STRING_PATTERNS = [
   /\0/,
 ]
 
+/** Shared untrusted-string validator used by both schema parsing and template placeholders. */
+export function assertSafeWorkflowString(value: string): void {
+  const normalized = value.trim()
+  for (const pat of UNSAFE_STRING_PATTERNS) {
+    if (pat.test(normalized)) {
+      throw new WorkflowValidationError('Workflow rejected: disallowed HTML/script content, path traversal, or external URL detected.')
+    }
+  }
+}
+
 function scanUntrustedTree(value: unknown, depth: number, counter: { count: number }): void {
   if (depth > WORKFLOW_LIMITS.maxDepth) {
     throw new WorkflowValidationError(`Workflow exceeds maximum nesting depth (${WORKFLOW_LIMITS.maxDepth}).`)
@@ -45,12 +55,7 @@ function scanUntrustedTree(value: unknown, depth: number, counter: { count: numb
   }
 
   if (typeof value === 'string') {
-    const normalized = value.trim()
-    for (const pat of UNSAFE_STRING_PATTERNS) {
-      if (pat.test(normalized)) {
-        throw new WorkflowValidationError('Workflow rejected: disallowed HTML/script content, path traversal, or external URL detected.')
-      }
-    }
+    assertSafeWorkflowString(value)
     return
   }
 
