@@ -328,3 +328,85 @@ test('VideoStudio unmount removes preview media elements cleanly (D10)', async (
   await page.getByRole('button', { name: 'ForgeStudio home' }).click()
   await expect.poll(() => page.evaluate(() => document.getElementById('fs-preview-media'))).toBeNull()
 })
+
+test('v1.2.0: Auto Detect locates corner sparkle over text, 4x Loupe previews pixel restoration, Guided mode adjusts & cleans with zero egress', async ({ page }) => {
+  test.setTimeout(90_000)
+  const requests = await trackNetwork(page)
+
+  // Synthesize an 800x600 textured image with crisp text + semi-transparent 4-point astroid corner sparkle in-browser
+  const b64Png = await page.evaluate(async () => {
+    const w = 800
+    const h = 600
+    const c = document.createElement('canvas')
+    c.width = w
+    c.height = h
+    const ctx = c.getContext('2d')!
+    const grad = ctx.createLinearGradient(0, 0, w, h)
+    grad.addColorStop(0, '#1f4f6b')
+    grad.addColorStop(1, '#316a82')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, w, h)
+
+    // Backside crisp text near bottom-right corner
+    ctx.fillStyle = '#0e2433'
+    ctx.font = 'bold 28px sans-serif'
+    ctx.fillText('FORGESTUDIO VERIFY', 510, 546)
+
+    // Overlay 4-pointed astroid sparkle at (736, 536), r=24, p=0.68, alpha=0.58
+    const img = ctx.getImageData(0, 0, w, h)
+    const d = img.data
+    const cx = 736
+    const cy = 536
+    const r = 24
+    const p = 0.68
+    for (let y = cy - r - 2; y <= cy + r + 2; y++) {
+      for (let x = cx - r - 2; x <= cx + r + 2; x++) {
+        const u = Math.pow(Math.abs(x - cx) / r, p) + Math.pow(Math.abs(y - cy) / r, p)
+        if (u < 1.025) {
+          const sup = u <= 0.96 ? 1 : (1.025 - u) / 0.065
+          const a = 0.58 * sup
+          const idx = (y * w + x) * 4
+          d[idx] = Math.round(a * 255 + (1 - a) * d[idx]!)
+          d[idx + 1] = Math.round(a * 255 + (1 - a) * d[idx + 1]!)
+          d[idx + 2] = Math.round(a * 255 + (1 - a) * d[idx + 2]!)
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0)
+    const blob = await new Promise<Blob>((resolve) => c.toBlob((b) => resolve(b!), 'image/png'))
+    const buf = new Uint8Array(await blob.arrayBuffer())
+    let bin = ''
+    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]!)
+    return btoa(bin)
+  })
+
+  await page.getByRole('button', { name: /Watermark Studio/i }).first().click()
+  await uploadFiles(page, [
+    { name: 'gemini-text-sample.png', type: 'image/png', buffer: Buffer.from(b64Png, 'base64') },
+  ])
+  await expect(page.getByText('Imported 1 file')).toBeVisible({ timeout: 20_000 })
+
+  // Zero manual rectangles required — Auto Detect activates immediately
+  await expect(page.getByText(/Gemini \/ Veo Mark Detected/i)).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: /^Clean images$/i })).toBeEnabled()
+
+  // Toggle 4x Corner Loupe & verify pixel-level Original vs Cleaned crops render
+  await page.getByRole('button', { name: /4× Corner loupe/i }).click()
+  await expect(page.getByLabel('Original 4× corner crop')).toBeVisible()
+  await expect(page.getByLabel('Cleaned result 4× corner crop')).toBeVisible()
+
+  // Switch to Guided mode and verify adjustment controls
+  await page.getByRole('button', { name: 'Guided', exact: true }).click()
+  await expect(page.getByText(/Strength \(α\)/i)).toBeVisible()
+
+  // Run Clean images -> authorize -> verify worker result + download + zero external requests
+  await page.getByRole('button', { name: /^Clean images$/i }).first().click()
+  await page.getByRole('button', { name: /I have the rights/i }).click()
+  await expect(page.getByText(/% conf/i).first()).toBeVisible({ timeout: 60_000 })
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30_000 }),
+    page.getByRole('button', { name: /^Save$/i }).last().click(),
+  ])
+  expect(download.suggestedFilename()).toMatch(/-cleaned\.png$/i)
+  await expectNoExternalRequests(requests)
+})
