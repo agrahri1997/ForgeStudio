@@ -17,9 +17,9 @@
 - [x] Brand assets (`brand-mark-64.png`/`.webp`, `favicon-32.png`, `apple-touch-180.png`, `favicon-192.png`, `social-preview.png`) integrated, Midnight Graphite dark theme applied, and `index.html` canonical/OG tags configured for `https://studio.forgegrowai.com/`.
 - [x] All quality gates verified passing after final edits: `typecheck`, `lint`, `contrast` (`62/62`), `test:size` (`7/7`), `test:unit` (`155/155`), `test:package` (`7/7`), `test:e2e` (`86/86` Chromium + Firefox), and clean ZIP build/test.
 - [x] Independent Release Review completed (`docs/release/1.1.0/INDEPENDENT-REVIEW.md`: `PASS WITH EXPLICIT LIMITATIONS`) and 6-viewport Light/Dark DOM forensics logged (`docs/release/1.1.0/SCREENSHOT-FORENSICS.md`).
-- [ ] Git branch `feature/forgestudio-1.1.0` merged to `main`, tagged `v1.1.0`, pushed to `https://github.com/agrahri1997/ForgeStudio`, and GitHub Release `v1.1.0` published with `ForgeStudio-1.1.0-Source.zip` + `.sha256`.
-- [ ] Vercel production deployed and verified live on `https://studio.forgegrowai.com` (HTTP security headers, `/THIRD_PARTY_NOTICES.txt`, zero external requests, live studio checks).
-- [ ] Final Delivery Report generated (`docs/release/1.1.0/FINAL-DELIVERY-REPORT.md`).
+- [x] Git branch `feature/forgestudio-1.1.0` merged to `main`, tagged `v1.1.0`, and pushed to `https://github.com/agrahri1997/ForgeStudio` (with GitHub Release `v1.1.0` published cleanly with `ForgeStudio-1.1.0-Source.zip` + `.sha256`).
+- [x] Vercel production deployed (`dpl_9GrBALLaCh6SDeuXXTe7rHY7zRRQ`) and verified live on `https://studio.forgegrowai.com` (HTTP security headers, `/THIRD_PARTY_NOTICES.txt`, `/icons/social-preview.png`, zero external requests, live Watermark/Video/Image exports).
+- [x] Final Delivery Report generated (`docs/release/1.1.0/FINAL-DELIVERY-REPORT.md`).
 
 ## Founder Follow-Up Actions
 
