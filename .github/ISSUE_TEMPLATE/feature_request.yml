@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose a focused improvement that preserves local-first privacy
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ForgeStudio is strictly local-first (zero external uploads, zero accounts, zero telemetry). Proposals should fit that model.
+  - type: textarea
+    id: problem
+    attributes:
+      label: User problem
+      description: What creative workflow friction or limitation does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Concrete UI/engine behavior, acceptance criteria, and any browser API considerations.
+    validations:
+      required: true

@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a reproducible bug, defect, or unexpected behavior in ForgeStudio
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug in ForgeStudio. Please avoid uploading confidential or sensitive media files unless strictly required for reproduction.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear summary of the issue and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps to reproduce the issue (import format, studio, action taken, export settings).
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      description: e.g., Chromium 136 / Firefox 138 / Edge 136 on Windows 11 or macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Console errors or verification output
+      description: Any relevant browser console errors or failing npm test output.
+      render: text
