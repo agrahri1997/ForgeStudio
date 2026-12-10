@@ -26,6 +26,7 @@ import {
   buildAdjustedStarMask,
   type StarAlphaMask,
   type StarAdjustment,
+  type StarFinishMode,
 } from '@/engine/watermark/star-alpha'
 import { exportVideo, ExportError, preflightExport, type VideoExportResult } from '@/engine/video/export'
 import { ENCODE_TARGETS, type VideoEncodeTarget } from '@/engine/capabilities'
@@ -82,7 +83,7 @@ export function WatermarkStudio() {
   const [scanTrigger, setScanTrigger] = useState(0)
   const [detectedStar, setDetectedStar] = useState<{
     assetId: string
-    corner: 'bottom-right' | 'bottom-left'
+    corner: 'bottom-right' | 'bottom-left' | 'auto'
     scanKey: number
     mask: StarAlphaMask | null
     reason?: string
@@ -368,6 +369,8 @@ export function WatermarkStudio() {
     }
   }, [firstAssetId, firstAsset?.kind, videoTime])
 
+  const effectiveCorner: 'bottom-right' | 'bottom-left' | 'auto' =
+    detectionMode === 'guided' ? starCorner : firstAsset?.kind === 'video' ? starCorner : 'auto'
   const imgDetectBitmap = firstAsset?.kind === 'image' ? sourceBitmap : null
   const isDetectingStar =
     detectionMode !== 'manual' &&
@@ -375,7 +378,7 @@ export function WatermarkStudio() {
     !!firstAsset &&
     (firstAsset.kind === 'video' || !!imgDetectBitmap) &&
     (detectedStar.assetId !== firstAssetId ||
-      detectedStar.corner !== starCorner ||
+      detectedStar.corner !== effectiveCorner ||
       detectedStar.scanKey !== scanTrigger)
 
   /** Automatic optical sparkle detection (image single-frame or video multi-frame temporal solver). */
@@ -386,17 +389,18 @@ export function WatermarkStudio() {
     let cancelled = false
 
     if (firstAsset.kind === 'video') {
+      const videoCorner: 'bottom-right' | 'bottom-left' = effectiveCorner === 'bottom-left' ? 'bottom-left' : 'bottom-right'
       void getAssetBlob(firstAssetId).then(async (blob) => {
         if (!blob || cancelled) return
         try {
           const w = firstAsset.width ?? 1280
           const h = firstAsset.height ?? 720
           const dur = firstAsset.duration ?? 5
-          const { detection } = await detectVideoSparkleOffscreen(blob, dur, w, h, detToken, starCorner)
+          const { detection } = await detectVideoSparkleOffscreen(blob, dur, w, h, detToken, videoCorner)
           if (cancelled) return
           setDetectedStar({
             assetId: firstAssetId,
-            corner: starCorner,
+            corner: effectiveCorner,
             scanKey: scanTrigger,
             mask: detection.detected ? detection.mask : null,
             reason: detection.reason,
@@ -406,7 +410,7 @@ export function WatermarkStudio() {
           if (cancelled || err instanceof CancelledError) return
           setDetectedStar({
             assetId: firstAssetId,
-            corner: starCorner,
+            corner: effectiveCorner,
             scanKey: scanTrigger,
             mask: null,
             reason: err instanceof Error ? err.message : 'Sparkle scan failed',
@@ -414,12 +418,12 @@ export function WatermarkStudio() {
         }
       })
     } else if (imgDetectBitmap) {
-      void detectImageSparkleOffscreen(imgDetectBitmap, detToken)
+      void detectImageSparkleOffscreen(imgDetectBitmap, detToken, effectiveCorner)
         .then(({ detection }) => {
           if (cancelled) return
           setDetectedStar({
             assetId: firstAssetId,
-            corner: starCorner,
+            corner: effectiveCorner,
             scanKey: scanTrigger,
             mask: detection.detected ? detection.mask : null,
             reason: detection.reason,
@@ -430,7 +434,7 @@ export function WatermarkStudio() {
           if (cancelled || err instanceof CancelledError) return
           setDetectedStar({
             assetId: firstAssetId,
-            corner: starCorner,
+            corner: effectiveCorner,
             scanKey: scanTrigger,
             mask: null,
             reason: err instanceof Error ? err.message : 'Sparkle scan failed',
@@ -442,13 +446,14 @@ export function WatermarkStudio() {
       cancelled = true
       detToken.cancelled = true
     }
-  }, [firstAssetId, firstAsset, imgDetectBitmap, detectionMode, starCorner, scanTrigger])
+  }, [firstAssetId, firstAsset, imgDetectBitmap, detectionMode, effectiveCorner, scanTrigger])
 
   const starAdjustment: StarAdjustment = useMemo(
     () => doc?.starAdjustment ?? { dx: 0, dy: 0, scale: 1, strength: 1 },
     [doc?.starAdjustment],
   )
   const starStrength = starAdjustment.strength ?? 1
+  const activeStarFinish: StarFinishMode = doc?.starFinish ?? (effectiveMode === 'video' ? 'balanced' : 'optical')
   const activeStarMask: StarAlphaMask | null = useMemo(() => {
     if (detectionMode === 'manual' || !firstAssetId || !detectedStar.mask || detectedStar.assetId !== firstAssetId) {
       return null
@@ -519,7 +524,7 @@ export function WatermarkStudio() {
       manualRegions,
       doc.method,
       previewCancel,
-      activeStarMask ? { mask: activeStarMask, strength: starStrength } : null,
+      activeStarMask ? { mask: activeStarMask, strength: starStrength, finish: activeStarFinish } : null,
     )
       .then(() => {
         if (!previewCancel.cancelled) setPreviewTick((t) => t + 1)
@@ -528,7 +533,7 @@ export function WatermarkStudio() {
     return () => {
       previewCancel.cancelled = true
     }
-  }, [sourceBitmap, doc, compareMode, activeStarMask, starStrength, detectionMode, liveVideo?.status])
+  }, [sourceBitmap, doc, compareMode, activeStarMask, starStrength, activeStarFinish, detectionMode, liveVideo?.status])
 
   /* ------------------------- Drag region on canvas ------------------------- */
   const dragRef = useRef<{
@@ -638,6 +643,7 @@ export function WatermarkStudio() {
         quality: 0.95,
         starMask: items.length === 1 ? activeStarMask : null,
         starStrength,
+        starFinish: activeStarFinish,
         autoDetectStar: doc.detectionMode !== 'manual',
         cancelToken: cancelRef.current,
         onProgress: (done, total, currentName) => {
@@ -654,7 +660,7 @@ export function WatermarkStudio() {
     } finally {
       setBusy(null)
     }
-  }, [doc, cancelRef, assets, toast, activeStarMask, starStrength])
+  }, [doc, cancelRef, assets, toast, activeStarMask, starStrength, activeStarFinish])
 
   const saveResult = useCallback(
     (r: BatchResult) => {
@@ -740,6 +746,7 @@ export function WatermarkStudio() {
         audioQuality: 'high',
         starMask: activeStarMask,
         starStrength,
+        starFinish: activeStarFinish,
         cancelToken: liveCancelRef.current,
         output: { mode: 'memory' },
         onProgress: (p) => {
@@ -781,7 +788,7 @@ export function WatermarkStudio() {
         toast('error', err instanceof ExportError ? err.message : err instanceof Error ? err.message : 'Video cleaning failed.')
       }
     }
-  }, [activeStarMask, capabilities, clearLiveVideo, compareMode, ensureVideoDocForExport, firstAssetId, starStrength, toast])
+  }, [activeStarMask, capabilities, clearLiveVideo, compareMode, ensureVideoDocForExport, firstAssetId, starStrength, activeStarFinish, toast])
 
   const startCleanupAction = () => {
     if (!doc) return
@@ -1398,6 +1405,62 @@ export function WatermarkStudio() {
                       </p>
                     )}
 
+                    {/* Cleanup Finish selector — exposed in both Auto Detect and Guided */}
+                    <div className="flex flex-col gap-1.5 border-t pt-2" style={{ borderColor: 'var(--border)' }}>
+                      <span className="text-[11px] font-medium" style={{ color: 'var(--foreground)' }}>
+                        Cleanup Finish
+                      </span>
+                      <div
+                        className="grid grid-cols-2 gap-1 rounded-lg border p-0.5"
+                        style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+                        role="group"
+                        aria-label="Cleanup Finish"
+                      >
+                        {(
+                          [
+                            ['balanced', 'Balanced'],
+                            ['optical', 'Optical'],
+                            ['textured', 'Textured'],
+                            ['smooth', 'Smooth'],
+                          ] as const
+                        ).map(([mode, label]) => {
+                          const active = activeStarFinish === mode
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() =>
+                                editDoc(
+                                  (d) => {
+                                    d.starFinish = mode
+                                  },
+                                  `Change cleanup finish to ${label}`,
+                                )
+                              }
+                              className="rounded-md px-2 py-1 text-[11px] font-medium transition-colors"
+                              style={{
+                                background: active ? 'var(--surface)' : 'transparent',
+                                color: active ? 'var(--foreground)' : 'var(--muted-foreground)',
+                                boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+                              }}
+                            >
+                              {label}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <p className="hint m-0">
+                        {activeStarFinish === 'balanced'
+                          ? 'Default for Video: reverse alpha + 2px rim polish to suppress H.264 tip ringing without blurring waves.'
+                          : activeStarFinish === 'optical'
+                            ? 'Default for Images: pure reverse alpha (0 outside delta) for crisp backside text.'
+                            : activeStarFinish === 'textured'
+                              ? 'Reverse alpha + 3×3 texture patch blending on core & 2px rim (waves, foliage, grain).'
+                              : 'Reverse alpha + smooth biharmonic blend on core & 2px rim (skies, walls, soft bokeh).'}
+                      </p>
+                    </div>
+
                     {detectionMode === 'guided' ? (
                       <div className="flex flex-col gap-1 border-t pt-2" style={{ borderColor: 'var(--border)' }}>
                         <Field label="Target corner">
@@ -1661,6 +1724,7 @@ export function WatermarkStudio() {
           duration={totalDuration(activeProject.videoDoc.clips)}
           starMask={detectionMode !== 'manual' ? activeStarMask : null}
           starStrength={starStrength}
+          starFinish={activeStarFinish}
           onPreviewFrame={(canvas) => {
             const dst = resultCanvasRef.current
             if (!dst) return

@@ -25,7 +25,7 @@ import {
   audioGainAt,
 } from '@/engine/video/timeline-model'
 import { drawVideoFrame, type FrameSource } from '@/engine/video/video-frame'
-import type { StarAlphaMask } from '@/engine/watermark/star-alpha'
+import type { StarAlphaMask, StarFinishMode } from '@/engine/watermark/star-alpha'
 import { exportVideo, ExportError, preflightExport, type VideoExportResult, type PreflightResult } from '@/engine/video/export'
 import { pickSaveFile, supportsDiskExport, UserCancelledError } from '@/engine/video/output'
 import { getAssetBlob } from '@/engine/projects/io'
@@ -581,7 +581,7 @@ export function VideoStudio() {
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden"
       onDragOver={(e) => {
         if (e.dataTransfer?.types?.includes('Files')) e.preventDefault()
       }}
@@ -594,7 +594,7 @@ export function VideoStudio() {
     >
       {/* Toolbar */}
       <div
-        className="flex flex-wrap items-center gap-1.5 border-b px-3 py-2"
+        className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-2"
         style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
       >
         <input
@@ -703,7 +703,7 @@ export function VideoStudio() {
       </div>
 
       {/* Body: preview + inspector */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden lg:flex-row lg:overflow-hidden">
         {/* Preview column */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-hidden">
           <div
@@ -913,8 +913,12 @@ export function VideoStudio() {
         </div>
 
         {/* Inspector */}
-        <aside className="w-full shrink-0 border-t lg:h-full lg:w-80 lg:overflow-y-auto lg:border-l lg:border-t-0" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-          <div className="sticky top-0 z-10 flex gap-1 border-b p-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+        <aside
+          aria-label="Video inspector"
+          className="flex w-full shrink-0 flex-col border-t lg:h-full lg:min-h-0 lg:w-80 lg:overflow-hidden lg:border-l lg:border-t-0"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+        >
+          <div className="flex shrink-0 gap-1 border-b p-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
             {(
               [
                 ['clip', Video, 'Clip'],
@@ -923,14 +927,14 @@ export function VideoStudio() {
                 ['audio', Music, 'Audio'],
               ] as const
             ).map(([id, Icon, label]) => (
-              <button key={id} className="rail-btn !flex-row !gap-1.5 !px-2" data-active={rightTab === id} onClick={() => setRightTab(id)}>
+              <button key={id} className="rail-btn min-w-0 flex-1 !flex-row !justify-center !gap-1.5 !px-1.5" data-active={rightTab === id} onClick={() => setRightTab(id)}>
                 <Icon size={13} aria-hidden />
                 <span className="text-[11px]">{label}</span>
               </button>
             ))}
           </div>
 
-          <div className="p-3">
+          <div data-testid="video-inspector-scroll" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-3">
             {rightTab === 'clip' ? (
               <ClipInspector doc={doc} clip={selectedClip} assets={activeProject?.assets ?? []} onUpdate={updateClip} editDoc={editDoc} />
             ) : null}
@@ -1399,6 +1403,7 @@ export function VideoExportDialog({
   onClose,
   starMask,
   starStrength,
+  starFinish,
   onPreviewFrame,
   onCompleted,
 }: {
@@ -1409,6 +1414,7 @@ export function VideoExportDialog({
   onClose: () => void
   starMask?: StarAlphaMask | null
   starStrength?: number
+  starFinish?: StarFinishMode
   onPreviewFrame?: (canvas: HTMLCanvasElement | OffscreenCanvas, timeSec: number, frameIdx: number, totalFrames: number) => void
   onCompleted?: (result: VideoExportResult, target: VideoEncodeTarget) => void
 }) {
@@ -1510,6 +1516,7 @@ export function VideoExportDialog({
         audioQuality: 'high',
         starMask,
         starStrength,
+        starFinish,
         onPreviewFrame,
         cancelToken: cancelRef.current,
         output,
