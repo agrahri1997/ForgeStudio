@@ -9,10 +9,10 @@ Date: 2026-12-10 · Environment: Windows 11 (x64), Node 24.2.0, ffmpeg 9.0.1, Py
 | Dependency security | `npm audit --audit-level=high` | **PASS** — `0` vulnerabilities (`zod@4.6.7`, `jitless: true`) |
 | Typecheck | `npm run typecheck` | **PASS** — `0` errors |
 | Lint | `npm run lint` | **PASS** — `0` errors, `0` warnings |
-| Unit suite | `npm run test:unit` | **PASS** — **155/155** (`12` test files, `0` skipped) |
+| Unit suite | `npm run test:unit` | **PASS** — **156/156** (`12` test files, `0` skipped) |
 | Packaging integrity | `npm run test:package` | **PASS** — **7/7** (`unzip -t` + Python `testzip` + SHA-256 + DOS year check, `0` skipped) |
 | E2E (Chromium + Firefox) | `npm run test:e2e` | **PASS** — **86/86** (`43` Chromium + `43` Firefox, `0` skipped) |
-| Size budgets (raw bytes) | `npm run test:size` | **PASS** — **7/7** unmodified budgets (`app core` 275.7 KB/400, `react` 205.3/350, `ui` 112.0/250, `media` 508.0/800, `misc` 142.8/200, `workers` 16.4/40, `total` 1258.5 KB/1500 KB) |
+| Size budgets (raw bytes) | `npm run test:size` | **PASS** — **7/7** unmodified budgets (`app core` 279.3 KB/400, `react` 205.3/350, `ui` 112.0/250, `media` 508.0/800, `misc` 142.8/200, `workers` 16.4/40, `total` 1260.9 KB/1500 KB) |
 | WCAG 2.2 AA contrast | `npm run contrast` | **PASS** — **62/62** pairs (light + dark, including `--border-strong` on `--surface`) |
 | 6-Viewport DOM Forensics | `forensics-capture.mjs --phase=post` | **PASS** — `45` captures at 100% zoom (`1440×900`, `1366×768`, `1280×720`, `768×1024`, `390×844`, `360×800`); `overflowX=0`, `disRail=0`, `1280×720` Video timeline `bot:720` (`docs/release/1.1.0/SCREENSHOT-FORENSICS.md`) |
 

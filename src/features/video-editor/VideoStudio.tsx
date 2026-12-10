@@ -100,6 +100,10 @@ async function getVideoEl(assetId: string): Promise<HTMLVideoElement | null> {
     el.remove()
     return null
   }
+  if (el.videoWidth > 0 && el.videoHeight > 0) {
+    el.width = el.videoWidth
+    el.height = el.videoHeight
+  }
   if (videoCache.size > 3) {
     const first = videoCache.keys().next().value
     if (first !== undefined) {

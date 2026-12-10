@@ -117,7 +117,17 @@ export function App() {
               aria-label="ForgeStudio home"
               style={{ color: 'var(--foreground)' }}
             >
-              <Clapperboard size={18} style={{ color: 'var(--accent)' }} aria-hidden />
+              <picture className="shrink-0">
+                <source srcSet="/icons/brand-mark-64.webp" type="image/webp" />
+                <img
+                  src="/icons/brand-mark-64.png"
+                  alt=""
+                  width={24}
+                  height={24}
+                  className="h-6 w-6 rounded-md object-contain"
+                  aria-hidden="true"
+                />
+              </picture>
               <span className="hidden text-[15px] tracking-tight min-[420px]:inline">ForgeStudio</span>
             </button>
             <a

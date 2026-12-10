@@ -311,6 +311,20 @@ test('VideoStudio unmount removes preview media elements cleanly (D10)', async (
   await uploadFiles(page, [{ name: 'clip.mp4', type: 'video/mp4', buffer: mediaFixture('clip-landscape.mp4') }], 'video')
   await expect(page.getByText('Imported 1 file')).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => page.evaluate(() => document.querySelectorAll('#fs-preview-media video').length)).toBeGreaterThan(0)
+  // Preview canvas must actually render the decoded video frame (never 0/0 NaN black fallback).
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const canvas = document.querySelector('canvas')
+        const ctx = canvas?.getContext('2d')
+        if (!canvas || !ctx) return 0
+        const px = ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 16, 16).data
+        let sum = 0
+        for (let i = 0; i < px.length; i += 4) sum += (px[i] ?? 0) + (px[i + 1] ?? 0) + (px[i + 2] ?? 0)
+        return sum
+      }),
+    )
+    .toBeGreaterThan(0)
   await page.getByRole('button', { name: 'ForgeStudio home' }).click()
   await expect.poll(() => page.evaluate(() => document.getElementById('fs-preview-media'))).toBeNull()
 })

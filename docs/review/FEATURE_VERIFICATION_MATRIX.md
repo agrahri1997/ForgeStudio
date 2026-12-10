@@ -14,7 +14,7 @@ Legend: ✅ verified by automated test · 👁 verified manually / browser visua
 | Image crop (8 orientations) / adjust / layers / shortcuts | ✅ | ✅ | `image-render.test.ts` (17 tests) + workflow A & A2 (rotated 90° crop + `Ctrl+Z`/`Ctrl+Y`) |
 | Image export PNG/JPEG/WebP | ✅ | ✅ | `40 MP` render cap + `verifyImageBlob()` download verified |
 | Video: full 21-step workflow (import MP4+WebM → edit → export) | — | ✅✅ | Chromium + Firefox; outputs verified by ffprobe/ffmpeg/PIL |
-| Video native playback, audio preview + unmount cleanup | — | ✅ | `audioGainAt` envelopes + `releasePreviewMedia()` verified on unmount (`D10`) |
+| Video native playback, audio preview + unmount cleanup | ✅ | ✅ | `drawVideoFrame` `videoWidth`/`videoHeight` live `<video>` sizing + `audioGainAt` envelopes + center-pixel preview & `releasePreviewMedia()` verified (`VID-PREVIEW-01`, `D10`) |
 | Video timeline trim/split/reorder | ✅ | ✅ | timeline-model 24 cases + workflow steps |
 | Video export MP4 (disk-streamed) | ✅ | ✅✅ | FSA path, flat memory; partial file discarded on cancel |
 | Video export WebM (bounded memory) | ✅ | ✅✅ | Paged 1 MB sink (`openMemorySink`), 512 MB cap; honest no-picker messaging |
@@ -31,7 +31,7 @@ Legend: ✅ verified by automated test · 👁 verified manually / browser visua
 | Keyboard shortcuts (`Ctrl+Z/Y`, `Space`, `Delete`, tool keys) | — | ✅ | workflow & rotated-crop specs + dialog guards |
 | prefers-reduced-motion | — | ✅ | transitions collapse |
 | Contrast WCAG 2.2 AA | — | ✅ | `62/62` pairs, light + dark (incl. `border-strong on surface`) |
-| Size budgets | — | ✅ | `7/7` raw budgets unmodified (`total 1258.5 / 1500 KB`) |
+| Size budgets | — | ✅ | `7/7` raw budgets unmodified (`total 1260.9 / 1500 KB`) |
 | Open-source notices (`THIRD_PARTY_NOTICES.txt` + MPL-2.0) | — | ✅👁 | Settings link (`1.1.0`) + HTTP `200 OK` verified on same origin |
 
 Browser coverage (reproducible):

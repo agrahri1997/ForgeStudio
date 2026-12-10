@@ -157,7 +157,7 @@ export function Slider({
 }) {
   return (
     <SliderPrimitive.Root
-      className="relative flex h-5 w-full touch-none select-none items-center"
+      className="relative flex h-5 w-full touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
       value={[value]}
       min={min}
       max={max}
