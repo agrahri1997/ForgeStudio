@@ -382,3 +382,46 @@ export function ForgeSocialCallout() {
     </a>
   )
 }
+
+/* --------------------------- Mobile Bottom Sheet ------------------------- */
+
+export function MobileBottomSheet({
+  open,
+  onOpenChange,
+  title,
+  children,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  title: string
+  children: React.ReactNode
+}) {
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/45" />
+        <DialogPrimitive.Content
+          className="glass-dock fixed inset-x-0 bottom-0 z-50 flex max-h-[75dvh] flex-col rounded-t-xl border-t shadow-lg outline-none"
+          style={{ borderColor: 'var(--border)' }}
+        >
+          <div className="flex justify-center pt-2.5 pb-1" aria-hidden>
+            <span className="h-1 w-10 rounded-full" style={{ background: 'var(--border-strong)' }} />
+          </div>
+          <div className="flex items-center justify-between border-b px-4 pb-2.5" style={{ borderColor: 'var(--border)' }}>
+            <DialogPrimitive.Title className="text-sm font-semibold" style={{ color: 'var(--heading)' }}>
+              {title}
+            </DialogPrimitive.Title>
+            <DialogPrimitive.Close asChild>
+              <Button variant="ghost" iconOnly aria-label={`Close ${title}`}>
+                <X size={16} />
+              </Button>
+            </DialogPrimitive.Close>
+          </div>
+          <div className="safe-bottom min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4">
+            {children}
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  )
+}

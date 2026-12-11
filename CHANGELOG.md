@@ -4,6 +4,17 @@ All notable changes to ForgeStudio are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-11
+
+### Added
+- **Native Mobile PWA Shell (`index.html`, `public/manifest.webmanifest`, `public/sw.js`, `src/app/pwa.ts`):** Standalone PWA configuration with `#14281D` Light / `#0F1F17` Dark `<meta name="theme-color">` sync, `192x192` & `512x512` `any` + `maskable` icons, studio launch shortcuts, production-only same-origin network-first app-shell Service Worker (`forgestudio-shell-1.3.1`), `beforeinstallprompt` hook wired to `SettingsView` ("Install ForgeStudio App"), `100dvh`, safe-area padding, and `overscroll-behavior-y: none`.
+- **ForgeGrow Signature + Deep Forest Dual-Theme System (`src/design-system/main.css`, `extensions/chrome/popup.css`, `scripts/contrast-check.js`):** Updated Light (`#FAF7F1` Warm Oat Cream + `#14281D` Deep Forest Top Anchor + `#C7401A` Forge Ember) and Dark (`#171310` Obsidian Espresso + `#0F1F17` Deep Forest Top Anchor + `#FF6B3D` Luminous Ember) tokens across both the Web App and Chrome Extension Companion (`74/74` WCAG 2.2 AA contrast pairs).
+- **Responsive Mobile Shell & Studio Bottom Sheets (`src/app/App.tsx`, `src/app/StudioHeader.tsx`, `src/design-system/components.tsx`):** Frosted-glass `<md` Mobile Bottom Tab Bar (`Home`, `Watermark`, `Video`, `Image`, `GIF` with `min-h-12` targets), persistent `Undo`/`Redo` controls in `StudioHeader`, and Radix-backed `MobileBottomSheet` inspector drawer on `<lg`.
+- **Mobile & Zero-State Screen Overhaul:**
+  - **Watermark Studio:** Eliminated duplicate zero-state clutter; `!hasMedia` renders a single centered import card and hides empty `<aside>` and media toolbars; `<lg` active state uses a slim top bar + bottom dock (`Presets & Finish`, `4× Loupe`, `Replace`, sticky `Clean & Export Locally`).
+  - **Project Hub, Image, Video & GIF Studios:** App-first launcher (`2x2` mobile / `4-col` desktop), Lightroom-style Image bottom dock, CapCut-style Video inspector `MobileBottomSheet` + tab contrast fix, and touch-safe GIF frame selection bar + sticky Export CTA.
+  - **Route Lazy-Splitting & Module Cleanup:** Lazy-split `VideoStudio` (`app core` stays `< 400 KB`) while keeping all 7 bundle budgets green (`< 1500 KB` total assets), preserving all `v1.3.0` engines, Audio DSP, QA Gate, and Chrome Extension MV3 functionality untouched.
+
 ## [1.3.0] - 2026-12-10
 
 ### Added

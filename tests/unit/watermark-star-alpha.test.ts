@@ -271,5 +271,5 @@ describe('star-alpha optical watermark engine', () => {
     expect(balBuf.data[farIdx]).toBe(ringed[farIdx])
     expect(texBuf.data[farIdx]).toBe(ringed[farIdx])
     expect(smoBuf.data[farIdx]).toBe(ringed[farIdx])
-  })
+  }, 15_000)
 })

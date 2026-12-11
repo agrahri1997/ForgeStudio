@@ -25,7 +25,7 @@ test.describe('M2: Templates, Batch Recipe Runner, Command Palette & Telemetry P
     await page.getByRole('button', { name: 'Close', exact: true }).click()
 
     // 2. Template Gallery -> Create Video from Template
-    await page.getByRole('button', { name: 'Templates' }).click()
+    await page.getByRole('button', { name: 'Templates', exact: true }).click()
     await expect(page.getByText('Open Template Gallery (.fstemplate.json)')).toBeVisible()
     await page.getByRole('button', { name: /SaaS Demo with Spring Zoom/i }).click()
     await page.getByRole('button', { name: 'Create from template' }).click()
@@ -41,7 +41,7 @@ test.describe('M2: Templates, Batch Recipe Runner, Command Palette & Telemetry P
 
     // 4. Back to Hub -> Batch Recipe Runner on real image fixtures -> .fsreport.json
     await page.getByRole('button', { name: 'Home', exact: true }).click()
-    await page.getByRole('button', { name: 'Batch recipes' }).click()
+    await page.getByRole('button', { name: 'Batch recipes', exact: true }).click()
     await expect(page.getByText('Batch Recipe Runner (.fsrecipe.json -> .fsreport.json)')).toBeVisible()
 
     const fileInput = page.locator('input[type="file"][multiple]').last()

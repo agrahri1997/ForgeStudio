@@ -52,6 +52,8 @@ function applyTheme(mode: ThemeMode): void {
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
   const dark = mode === 'dark' || (mode === 'system' && prefersDark)
   document.documentElement.classList.toggle('dark', dark)
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) meta.setAttribute('content', dark ? '#0F1F17' : '#14281D')
 }
 
 export const useAppStore = create<AppState>((set, get) => ({

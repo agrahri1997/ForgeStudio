@@ -1,6 +1,6 @@
-# QA Report — ForgeStudio 1.3.0 (Open Creative Automation Engine & Chrome Extension Companion)
+# QA Report — ForgeStudio 1.3.1 (UI/UX Redesign & Native Mobile PWA)
 
-Date: 2026-12-10 · Environment: Windows 10/11 (x64), Node 24.2.0, ffmpeg 9.0.1, Python 3.13.5 + Pillow, Info-ZIP unzip, Playwright Chromium + Firefox
+Date: 2026-12-11 · Environment: Windows 10/11 (x64), Node 24.2.0, ffmpeg 9.0.1, Python 3.13.5 + Pillow, Info-ZIP unzip, Playwright Chromium + Firefox
 
 ## Gate summary
 
@@ -11,13 +11,17 @@ Date: 2026-12-10 · Environment: Windows 10/11 (x64), Node 24.2.0, ffmpeg 9.0.1,
 | Lint | `npm run lint` | **PASS** — `0` errors, `0` warnings |
 | Unit suite | `npm run test:unit` | **PASS** — **186/186** (`19` test files, `0` skipped) |
 | Packaging integrity | `npm run test:package` | **PASS** — **7/7** (`unzip -t` + Python `testzip` + SHA-256 + DOS year check, `0` skipped) |
-| E2E (Chromium + Firefox) | `npm run test:e2e` | **PASS** — **98/98** (`49` Chromium + `49` Firefox, `0` skipped; includes live Chromium `--load-extension`, `webglcontextlost` -> Canvas2D visual equivalence, & strict 3/3 Pre-Export QA) |
-| Size budgets (raw bytes) | `npm run test:size` | **PASS** — **7/7** unmodified budgets (`app core` 364.2 KB/400, `react` 205.3/350, `ui` 115.3/250, `media` 597.0/800, `misc` 142.8/200, `workers` 34.3/40, `total` 1497.0 KB/1500 KB) |
-| Chrome Extension Companion | `npm run build:extension` | **PASS** — decoupled `dist-extension/` (`0 KB` in web `dist/`) + `ForgeStudio-Chrome-Extension-1.3.0.zip` (`23.5 KB`), MV3 permissions strictly `['activeTab','contextMenus','downloads','storage']` |
-| WCAG 2.2 AA contrast | `npm run contrast` | **PASS** — **62/62** pairs (light + dark) + Playwright keyboard shortcut & focus audits |
-| Independent Reviews & Benchmarks | `docs/release/1.3.0/INDEPENDENT-REVIEW.md`, `BENCHMARK-REPORT.md` | **PASS WITH EXPLICIT LIMITATIONS** across M1–M5 (`0` P0, `0` blocking P1 remaining) |
+| E2E (Chromium + Firefox) | `npm run test:e2e` | **PASS** — **106/106** (`53` Chromium + `53` Firefox, `0` skipped; includes `pwa-mobile.spec.ts` `390×844`/`412×915`/`1366×768` mobile PWA & 0-overflow checks, live Chromium `--load-extension`, `webglcontextlost` -> Canvas2D visual equivalence, & strict QA) |
+| Size budgets (raw bytes) | `npm run test:size` | **PASS** — **7/7** unmodified budgets (`app core` 375.1 KB/400, `react` 205.3/350, `ui` 115.5/250, `media` 597.0/800, `misc` 142.8/200, `workers` 34.3/40, `total` 1498.9 KB/1500 KB) |
+| Chrome Extension Companion | `npm run build:extension` | **PASS** — decoupled `dist-extension/` (`0 KB` in web `dist/`) + `ForgeStudio-Chrome-Extension-1.3.1.zip` (`23.6 KB`), MV3 permissions strictly `['activeTab','contextMenus','downloads','storage']` with matching Deep Forest + Oat/Obsidian palette |
+| WCAG 2.2 AA contrast | `npm run contrast` | **PASS** — **74/74** pairs (light + dark, including Deep Forest `--topbar-*` & `--sage`/`--accent-ink` pairs) + Playwright keyboard shortcut & focus audits |
+| Independent Review (`1.3.1`) | `docs/release/1.3.1/INDEPENDENT-REVIEW.md` | **PASS WITH EXPLICIT LIMITATIONS** (`0` P0, `0` P1; P2 `RV-131-1` dark-transition screenshot capture & `RV-131-2` `/sw.js` headers + `navigate` guard resolved post-review) |
 
-## Key improvements verified beyond 1.2.0
+## Key improvements verified beyond 1.3.0
+
+- **Native Mobile PWA & Safe-Area Shell (`index.html`, `public/manifest.webmanifest`, `public/sw.js`, `src/app/pwa.ts`, `App.tsx`, `StudioHeader.tsx`):** Standalone manifest (`id: "/"`, `scope: "/"`, `theme_color: "#14281D"`, `background_color: "#FAF7F1"`, `192x192` & `512x512` `any` + `maskable` icons, studio launch shortcuts), dynamic `<meta name="theme-color">` sync (`#14281D` Light / `#0F1F17` Dark), production-only same-origin network-first `sw.js`, `beforeinstallprompt` install flow in `SettingsView`, `100dvh` + `overscroll-behavior-y: none`, frosted-glass Mobile Bottom Tab Bar (`5` equal `48px` tabs), and persistent `Undo`/`Redo` in `StudioHeader`.
+- **ForgeGrow Signature + Deep Forest Dual-Theme Tokens (`src/design-system/main.css`, `extensions/chrome/popup.css`):** Deep Forest top bar & left rail (`#14281D` Light / `#0F1F17` Dark), Warm Oat Cream Light (`#FAF7F1` / `#C7401A` Forge Ember), Warm Obsidian Espresso Dark (`#171310` / `#FF6B3D` Luminous Ember), paired across Web App & Chrome Extension Companion (`74/74` WCAG 2.2 AA pairs passing).
+- **Mobile & Zero-State Redesign Across All Studios:** Single centered Watermark Studio zero-state card (`watermark-empty-card` with hidden empty `<aside>` & media controls) + slim mobile top compare bar + dock (`MobileBottomSheet`); App-first `2×2` mobile / `4-col` desktop Project Hub launcher; Lightroom-style Image bottom dock + sheet; CapCut-style Video mobile inspector `MobileBottomSheet` + fixed tab contrast; touch-safe GIF frame selection bar + sticky Export CTA; lazy-split `VideoStudio` keeping `total assets` at `1498.9 KB / 1500 KB`.
 
 - **Transactional CommandBus & MediaResourceManager (`M1`):** Shared Zod-validated `sharedCommandBus` (`previewDiff`, `runTransaction`, atomic state rollback, `finally` scratch cleanup, `externalRollback` boundary), `MediaResourceManager` (`24` bitmaps / `128 MB` LRU cache, OPFS scratch cleanup, `navigator.storage.estimate()` quota monitoring, GPU device-loss recovery signals, project-delete cascade cleanup), and Unified Scene Graph (`UnifiedSceneGraph`, `evaluateSpringZoomAt`).
 - **Open Creative Workflow Standard v1.0 & Batch Automation (`M1`–`M2`):** Versioned `.fstemplate.json`, `.fsrecipe.json`, `.fsprofile.json`, `.fsreport.json` with `0.9 -> 1.0` migration, DAG cycle check, prototype/XSS/URL/traversal fuzz hardening (`4096` max nodes, `16` max depth, `2 MB` cap), 4 editable templates with live-hover preview (`TemplateGalleryModal`), deterministic `Visual-to-Code` compiler, `Batch Recipe Runner` with artifact-verified checkpoint resume & strict unsupported-op errors, `Cmd/Ctrl + K` Command Palette, and live Privacy/Resource `TelemetryPill` (`0 external calls`).

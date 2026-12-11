@@ -51,11 +51,21 @@ export function CommandPaletteModal() {
 
   const actions: PaletteItem[] = useMemo(
     () => [
-      { id: 'nav-hub', label: 'Go to Project Home', category: 'Navigation', run: () => { navigate({ view: 'hub' }); setOpen(false) } },
-      { id: 'nav-wm', label: 'Open Watermark Studio', category: 'Navigation', run: () => { navigate({ view: 'watermark' }); setOpen(false) } },
-      { id: 'nav-video', label: 'Open Video Studio', category: 'Navigation', run: () => { navigate({ view: 'video' }); setOpen(false) } },
-      { id: 'nav-image', label: 'Open Image Studio', category: 'Navigation', run: () => { navigate({ view: 'image' }); setOpen(false) } },
-      { id: 'nav-gif', label: 'Open GIF Maker', category: 'Navigation', run: () => { navigate({ view: 'gif' }); setOpen(false) } },
+      ...([
+        ['nav-hub', 'Go to Project Home', 'hub'],
+        ['nav-wm', 'Open Watermark Studio', 'watermark'],
+        ['nav-video', 'Open Video Studio', 'video'],
+        ['nav-image', 'Open Image Studio', 'image'],
+        ['nav-gif', 'Open GIF Maker', 'gif'],
+      ] as const).map(([id, label, view]) => ({
+        id,
+        label,
+        category: 'Navigation',
+        run: () => {
+          navigate({ view })
+          setOpen(false)
+        },
+      })),
       { id: 'open-tpl', label: 'Open Template Gallery (.fstemplate.json)', category: 'Workflows', run: () => { setOpen(false); setTemplatesOpen(true) } },
       { id: 'open-batch', label: 'Open Batch Recipe Runner (.fsrecipe.json)', category: 'Workflows', run: () => { setOpen(false); setBatchRunnerOpen(true) } },
       { id: 'undo', label: 'Undo last edit (Ctrl+Z)', category: 'History', requiresProject: 'any', run: () => { undo(); setOpen(false) } },
