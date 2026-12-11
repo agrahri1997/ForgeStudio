@@ -1,47 +1,54 @@
 // @vitest-environment node
 /**
  * Unit & Stress tests for M4 Progressive Multi-Backend Compositor:
- *  - WebGPU -> WebGL2 -> Canvas2D probe selection & graceful fallback
+ *  - WebGL2 -> Canvas2D probe selection & graceful fallback
  *  - GPU device-loss recovery via MediaResourceManager
- *  - Visual equivalence MAE <= 3.0 across backends
- *  - Resource stress (LRU memory bounds, quota pressure, cancel scratch cleanup, workflow flood)
+ *  - Deterministic MAE helper + Resource stress (LRU memory bounds, cancel scratch cleanup, workflow flood)
+ *  (Real Chromium WebGL2 vs Canvas2D pixel equivalence is verified in tests/e2e/m4-compositor.spec.ts.)
  */
-import { describe, expect, it, vi } from 'vitest'
-import { SceneCompositor, computeFrameMae, detectRenderBackend } from '@/engine/render/backend'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  SceneCompositor,
+  computeFrameMae,
+  detectRenderBackend,
+  getActiveRenderBackend,
+  resetActiveRenderBackendForTest,
+} from '@/engine/render/backend'
 import { mediaResourceManager, MediaResourceManager } from '@/engine/resources/manager'
 import { emptyVideoDoc, makeClip } from '@/engine/video/timeline-model'
 import { parseRecipeJson } from '@/engine/workflows/validator'
 import { runRecipeBatch } from '@/engine/workflows/recipe-runner'
 
 describe('M4: Multi-Backend Compositor & GPU Device-Loss Recovery', () => {
-  it('selects backends along WebGPU -> WebGL2 -> Canvas2D priority chain', async () => {
-    const gpu = await detectRenderBackend({ hasWebGpu: async () => true, hasWebGl2: () => true })
-    expect(gpu.kind).toBe('webgpu')
+  afterEach(() => {
+    mediaResourceManager.resetAll()
+    resetActiveRenderBackendForTest()
+  })
 
-    const gl = await detectRenderBackend({ hasWebGpu: async () => false, hasWebGl2: () => true })
+  it('selects backends along WebGL2 -> Canvas2D priority chain', async () => {
+    const gl = await detectRenderBackend({ hasWebGl2: () => true })
     expect(gl.kind).toBe('webgl2')
+    expect(gl.webgl2).toBe(true)
 
-    const c2d = await detectRenderBackend({ hasWebGpu: async () => false, hasWebGl2: () => false })
+    const c2d = await detectRenderBackend({ hasWebGl2: () => false })
     expect(c2d.kind).toBe('canvas2d')
+    expect(c2d.webgl2).toBe(false)
     expect(c2d.canvas2d).toBe(true)
   })
 
-  it('recovers deterministically from simulated GPU device-loss without throwing', () => {
+  it('recovers deterministically from simulated GPU device-loss and updates live active backend', () => {
     const transitions: string[] = []
     const comp = new SceneCompositor({
-      backend: 'webgpu',
+      backend: 'webgl2',
       onFallback: (from, to, reason) => transitions.push(`${from}->${to}:${reason}`),
     })
 
-    expect(comp.activeBackend).toBe('webgpu')
-    mediaResourceManager.onGpuDeviceLost('WebGPU adapter lost')
     expect(comp.activeBackend).toBe('webgl2')
+    expect(getActiveRenderBackend()).toBe('webgl2')
     mediaResourceManager.onGpuDeviceLost('WebGL2 context lost')
     expect(comp.activeBackend).toBe('canvas2d')
-    expect(transitions).toEqual([
-      'webgpu->webgl2:WebGPU adapter lost',
-      'webgl2->canvas2d:WebGL2 context lost',
-    ])
+    expect(getActiveRenderBackend()).toBe('canvas2d')
+    expect(transitions).toEqual(['webgl2->canvas2d:WebGL2 context lost'])
 
     // Rendering via Canvas2D stub continues seamlessly after downgrade
     const mockCtx = {
@@ -63,23 +70,12 @@ describe('M4: Multi-Backend Compositor & GPU Device-Loss Recovery', () => {
     comp.dispose()
   })
 
-  it('verifies visual equivalence MAE <= 3.0 on identical composited output buffers', () => {
-    const w = 64
-    const h = 36
-    const refBuf = new Uint8ClampedArray(w * h * 4)
-    const testBuf = new Uint8ClampedArray(w * h * 4)
-    for (let i = 0; i < refBuf.length; i += 4) {
-      refBuf[i] = (i * 3) % 256
-      refBuf[i + 1] = (i * 7) % 256
-      refBuf[i + 2] = 128
-      refBuf[i + 3] = 255
-      // 1-LSB rounding variation typical across GPU vs Canvas2D gamma quantization
-      testBuf[i] = Math.min(255, refBuf[i]! + 1)
-      testBuf[i + 1] = Math.max(0, refBuf[i + 1]! - 1)
-      testBuf[i + 2] = refBuf[i + 2]!
-      testBuf[i + 3] = 255
-    }
-    expect(computeFrameMae(refBuf, testBuf)).toBeLessThanOrEqual(3.0)
+  it('computes symmetric per-pixel MAE deterministically', () => {
+    const a = new Uint8ClampedArray([10, 20, 30, 255, 100, 120, 140, 255])
+    const b = new Uint8ClampedArray([12, 18, 30, 255, 100, 124, 140, 255])
+    // computeFrameMae averages RGB channels (|10-12|+|20-18|+0 + 0+|120-124|+0) / 6 = 8/6
+    expect(computeFrameMae(a, b)).toBeCloseTo(8 / 6, 5)
+    expect(computeFrameMae(a, a)).toBe(0)
   })
 })
 

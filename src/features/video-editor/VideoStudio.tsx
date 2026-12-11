@@ -1695,19 +1695,44 @@ export function VideoExportDialog({
 
   useEffect(() => {
     if (duration <= 0) return
+    let cancelled = false
     const c = document.createElement('canvas')
     c.width = 64
     c.height = 36
     const ctx = c.getContext('2d')
     if (!ctx) return
-    const sampleFrames: Uint8ClampedArray[] = []
-    for (const frac of [0.1, 0.5, 0.9]) {
-      const t = duration * frac
-      drawVideoFrame(ctx, { ...doc, width: 64, height: 36 }, t, (clip) => videoCache.get(clip.assetId) ?? null)
-      sampleFrames.push(ctx.getImageData(0, 0, 64, 36).data)
+    void (async () => {
+      const savedTimes = new Map<HTMLVideoElement, number>()
+      const sampleFrames: Uint8ClampedArray[] = []
+      try {
+        for (const frac of [0.1, 0.5, 0.9]) {
+          if (cancelled) return
+          const t = duration * frac
+          const at = clipAt(doc.clips, t)
+          let source: FrameSource | null = null
+          if (at) {
+            const el = await getVideoEl(at.clip.assetId)
+            if (el) {
+              if (!savedTimes.has(el)) savedTimes.set(el, el.currentTime)
+              source = await seekVideo(el, at.clip.inPoint + (t - at.startsAt))
+            }
+          }
+          if (cancelled) return
+          drawVideoFrame(ctx, { ...doc, width: 64, height: 36 }, t, () => source)
+          sampleFrames.push(ctx.getImageData(0, 0, 64, 36).data)
+        }
+        if (!cancelled) {
+          setQa(runPreExportQualityGate(doc, { sampleFrames }))
+        }
+      } finally {
+        for (const [el, prevTime] of savedTimes) {
+          void seekVideo(el, prevTime)
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
     }
-    const id = window.setTimeout(() => setQa(runPreExportQualityGate(doc, { sampleFrames })), 0)
-    return () => window.clearTimeout(id)
   }, [doc, duration])
   useEffect(() => {
     let alive = true
@@ -1945,7 +1970,12 @@ export function VideoExportDialog({
           <p className="hint mt-2">
             {frameCount(duration, doc.fps)} frames · {formatDuration(duration)}. All encoding happens on this device.
           </p>
-          <div className="mt-2 flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs" style={{ borderColor: 'var(--border)' }}>
+          <div
+            data-testid="pre-export-qa"
+            data-qa-passed={String(qa.passed)}
+            className="mt-2 flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs"
+            style={{ borderColor: 'var(--border)' }}
+          >
             <ShieldCheck size={14} style={{ color: qa.passed ? 'var(--success)' : 'var(--warning)' }} aria-hidden />
             <span>
               Pre-Export QA: {qa.checks.filter((c) => c.passed).length}/{qa.checks.length} checks passed

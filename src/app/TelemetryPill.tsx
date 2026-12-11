@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { ShieldCheck, Activity, HardDrive, Cpu } from 'lucide-react'
 import { Button, Dialog } from '@/design-system/components'
 import { mediaResourceManager, type QuotaStatus, type ResourceSnapshot } from '@/engine/resources/manager'
-import { detectRenderBackend, type BackendCapability } from '@/engine/render/backend'
+import { getActiveRenderBackend, subscribeRenderBackend, type RenderBackendKind } from '@/engine/render/backend'
 import { useAppStore } from './app-store'
 
 function fmtMb(bytes: number): string {
@@ -18,15 +18,27 @@ export function TelemetryPill({ inStudio }: { inStudio: boolean }) {
   const [open, setOpen] = useState(false)
   const [snap, setSnap] = useState<ResourceSnapshot>(() => mediaResourceManager.snapshot())
   const [quota, setQuota] = useState<QuotaStatus | null>(null)
-  const [backend, setBackend] = useState<BackendCapability | null>(null)
+  const [backend, setBackend] = useState<RenderBackendKind>(() => getActiveRenderBackend())
   const caps = useAppStore((s) => s.capabilities)
+
+  useEffect(() => {
+    const unsubBackend = subscribeRenderBackend(setBackend)
+    const unsubLost = mediaResourceManager.subscribeDeviceLost(() => {
+      setSnap(mediaResourceManager.snapshot())
+      setBackend(getActiveRenderBackend())
+    })
+    return () => {
+      unsubBackend()
+      unsubLost()
+    }
+  }, [])
 
   useEffect(() => {
     if (!open) return
     void mediaResourceManager.getQuotaStatus().then(setQuota)
-    void detectRenderBackend().then(setBackend)
     const id = setInterval(() => {
       setSnap(mediaResourceManager.snapshot())
+      setBackend(getActiveRenderBackend())
     }, 1000)
     return () => clearInterval(id)
   }, [open])
@@ -98,10 +110,10 @@ export function TelemetryPill({ inStudio }: { inStudio: boolean }) {
             <div className="flex items-center gap-1.5 text-xs font-semibold">
               <Cpu size={14} aria-hidden /> Compute &amp; Encode
             </div>
-            <p className="mt-1 text-lg font-semibold">
-              {backend ? backend.kind.toUpperCase() : 'Detecting…'} · {caps?.webCodecs ? 'WebCodecs' : 'Canvas2D'}
+            <p className="mt-1 text-lg font-semibold" data-testid="telemetry-backend">
+              {backend.toUpperCase()} · {caps?.webCodecs ? 'WebCodecs' : 'Canvas2D'}
             </p>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }} data-testid="telemetry-gpu-resets">
               GPU resets: {snap.gpuDeviceLostCount} · OPFS: {caps?.opfs ? 'Yes' : 'Fallback'}
             </p>
           </div>

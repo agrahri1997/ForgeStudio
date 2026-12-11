@@ -8,7 +8,7 @@
    - `app core <= 400 KB`, `workers <= 40 KB`, `total <= 1500 KB` raw budgets in `scripts/check-size.js` pass unmodified; `npm run build:extension` outputs isolated bundle into `dist-extension/`.
 3. **Mathematical & DSP Verification:**
    - `ITU-R BS.1770-4` integrated loudness matches synthetic multi-channel reference tones within `±0.2 LU`; 4× oversampled True-Peak Limiter caps peak output `<= -1.0 dBTP` (`+0.05 dB` inter-sample margin).
-   - Multi-backend compositor (`WebGPU` when available / `WebGL2` / `Canvas2D`) passes visual equivalence (`MAE <= 3.0` / 255 on composite scenes) without false pixel-identity claims.
+   - Multi-backend compositor (`WebGL2` GPU-accelerated quad blit / `Canvas2D` deterministic fallback) passes real Chromium visual equivalence (`MAE <= 3.0` / 255 on composite scenes) without false pixel-identity claims (WGSL WebGPU queued for `v1.4`).
 4. **Security & Privacy:**
    - Zero external network requests (`0` telemetry, `0` CDN assets); hardened schema fuzzer blocks prototype pollution (`__proto__`), deep nesting (`> 16`), oversized workflows (`> 2 MB`), remote URLs, and cyclic DAGs.
    - MV3 manifest passes permission & CSP check (`activeTab`, `contextMenus`, `downloads`, `storage` only; no `<all_urls>`).

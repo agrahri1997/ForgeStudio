@@ -16,7 +16,7 @@ ForgeStudio `1.3.0` adds an open local-first automation, scene, resource, DSP, m
 │   - Zod validated inputs         │   │  - LRU ImageBitmap/Proxy caps │
 │   - execute() & inverse()        │   │  - navigator.storage.estimate │
 │   - Rollback boundary tracking   │   │  - OPFS scratch & cleanup     │
-└──────────────┬───────────────────┘   │  - WebGPU device-loss hooks   │
+└──────────────┬───────────────────┘   │  - GPU device-loss recovery   │
                │                       └──────────────┬────────────────┘
                ▼                                      │
 ┌─────────────────────────────────────────────────────┴────────────────┐
@@ -30,8 +30,8 @@ ForgeStudio `1.3.0` adds an open local-first automation, scene, resource, DSP, m
 ┌───────────────────┐   ┌───────────────────────┐   ┌──────────────────┐
 │ Workflow Standard │   │ Broadcast Audio DSP   │   │ Render Backends  │
 │ (.fs*.json, M2)   │   │ & Quality Gate (M3)   │   │ & Export (M4)    │
-│ - fstemplate      │   │ - RMS Silence Trim    │   │ WebGPU → WebGL2  │
-│ - fsrecipe (DAG)  │   │ - BS.1770 LUFS        │   │ → Canvas2D       │
+│ - fstemplate      │   │ - RMS Silence Trim    │   │ WebGL2 →         │
+│ - fsrecipe (DAG)  │   │ - BS.1770 LUFS        │   │ Canvas2D         │
 │ - fsprofile       │   │ - 4x Oversampled dBTP │   │ → mediabunny     │
 │ - fsreport        │   │ - Pre-Export QA Gate  │   │   WebCodecs      │
 └───────────────────┘   └───────────────────────┘   └──────────────────┘

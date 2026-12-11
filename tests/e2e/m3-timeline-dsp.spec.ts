@@ -41,9 +41,11 @@ test.describe('M3: Timeline v2, NLE Shortcuts, Spring Zoom, Audio DSP & Pre-Expo
     await page.getByRole('button', { name: 'Hide inspector' }).click()
     await page.getByRole('button', { name: 'Show inspector' }).click()
 
-    // Export dialog displays Pre-Export QA Gate + -14 LUFS tag cleanly
+    // Export dialog displays Pre-Export QA Gate with all checks passing + -14 LUFS tag
     await page.getByRole('button', { name: 'Export video' }).click()
-    await expect(page.getByText(/Pre-Export QA: .* checks passed .* -14 LUFS/i)).toBeVisible()
+    const qaBadge = page.getByTestId('pre-export-qa')
+    await expect(qaBadge).toHaveAttribute('data-qa-passed', 'true', { timeout: 10_000 })
+    await expect(qaBadge).toContainText(/Pre-Export QA: 3\/3 checks passed · Loudness -14 LUFS/i)
 
     await expectNoExternalRequests(requests)
   })
