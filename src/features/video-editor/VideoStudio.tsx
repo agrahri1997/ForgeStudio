@@ -1683,7 +1683,12 @@ export function VideoExportDialog({
   const presets = useMemo(
     () => [
       { id: `${doc.width}x${doc.height}`, label: `Canvas (${doc.width}×${doc.height})`, w: doc.width, h: doc.height },
-      ...VIDEO_ASPECTS.map((a) => ({ id: `${a.w}x${a.h}`, label: `${a.label} (${a.w}×${a.h})`, w: a.w, h: a.h })),
+      ...VIDEO_ASPECTS.filter((a) => a.w !== doc.width || a.h !== doc.height).map((a) => ({
+        id: `${a.w}x${a.h}`,
+        label: `${a.label} (${a.w}×${a.h})`,
+        w: a.w,
+        h: a.h,
+      })),
     ],
     [doc.width, doc.height],
   )
