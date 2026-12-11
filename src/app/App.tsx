@@ -7,9 +7,6 @@ import { useAppStore, routeForKind } from './app-store'
 import { useProjectStore } from './project-store'
 import { TooltipRoot } from '@/design-system/components'
 import { ProjectHub } from '@/features/project-hub/ProjectHub'
-import { ImageStudio } from '@/features/image-editor/ImageStudio'
-import { WatermarkStudio } from '@/features/watermark/WatermarkStudio'
-import { GifMaker } from '@/features/gif-maker/GifMaker'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { TemplateGalleryModal } from '@/features/workflows/TemplateGallery'
 import { RecipeRunnerModal } from '@/features/workflows/RecipeRunnerPanel'
@@ -17,10 +14,19 @@ import { CommandPaletteModal } from '@/features/workflows/CommandPalette'
 import { StudioHeader } from './StudioHeader'
 import { ErrorBoundary } from './ErrorBoundary'
 import { TelemetryPill } from './TelemetryPill'
-import { House, Image as ImageIcon, Clapperboard, Eraser, Film, Settings, Sun, Moon, MonitorSmartphone, Command } from 'lucide-react'
+import { House, Image as ImageIcon, Clapperboard, Eraser, Film, Settings, Sun, Moon, Smartphone, Command } from 'lucide-react'
 
 const LazyVideoStudio = lazy(() =>
   import('@/features/video-editor/VideoStudio').then((m) => ({ default: m.VideoStudio })),
+)
+const LazyImageStudio = lazy(() =>
+  import('@/features/image-editor/ImageStudio').then((m) => ({ default: m.ImageStudio })),
+)
+const LazyWatermarkStudio = lazy(() =>
+  import('@/features/watermark/WatermarkStudio').then((m) => ({ default: m.WatermarkStudio })),
+)
+const LazyGifMaker = lazy(() =>
+  import('@/features/gif-maker/GifMaker').then((m) => ({ default: m.GifMaker })),
 )
 
 export function App() {
@@ -199,7 +205,7 @@ export function App() {
                 [
                   ['light', Sun, 'Light theme'],
                   ['dark', Moon, 'Dark theme'],
-                  ['system', MonitorSmartphone, 'System theme'],
+                  ['system', Smartphone, 'System theme'],
                 ] as const
               ).map(([mode, Icon, label]) => (
                 <button
@@ -266,16 +272,16 @@ export function App() {
             <ErrorBoundary onResetToHub={() => navigate({ view: 'hub' })}>
               <Suspense
                 fallback={
-                  <div className="flex flex-1 items-center justify-center p-8 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                  <div className="text-muted flex flex-1 items-center justify-center p-8 text-sm">
                     Loading studio…
                   </div>
                 }
               >
                 {route.view === 'hub' ? <ProjectHub /> : null}
-                {route.view === 'image' ? <ImageStudio /> : null}
+                {route.view === 'image' ? <LazyImageStudio /> : null}
                 {route.view === 'video' ? <LazyVideoStudio /> : null}
-                {route.view === 'watermark' ? <WatermarkStudio /> : null}
-                {route.view === 'gif' ? <GifMaker /> : null}
+                {route.view === 'watermark' ? <LazyWatermarkStudio /> : null}
+                {route.view === 'gif' ? <LazyGifMaker /> : null}
                 {route.view === 'settings' ? <SettingsView /> : null}
               </Suspense>
             </ErrorBoundary>
@@ -284,8 +290,7 @@ export function App() {
 
         {/* Native Mobile Bottom Tab Bar (<md, 60px + safe-area, frosted glass) */}
         <nav
-          className="glass-dock safe-bottom flex min-h-15 shrink-0 items-center justify-around border-t px-1 pt-1 md:hidden"
-          style={{ borderColor: 'var(--border)' }}
+          className="border-edge glass-dock safe-bottom flex min-h-15 shrink-0 items-center justify-around border-t px-1 pt-1 md:hidden"
           aria-label="Mobile navigation"
         >
           {STUDIO_NAV.map(([view, Icon, label]) => {
@@ -340,7 +345,7 @@ export function App() {
               </span>
               {t.message}
               {t.detail ? (
-                <span className="mt-1 block text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                <span className="text-muted mt-1 block text-xs">
                   {t.detail}
                 </span>
               ) : null}

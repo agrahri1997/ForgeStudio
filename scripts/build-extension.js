@@ -52,10 +52,11 @@ for (const asset of ['manifest.json', 'popup.html', 'popup.css']) {
   copyFileSync(join(extSrc, asset), join(outDir, asset))
 }
 
-const iconFiles = ['favicon-32.png', 'brand-mark-64.png', 'favicon-192.png']
+const extIconDir = join(extSrc, 'icons')
+const iconFiles = ['icon-16.png', 'icon-32.png', 'icon-48.png', 'icon-128.png']
 for (const icon of iconFiles) {
-  const src = join(root, 'public', 'icons', icon)
-  if (!existsSync(src)) throw new Error(`Missing required brand icon: ${src}`)
+  const src = join(extIconDir, icon)
+  if (!existsSync(src)) throw new Error(`Missing required extension icon: ${src}`)
   copyFileSync(src, join(outDir, 'icons', icon))
 }
 

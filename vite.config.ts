@@ -38,6 +38,17 @@ export default defineConfig({
             if (id.includes('@radix-ui') || id.includes('lucide-react')) return 'vendor-ui'
             return 'vendor-misc'
           }
+          if (
+            id.includes('/app/ensure-project') ||
+            id.includes('/engine/image/render') ||
+            id.includes('/engine/video/video-frame') ||
+            id.includes('/engine/video/verify') ||
+            id.includes('/features/import/sample-media') ||
+            id.includes('/features/import/use-import') ||
+            id.includes('/features/video-editor/VideoExportDialog')
+          ) {
+            return 'studio-core'
+          }
           return undefined
         },
       },

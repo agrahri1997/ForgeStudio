@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { useProjectStore } from '@/app/project-store'
 import { useAppStore } from '@/app/app-store'
 import { Tooltip } from '@/design-system/components'
-import { ArrowLeft, Redo2, Save, Undo2, Check, CloudOff, Loader2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Redo2, Save, Undo2, Check, Loader2, AlertTriangle } from 'lucide-react'
 
 const STUDIO_TITLES: Record<string, string> = {
   watermark: 'Watermark Studio',
@@ -56,9 +56,9 @@ export function StudioHeader() {
 
   const saveIndicator = {
     saved: { icon: <Check size={13} aria-hidden />, label: 'Saved locally', color: '#86c896' },
-    dirty: { icon: <CloudOff size={13} aria-hidden />, label: 'Unsaved changes — autosaving…', color: '#fcd34d' },
+    dirty: { icon: <Save size={13} aria-hidden />, label: 'Unsaved changes — autosaving…', color: '#fcd34d' },
     saving: { icon: <Loader2 size={13} className="animate-spin" aria-hidden />, label: 'Saving…', color: 'var(--topbar-muted)' },
-    error: { icon: <TriangleAlert size={13} aria-hidden />, label: 'Save failed — storage may be full', color: '#fca5a5' },
+    error: { icon: <AlertTriangle size={13} aria-hidden />, label: 'Save failed — storage may be full', color: '#fca5a5' },
   }[saveState]
 
   return (

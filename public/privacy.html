@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ForgeStudio Privacy Policy</title>
+    <style>
+      :root {
+        --bg: #faf7f1;
+        --surface: #ffffff;
+        --fg: #26201a;
+        --heading: #14281d;
+        --muted: #6e6356;
+        --border: #e6ddd0;
+        --accent: #c7401a;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #171310;
+          --surface: #231e19;
+          --fg: #f3ede4;
+          --heading: #faf6f0;
+          --muted: #a79c8c;
+          --border: #38312a;
+          --accent: #ff6b3d;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.6;
+      }
+      main {
+        max-width: 760px;
+        margin: 2rem auto;
+        padding: 0 1.25rem;
+      }
+      article {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 1.75rem;
+      }
+      h1, h2 { color: var(--heading); line-height: 1.25; }
+      h1 { margin-top: 0; font-size: 1.6rem; }
+      h2 { margin-top: 1.5rem; font-size: 1.1rem; }
+      p, li { font-size: 0.95rem; color: var(--fg); }
+      .meta { color: var(--muted); font-size: 0.85rem; }
+      a { color: var(--accent); }
+      code { font-size: 0.88em; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <article>
+        <h1>ForgeStudio &amp; ForgeStudio Companion Privacy Policy</h1>
+        <p class="meta">Effective date: December 11, 2026 · Maintainer: ForgeGrow AI · MIT Open Source</p>
+
+        <h2>1. Core Privacy Architecture (Zero Uploads)</h2>
+        <p>
+          <strong>ForgeStudio</strong> (<a href="https://studio.forgegrowai.com/">studio.forgegrowai.com</a>) and the
+          <strong>ForgeStudio Companion</strong> Chrome extension operate 100% locally inside your browser.
+          Images, videos, audio clips, project bundles, and exports never leave your device and are never uploaded
+          to any server controlled by ForgeGrow AI or third parties.
+        </p>
+
+        <h2>2. Data Stored Locally on Your Device</h2>
+        <ul>
+          <li>
+            <strong>Web Application:</strong> Uses browser-local <code>IndexedDB</code> (database
+            <code>forgestudio</code>: object stores <code>projects</code>, <code>assets</code>,
+            <code>thumbs</code>) and <code>localStorage</code> (appearance theme, crash-recovery heartbeat ID,
+            and local batch-checkpoint hashes) strictly to persist your workspace across reloads.
+          </li>
+          <li>
+            <strong>Chrome Extension (MV3):</strong> Requests only <code>contextMenus</code>,
+            <code>downloads</code>, and <code>storage</code> permissions (zero <code>&lt;all_urls&gt;</code> host
+            permissions and zero background page scraping). Uses <code>chrome.storage.local</code> solely to store
+            your chosen popup theme and a dismissible timestamp flag when you invoke the right-click context menu.
+          </li>
+        </ul>
+
+        <h2>3. Zero Tracking, Analytics, or Telemetry</h2>
+        <p>
+          Neither the web application nor the Chrome extension sets advertising cookies, tracks cross-site browsing,
+          runs third-party analytics SDKs, or transmits crash telemetry. Production HTTP headers enforce strict
+          <code>Content-Security-Policy</code> rules (<code>default-src 'self'</code>), and Playwright automated tests
+          verify zero third-party network requests during editing and export workflows.
+        </p>
+
+        <h2>4. Deleting Your Local Data</h2>
+        <p>
+          In the ForgeStudio web app, open <strong>Settings &rarr; Delete everything</strong> (or clear browser site data)
+          to permanently wipe all local projects and cached media. In Chrome, removing the
+          <strong>ForgeStudio Companion</strong> extension clears its local extension storage automatically.
+        </p>
+
+        <h2>5. Contact &amp; Source Verification</h2>
+        <p>
+          You can inspect every line of source code at
+          <a href="https://github.com/agrahri1997/ForgeStudio" target="_blank" rel="noopener noreferrer">github.com/agrahri1997/ForgeStudio</a>.
+          For privacy or security questions, contact <a href="mailto:admin@forgegrowai.com">admin@forgegrowai.com</a>.
+        </p>
+      </article>
+    </main>
+  </body>
+</html>

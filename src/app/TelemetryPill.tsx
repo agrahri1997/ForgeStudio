@@ -4,7 +4,7 @@
  * MediaResourceManager RAM/OPFS/GPU counters, and storage quota estimate).
  */
 import { useEffect, useState } from 'react'
-import { ShieldCheck, Activity, HardDrive, Cpu } from 'lucide-react'
+import { ShieldCheck, HardDrive, Cpu } from 'lucide-react'
 import { Button, Dialog } from '@/design-system/components'
 import { mediaResourceManager, type QuotaStatus, type ResourceSnapshot } from '@/engine/resources/manager'
 import { getActiveRenderBackend, subscribeRenderBackend, type RenderBackendKind } from '@/engine/render/backend'
@@ -75,19 +75,19 @@ export function TelemetryPill({ inStudio }: { inStudio: boolean }) {
           {(
             [
               [<ShieldCheck key="s" size={14} style={{ color: 'var(--success)' }} aria-hidden />, 'Network Egress', '0 external calls', 'Strict client-only CSP enforced. No analytics or cloud upload.', undefined, undefined],
-              [<Activity key="a" size={14} aria-hidden />, 'Media Memory Cache', `${fmtMb(snap.estimatedBitmapBytes + snap.estimatedProxyBytes)} / ${fmtMb(snap.byteBudget)}`, `${snap.bitmapEntries} bitmaps · ${snap.proxyEntries} proxies · ${snap.opfsScratchCount} scratch`, undefined, undefined],
+              [<Cpu key="a" size={14} aria-hidden />, 'Media Memory Cache', `${fmtMb(snap.estimatedBitmapBytes + snap.estimatedProxyBytes)} / ${fmtMb(snap.byteBudget)}`, `${snap.bitmapEntries} bitmaps · ${snap.proxyEntries} proxies · ${snap.opfsScratchCount} scratch`, undefined, undefined],
               [<HardDrive key="h" size={14} aria-hidden />, 'Browser Storage Quota', quota?.supported ? `${fmtMb(quota.usageBytes)} used` : 'Probing…', quota?.supported ? `${Math.round(quota.ratio * 100)}% of ${fmtMb(quota.quotaBytes)} available` : 'Navigator storage estimate', undefined, undefined],
               [<Cpu key="c" size={14} aria-hidden />, 'Compute & Encode', `${backend.toUpperCase()} · ${caps?.webCodecs ? 'WebCodecs' : 'Canvas2D'}`, `GPU resets: ${snap.gpuDeviceLostCount} · OPFS: ${caps?.opfs ? 'Yes' : 'Fallback'}`, 'telemetry-backend', 'telemetry-gpu-resets'],
             ] as const
           ).map(([icon, title, val, sub, valId, subId]) => (
-            <div key={title} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+            <div key={title} className="border-edge rounded-lg border p-3">
               <div className="flex items-center gap-1.5 text-xs font-semibold">
                 {icon} {title}
               </div>
               <p className="mt-1 text-lg font-semibold" data-testid={valId}>
                 {val}
               </p>
-              <p className="text-xs" style={{ color: 'var(--muted-foreground)' }} data-testid={subId}>
+              <p className="text-muted text-xs" data-testid={subId}>
                 {sub}
               </p>
             </div>

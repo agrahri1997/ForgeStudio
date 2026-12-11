@@ -12,6 +12,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { extractZipLimited } from '@/engine/zip/hardened'
+import { parseImageHeader } from '@/engine/media/image-preflight'
+import { preflightExtensionImage } from '../../extensions/chrome/preflight'
 
 const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 const distExt = join(root, 'dist-extension')
@@ -36,14 +38,21 @@ describe('M5: Chrome Extension Companion (MV3 Security & Build)', () => {
 
     expect(manifest.manifest_version).toBe(3)
     expect(manifest.version).toBe(pkg.version)
-    expect([...manifest.permissions].sort()).toEqual(['activeTab', 'contextMenus', 'downloads', 'storage'])
+    expect([...manifest.permissions].sort()).toEqual(['contextMenus', 'downloads', 'storage'])
+    expect(manifest.permissions).not.toContain('activeTab')
     expect(manifest.host_permissions).toBeUndefined()
     expect(manifest.content_security_policy?.extension_pages).toBe("script-src 'self'; object-src 'self';")
 
-    // Verify all icon files & popup/worker assets exist cleanly
-    for (const rel of Object.values(manifest.icons ?? {})) {
-      expect(existsSync(join(distExt, rel))).toBe(true)
+    // Programmatically verify actual PNG IHDR dimensions (16, 32, 48, 128) match manifest keys
+    for (const [sizeKey, rel] of Object.entries(manifest.icons ?? {})) {
+      const iconPath = join(distExt, rel)
+      expect(existsSync(iconPath)).toBe(true)
+      const hdr = parseImageHeader(new Uint8Array(readFileSync(iconPath)))
+      expect(hdr?.kind).toBe('png')
+      expect(hdr?.width).toBe(Number(sizeKey))
+      expect(hdr?.height).toBe(Number(sizeKey))
     }
+    expect(Object.keys(manifest.icons ?? {}).sort()).toEqual(['128', '16', '32', '48'])
     expect(existsSync(join(distExt, manifest.action!.default_popup!))).toBe(true)
     expect(existsSync(join(distExt, manifest.background!.service_worker!))).toBe(true)
 
@@ -66,5 +75,33 @@ describe('M5: Chrome Extension Companion (MV3 Security & Build)', () => {
     expect(names.has('manifest.json')).toBe(true)
     expect(names.has('popup.js')).toBe(true)
     expect(names.has('background.js')).toBe(true)
+  })
+
+  it('rejects SVG, malformed, truncated, and >40 MP PNG bombs BEFORE createImageBitmap', async () => {
+    const svgBlob = new Blob(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], { type: 'image/svg+xml' })
+    const svgRes = await preflightExtensionImage(svgBlob)
+    expect(svgRes.ok).toBe(false)
+
+    // Disguised SVG payload carrying image/png MIME type
+    const disguisedSvg = new Blob(['<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>'], { type: 'image/png' })
+    const disguisedRes = await preflightExtensionImage(disguisedSvg)
+    expect(disguisedRes.ok).toBe(false)
+
+    // Truncated / malformed PNG bytes
+    const truncated = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a])], { type: 'image/png' })
+    expect((await preflightExtensionImage(truncated)).ok).toBe(false)
+
+    const malformed = new Blob([new Uint8Array(64).fill(0xaa)], { type: 'image/png' })
+    expect((await preflightExtensionImage(malformed)).ok).toBe(false)
+
+    // Decompression bomb (>40 MP / 8192px) if fixture generated, or synthetic 30000x30000 IHDR header
+    const bombBuf = new Uint8Array(32)
+    bombBuf.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52])
+    const view = new DataView(bombBuf.buffer)
+    view.setUint32(16, 30000, false)
+    view.setUint32(20, 30000, false)
+    const bombRes = await preflightExtensionImage(new Blob([bombBuf], { type: 'image/png' }))
+    expect(bombRes.ok).toBe(false)
+    if (!bombRes.ok) expect(bombRes.error).toMatch(/40 MP|8192px/)
   })
 })

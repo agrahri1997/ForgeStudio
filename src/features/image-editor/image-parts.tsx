@@ -89,7 +89,7 @@ export function ImageInspector({
                 return (
                   <div key={a.key} className="mb-3">
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                      <label className="text-muted text-xs">
                         {a.label}
                       </label>
                       <button
@@ -139,7 +139,7 @@ export function ImageInspector({
           ) : (
             <div>
               {layers.length === 0 ? (
-                <p className="px-1 py-6 text-center text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                <p className="text-muted px-1 py-6 text-center text-xs">
                   {controlsEnabled
                     ? 'No layers yet. Use the tools on the left to add text, shapes, arrows, blurs and terminal overlays.'
                     : 'Layers will appear here once you import an image and add annotations.'}
@@ -160,14 +160,13 @@ export function ImageInspector({
                       >
                         <button className="min-w-0 flex-1 text-left" onClick={() => onSelectLayer(l.id)}>
                           <span className="block truncate text-xs font-medium">{l.name}</span>
-                          <span className="text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
+                          <span className="text-muted text-[10px]">
                             {layerTypeLabel(l)}
                           </span>
                         </button>
                         <button
                           aria-label={`${l.visible ? 'Hide' : 'Show'} ${l.name}`}
-                          className="rounded p-1"
-                          style={{ color: 'var(--muted-foreground)' }}
+                          className="text-muted rounded p-1"
                           onClick={() =>
                             mutate((d) => {
                               const target = d.imageDoc!.layers.find((x) => x.id === l.id)
@@ -179,8 +178,7 @@ export function ImageInspector({
                         </button>
                         <button
                           aria-label={`${l.locked ? 'Unlock' : 'Lock'} ${l.name}`}
-                          className="rounded p-1"
-                          style={{ color: 'var(--muted-foreground)' }}
+                          className="text-muted rounded p-1"
                           onClick={() =>
                             mutate((d) => {
                               const target = d.imageDoc!.layers.find((x) => x.id === l.id)
@@ -192,8 +190,7 @@ export function ImageInspector({
                         </button>
                         <button
                           aria-label={`Move ${l.name} up`}
-                          className="rounded p-1"
-                          style={{ color: 'var(--muted-foreground)' }}
+                          className="text-muted rounded p-1"
                           disabled={i === layers.length - 1}
                           onClick={() =>
                             mutate((d) => {
@@ -209,8 +206,7 @@ export function ImageInspector({
                         </button>
                         <button
                           aria-label={`Move ${l.name} down`}
-                          className="rounded p-1"
-                          style={{ color: 'var(--muted-foreground)' }}
+                          className="text-muted rounded p-1"
                           disabled={i === 0}
                           onClick={() =>
                             mutate((d) => {
@@ -226,8 +222,7 @@ export function ImageInspector({
                         </button>
                         <button
                           aria-label={`Delete ${l.name}`}
-                          className="rounded p-1"
-                          style={{ color: 'var(--danger)' }}
+                          className="status-danger rounded p-1"
                           onClick={() => {
                             mutate((d) => {
                               d.imageDoc!.layers = d.imageDoc!.layers.filter((x) => x.id !== l.id)
@@ -250,7 +245,7 @@ export function ImageInspector({
         </div>
       </Tabs>
 
-      <div className="border-t p-3" style={{ borderColor: 'var(--border)' }}>
+      <div className="border-edge border-t p-3">
         <Button variant="primary" className="w-full" onClick={onExport} disabled={!controlsEnabled}>
           <Upload size={14} aria-hidden /> Export image
         </Button>
@@ -287,7 +282,7 @@ function LayerEditor({
     })
 
   return (
-    <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+    <div className="border-edge rounded-lg border p-3">
       <h3 className="section-title mb-2">Selected layer</h3>
       <div className="mb-3">
         <label className="label">Name</label>
@@ -731,7 +726,7 @@ export function ImageExportDialog({
             <p className="mb-1 font-medium">
               {result.verified ? '✓ Verified output' : '✗ Verification failed'}
             </p>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+            <p className="text-muted text-xs">
               {result.width}×{result.height}px · {formatBytes(result.blob.size)} · decoded successfully after encoding.
             </p>
           </div>

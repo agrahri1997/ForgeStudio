@@ -3,14 +3,15 @@
  * Strictly same-origin (zero external requests) and version-scoped so a new
  * deploy evicts stale bundles automatically before clients load newer schemas.
  */
-const CACHE = 'forgestudio-shell-1.3.1'
+const CACHE = 'forgestudio-shell-1.3.1-v2'
 const PRECACHE = [
   '/',
   '/index.html',
+  '/privacy.html',
   '/manifest.webmanifest',
   '/THIRD_PARTY_NOTICES.txt',
-  '/icons/favicon-32.png',
-  '/icons/icon-192.png',
+  '/icons/favicon-32.png?v=2',
+  '/icons/icon-192.png?v=2',
 ]
 
 self.addEventListener('install', (event) => {

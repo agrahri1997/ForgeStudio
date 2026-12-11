@@ -1,6 +1,6 @@
 /**
  * ForgeStudio Companion MV3 Background Service Worker.
- * Strictly least-privilege (`activeTab`, `contextMenus`, `downloads`, `storage`).
+ * Strictly least-privilege (`contextMenus`, `downloads`, `storage` — zero `activeTab` or `<all_urls>`).
  * Performs ZERO remote image fetches or background network calls.
  */
 declare const chrome: {
@@ -9,12 +9,15 @@ declare const chrome: {
     removeAll: (cb?: () => void) => void
     create: (props: { id: string; title: string; contexts: string[] }) => void
     onClicked: {
-      addListener: (cb: (info: { menuItemId: string }, tab?: { title?: string }) => void) => void
+      addListener: (cb: (info: { menuItemId: string }) => void) => void
     }
   }
   tabs: { create: (props: { url: string }) => void }
   storage: { local: { set: (obj: Record<string, unknown>) => Promise<void> } }
-  action?: { openPopup?: () => Promise<void> }
+  action?: {
+    openPopup?: () => Promise<void>
+    setBadgeText?: (details: { text: string }) => Promise<void>
+  }
 }
 
 const MENU_OPEN = 'forgestudio-open-web'
@@ -35,18 +38,17 @@ chrome.runtime.onInstalled.addListener(() => {
   })
 })
 
-chrome.contextMenus.onClicked.addListener((info, tab) => {
+chrome.contextMenus.onClicked.addListener((info) => {
   if (info.menuItemId === MENU_OPEN) {
     chrome.tabs.create({ url: 'https://studio.forgegrowai.com/' })
     return
   }
   if (info.menuItemId === MENU_CLEAN) {
     void chrome.storage.local.set({
-      pendingContextHint: {
-        pageTitle: tab?.title ?? '',
-        recordedAt: Date.now(),
-      },
+      pendingContextHint: { recordedAt: Date.now() },
     })
-    void chrome.action?.openPopup?.().catch(() => undefined)
+    void chrome.action?.openPopup?.().catch(() => {
+      void chrome.action?.setBadgeText?.({ text: '1' })
+    })
   }
 })

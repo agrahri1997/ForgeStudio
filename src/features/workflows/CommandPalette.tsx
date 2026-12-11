@@ -3,7 +3,7 @@
  * Batch Runner, and transactional CommandBus actions with Undo support.
  */
 import { useMemo, useState } from 'react'
-import { Command, CornerDownLeft, Search, Undo2, Redo2 } from 'lucide-react'
+import { ArrowRight, Command, Search, Undo2, Redo2 } from 'lucide-react'
 import { Button, Dialog } from '@/design-system/components'
 import { useAppStore } from '@/app/app-store'
 import { useProjectStore } from '@/app/project-store'
@@ -149,7 +149,7 @@ export function CommandPaletteModal() {
       description="Jump to any studio, open templates or batch automation, or execute transactional CommandBus edits."
     >
       <div className="space-y-3">
-        <div className="flex items-center gap-2 rounded-lg border px-2.5 py-1.5" style={{ borderColor: 'var(--border)' }}>
+        <div className="border-edge flex items-center gap-2 rounded-lg border px-2.5 py-1.5">
           <Search size={15} style={{ color: 'var(--muted-foreground)' }} aria-hidden />
           <input
             autoFocus
@@ -172,14 +172,14 @@ export function CommandPaletteModal() {
         </div>
 
         {diffSummary ? (
-          <p className="rounded bg-black/10 px-2.5 py-1 text-xs" style={{ color: 'var(--muted-foreground)' }}>
+          <p className="text-muted rounded bg-black/10 px-2.5 py-1 text-xs">
             {diffSummary}
           </p>
         ) : null}
 
         <div className="max-h-72 space-y-1 overflow-y-auto">
           {filtered.length === 0 ? (
-            <p className="py-6 text-center text-xs" style={{ color: 'var(--muted-foreground)' }}>
+            <p className="text-muted py-6 text-center text-xs">
               No matching commands for this project state.
             </p>
           ) : (
@@ -195,9 +195,9 @@ export function CommandPaletteModal() {
                   <Command size={13} aria-hidden style={{ color: 'var(--muted-foreground)' }} />
                   {item.label}
                 </span>
-                <span className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                <span className="text-muted flex items-center gap-1.5 text-[11px]">
                   {item.category}
-                  <CornerDownLeft size={11} aria-hidden />
+                  <ArrowRight size={11} aria-hidden />
                 </span>
               </button>
             ))

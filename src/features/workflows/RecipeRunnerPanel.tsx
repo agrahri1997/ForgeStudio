@@ -4,7 +4,7 @@
  * persisted checkpoint resume, cancellation, and signed-off QA reports.
  */
 import { useRef, useState } from 'react'
-import { CheckCircle2, Code2, Download, Play, RotateCcw, Square, Upload, XCircle } from 'lucide-react'
+import { Check, FileJson, Download, Play, RotateCcw, Square, Upload, X } from 'lucide-react'
 import { Button, Dialog, Progress } from '@/design-system/components'
 import { useAppStore } from '@/app/app-store'
 import { useProjectStore } from '@/app/project-store'
@@ -185,10 +185,10 @@ export function RecipeRunnerModal() {
       }
     >
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+        <div className="border-edge flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
           <div className="min-w-0">
             <p className="text-sm font-semibold">{recipe.name}</p>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+            <p className="text-muted text-xs">
               {recipe.steps.map((s) => s.op).join(' -> ')}
             </p>
           </div>
@@ -213,7 +213,7 @@ export function RecipeRunnerModal() {
             />
             {project ? (
               <Button variant="outline" small onClick={handleCompileFromProject}>
-                <Code2 size={13} aria-hidden /> From current project
+                <FileJson size={13} aria-hidden /> From current project
               </Button>
             ) : null}
             <Button variant="outline" small onClick={() => recipeFileRef.current?.click()}>
@@ -251,7 +251,7 @@ export function RecipeRunnerModal() {
               setItems((prev) => [...prev, ...decoded])
             }}
           />
-          <span className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+          <span className="text-muted text-xs">
             {items.length === 0
               ? 'Drop or add local images/videos to process deterministically.'
               : `${items.length} local file${items.length === 1 ? '' : 's'} queued`}
@@ -288,7 +288,7 @@ export function RecipeRunnerModal() {
         ) : null}
 
         {report ? (
-          <div className="space-y-2 rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+          <div className="border-edge space-y-2 rounded-lg border p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold">
                 Report {report.resumedFromCheckpoint ? '(Resumed from checkpoint)' : ''} · {report.items.length} items
@@ -307,26 +307,25 @@ export function RecipeRunnerModal() {
               {report.items.map((it) => (
                 <div
                   key={it.itemId}
-                  className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-xs"
-                  style={{ borderColor: 'var(--border)' }}
+                  className="border-edge flex items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-xs"
                 >
                   <div className="flex min-w-0 items-center gap-1.5">
                     {it.status === 'passed' || it.status === 'resumed' ? (
-                      <CheckCircle2 size={14} style={{ color: 'var(--success)' }} aria-hidden />
+                      <Check size={14} style={{ color: 'var(--success)' }} aria-hidden />
                     ) : (
-                      <XCircle size={14} style={{ color: 'var(--danger)' }} aria-hidden />
+                      <X size={14} style={{ color: 'var(--danger)' }} aria-hidden />
                     )}
                     <span className="truncate font-medium">{it.name}</span>
                     <span className="badge text-[10px]">{it.status}</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span style={{ color: 'var(--muted-foreground)' }}>{it.elapsedMs}ms</span>
+                    <span className="text-muted">{it.elapsedMs}ms</span>
                     {outputs.has(it.itemId) ? (
                       <Button variant="ghost" small onClick={() => void downloadOutputItem(it.itemId, it.name)}>
                         <Download size={12} aria-hidden /> Output
                       </Button>
                     ) : it.status === 'resumed' ? (
-                      <span style={{ color: 'var(--muted-foreground)' }}>Skipped (hash verified)</span>
+                      <span className="text-muted">Skipped (hash verified)</span>
                     ) : null}
                   </div>
                 </div>

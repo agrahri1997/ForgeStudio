@@ -24,7 +24,7 @@ import {
   Video,
   Image as ImageIcon,
   Sparkles,
-  Repeat,
+  RotateCcw,
   Timer,
   SlidersHorizontal,
 } from 'lucide-react'
@@ -351,8 +351,7 @@ export function GifMaker() {
   if (!activeProject || !doc) {
     return (
       <div
-        className="flex min-h-0 flex-1 items-center justify-center p-6"
-        style={{ background: 'var(--canvas-void)' }}
+        className="bg-canvas flex min-h-0 flex-1 items-center justify-center p-6"
         onDragOver={(e) => {
           if (e.dataTransfer?.types?.includes('Files')) e.preventDefault()
         }}
@@ -364,14 +363,14 @@ export function GifMaker() {
         }}
       >
         {hiddenInputs}
-        <div className="panel flex w-full max-w-md flex-col items-center gap-3 rounded-xl p-6 text-center shadow-sm sm:p-8">
-          <span className="flex h-12 w-12 items-center justify-center rounded-xl" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
+        <div className="panel empty-card shadow-sm sm:p-8">
+          <span className="empty-icon">
             <Film size={22} aria-hidden />
           </span>
-          <p className="text-lg font-semibold" style={{ color: 'var(--heading)' }}>
-            Create an <span className="font-serif-italic" style={{ color: 'var(--accent-strong)' }}>animated GIF</span>
+          <p className="text-heading text-lg font-semibold">
+            Create an <span className="text-accent-strong font-serif-italic">animated GIF</span>
           </p>
-          <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+          <p className="text-muted text-xs">
             Add images or extract frames from a video. Drag and drop works too.
           </p>
           <p className="hint tabular-nums">
@@ -405,7 +404,7 @@ export function GifMaker() {
     >
       {hiddenInputs}
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b px-3 py-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+      <div className="surface-bar flex flex-wrap items-center gap-1.5 border-b px-3 py-2">
         <Button variant="outline" small disabled={importing} onClick={() => imageInputRef.current?.click()}>
           <ImageIcon size={14} aria-hidden /> Add Images
         </Button>
@@ -415,9 +414,9 @@ export function GifMaker() {
         <Button variant="outline" small className="lg:hidden" onClick={() => setMobileSheetOpen(true)}>
           <SlidersHorizontal size={14} aria-hidden /> Settings
         </Button>
-        <span className="mx-1 hidden h-5 w-px sm:inline-block" style={{ background: 'var(--border)' }} />
+        <span className="bg-edge mx-1 hidden h-5 w-px sm:inline-block" />
         <div className="inspector-row">
-          <label className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--muted-foreground)' }}>
+          <label className="text-muted flex items-center gap-1.5 text-xs">
             <Timer size={12} aria-hidden /> Loop
           </label>
           <Switch checked={doc.loop} onCheckedChange={(v) => editDoc((d) => void (d.loop = v), 'Toggle loop')} ariaLabel="Loop GIF" />
@@ -481,8 +480,8 @@ export function GifMaker() {
 
           {/* Touch-safe Frame Action Bar + Summary */}
           {selectedFrame !== null && doc.frames[selectedFrame] ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t px-3 py-1.5" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-              <span className="mr-1 text-xs font-semibold tabular-nums" style={{ color: 'var(--heading)' }}>
+            <div className="surface-bar flex shrink-0 flex-wrap items-center gap-1.5 border-t px-3 py-1.5">
+              <span className="text-heading mr-1 text-xs font-semibold tabular-nums">
                 Frame #{selectedFrame + 1}
               </span>
               <Button
@@ -521,7 +520,7 @@ export function GifMaker() {
           ) : null}
 
           <div className="flex flex-wrap items-center gap-3 border-t px-3 py-2 text-xs tabular-nums" style={{ borderColor: 'var(--border)', background: 'var(--surface)', color: 'var(--muted-foreground)' }}>
-            <Repeat size={12} aria-hidden />
+            <RotateCcw size={12} aria-hidden />
             <span>
               {doc.frames.length}/{GIF_LIMITS.maxFrames} frames · {(totalDurationMs / 1000).toFixed(1)}s / {GIF_LIMITS.maxDurationMs / 1000}s · {doc.width}×{doc.height}
             </span>
@@ -529,7 +528,7 @@ export function GifMaker() {
           </div>
 
           {/* Sticky Mobile Export GIF CTA (<lg) */}
-          <div className="glass-dock shrink-0 border-t p-2.5 lg:hidden" style={{ borderColor: 'var(--border)' }}>
+          <div className="border-edge glass-dock shrink-0 border-t p-2.5 lg:hidden">
             <Button
               variant="primary"
               className="min-h-12 w-full"
@@ -542,7 +541,7 @@ export function GifMaker() {
         </div>
 
         {/* Desktop Inspector (lg+) */}
-        <aside className="hidden w-80 shrink-0 border-l p-3 lg:block" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+        <aside className="surface-bar hidden w-80 shrink-0 border-l p-3 lg:block">
           {settingsBody}
         </aside>
       </div>
@@ -702,7 +701,7 @@ function GifExportDialog({
       {running ? (
         <div>
           <Progress value={progress} ariaLabel="GIF encoding progress" />
-          <p className="mt-2 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+          <p className="text-muted mt-2 text-sm">
             {phase} — {Math.round(progress * 100)}%
           </p>
         </div>
@@ -713,7 +712,7 @@ function GifExportDialog({
           <ForgeSocialCallout />
         </div>
       ) : (
-        <div className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+        <div className="text-muted text-sm">
           <p>
             {doc.frames.length} frames · {(doc.frames.reduce((a, f) => a + f.durationMs, 0) / 1000).toFixed(1)}s · {doc.width}×{doc.height} ·{' '}
             {doc.loop ? 'looping' : 'plays once'}. Encoding happens on this device.

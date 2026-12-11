@@ -278,7 +278,7 @@ export function VideoExportDialog({
       {running ? (
         <div>
           <Progress value={progress} ariaLabel="Export progress" />
-          <p className="mt-2 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+          <p className="text-muted mt-2 text-sm">
             {phase} — {Math.round(progress * 100)}%{bytesSoFar > 0 ? ` · ${formatBytes(bytesSoFar)} written` : ''}
           </p>
           <p className="hint mt-1">Cancelling is safe — the partial file is discarded and nothing broken is delivered.</p>
@@ -326,7 +326,7 @@ export function VideoExportDialog({
                 handle it; if you need maximum player compatibility, choose WebM (Opus) or turn audio off explicitly.
               </p>
             ) : audioInfo && !audioInfo.audioOk ? (
-              <p className="mt-1 text-xs" style={{ color: 'var(--danger)' }}>
+              <p className="status-danger mt-1 text-xs">
                 Audio: none available — this browser has no usable audio encoder. Turn audio off explicitly, or the export
                 will stop with an error (audio is never dropped silently).
               </p>
@@ -351,8 +351,7 @@ export function VideoExportDialog({
           <div
             data-testid="pre-export-qa"
             data-qa-passed={String(qa.passed)}
-            className="mt-2 flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs"
-            style={{ borderColor: 'var(--border)' }}
+            className="border-edge mt-2 flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs"
           >
             <ShieldCheck size={14} style={{ color: qa.passed ? 'var(--success)' : 'var(--warning)' }} aria-hidden />
             <span>
