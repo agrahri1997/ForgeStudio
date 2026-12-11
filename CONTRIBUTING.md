@@ -7,7 +7,7 @@ Thank you for helping improve ForgeStudio. All original ForgeStudio code is auth
 Every contribution must preserve ForgeStudio's non-negotiable architectural invariants:
 
 1. **Local-first & zero network egress:** Do not add analytics, telemetry, SaaS APIs, external fonts/CDNs, backend dependencies, or account requirements. Keep `npm run test:e2e` privacy tests green.
-2. **No Service Worker:** ForgeStudio is installable (`manifest.webmanifest`) without a service worker so stale caches cannot serve an outdated editor against newer project schema versions.
+2. **Same-origin network-first app shell:** ForgeStudio uses a lightweight production-only `public/sw.js` (`forgestudio-shell-1.3.1`) strictly for same-origin offline shell launch — never cache third-party origins or bypass version eviction against newer IndexedDB schemas.
 3. **Single shared compositor:** All preview and export paths render solely through `drawVideoFrame()` (`src/engine/video/video-frame.ts`) and `renderImageDoc()` (`src/engine/image/render.ts`). Do not introduce a parallel renderer.
 4. **Honest limits & verified exports:** Enforce `LIMITS` uniformly at boundaries (do not bypass `verifyOutput` or `verifyImageBlob`, and never parse untrusted archives outside `src/engine/zip/hardened.ts`).
 5. **Deterministic media pipelines:** Avoid `Math.random()` or `Date.now()` in render, encode, hash, and inpaint code paths.
