@@ -273,3 +273,54 @@ All checks below were executed directly in `c:\Product\ForgeVedio editor\ForgeSt
   - **Signed Off:** Ready for Vercel Preview deployment and Founder review prior to merging `feature/forgestudio-1.3.0` → `main`.
 
 
+---
+
+## Final Release Gate Review (Step 3 — `feature/forgestudio-1.3.0` @ `63ba547`)
+
+- **Reviewed Range:** `diff e118fc2..63ba547` (`15` files changed, `+492 / -150`) and full release `origin/main..63ba547`
+- **Review Date:** 2026-12-11
+- **Final Release Gate Verdict:** **`PASS WITH EXPLICIT LIMITATIONS` (`APPROVED` for `v1.3.0` PR merge to `main` & Vercel production release, subject to Founder preview URL sign-off in `RELEASE-CHECKLIST.md`)**
+
+### Prior Findings Closure (`e118fc2..63ba547`)
+| Prior ID | Resolution Verified at `63ba547` | Status |
+| --- | --- | :---: |
+| **M4-F1** | `SceneCompositor` (`src/engine/render/backend.ts:86-300`) now renders via real `WebGL2` (`gl.texImage2D` + `GL2_VS`/`GL2_FS` + VAO/VBO + `gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)`) with `webglcontextlost` event listener (`line 149`) triggering `mediaResourceManager.onGpuDeviceLost` -> `Canvas2D` fallback; unimplemented WebGPU claims cleanly dropped (`v1.4` roadmap). | **CLOSED** |
+| **M4-F2** | `TelemetryPill` (`src/app/TelemetryPill.tsx:21-44, 113-118`) subscribes live to `subscribeRenderBackend` and `mediaResourceManager.subscribeDeviceLost`, updating `data-testid="telemetry-backend"` (`WEBGL2` -> `CANVAS2D`) and `data-testid="telemetry-gpu-resets"` live. | **CLOSED** |
+| **M4-F3** | `tests/unit/m4-compositor-stress.test.ts:23-26` adds `afterEach` singleton reset (`resetAll` + `resetActiveRenderBackendForTest`), and `tests/e2e/m4-compositor.spec.ts` proves real Chromium `WEBGL2` -> `webglcontextlost` -> `CANVAS2D` fallback (`MAE <= 3.0`). | **CLOSED** |
+| **M5-F1** | `scripts/build-extension.js:28` sets `publicDir: false`, slimming `ForgeStudio-Chrome-Extension-1.3.0.zip` from `232.3 KB` to `23.5 KB` (`QA-REPORT.md:16`, `RELEASE-CHECKLIST.md:16`). | **CLOSED** |
+| **M5-F4** | `tests/e2e/m5-extension.spec.ts:51-136` launches Chromium with `--load-extension=dist-extension`, verifies `background.js` SW registration, cleans fixture, downloads real PNG (`\x89PNG`), and verifies `0` errors / `0` external requests. | **CLOSED** |
+
+---
+
+### 1. Final Release Gate Findings (`63ba547`)
+
+**Summary:** `0` **P0**, `0` **P1**, `4` **P2** (non-blocking). Zero security, privacy, math, compositor, or regression blockers remain.
+
+| ID | Severity | Component / Lines | Finding & Technical Evidence | Status |
+| --- | :---: | --- | --- | :---: |
+| **FRG-P2-1** | **P2** | `src/features/video-editor/VideoStudio.tsx:1683-1694`; `artifacts/1.3.0/qa/webapp-video-qa.png`; `docs/review/FEATURE_VERIFICATION_MATRIX.md:30, 35` | **Pre-Fix Screenshot & Stale Matrix Lines (`M5-F3`):** `63ba547` fixed the duplicate `1280x720` export preset ID (`VIDEO_ASPECTS.filter(...)`), while `artifacts/1.3.0/qa/webapp-video-qa.png` (captured before `63ba547`) still depicts the old concatenated label (`Canvas (1280×720)16:9 Landscape (1280×720)`). Additionally, `FEATURE_VERIFICATION_MATRIX.md:30, 35` still carries `86/86` / `1260.9 / 1500 KB` vs `QA-REPORT.md` (`98/98` E2E, `1497.0 / 1500 KB`). | **OPEN (P2 — Non-Blocking)** |
+| **FRG-P2-2** | **P2** | `scripts/check-size.js`; `vite build` | **Tight Bundle Headroom (`3.0 KB` remaining):** `total assets` stands at **`1497.0 KB / 1500 KB`** (`app core` `364.2 / 400 KB`). All 7 unmodified raw budgets pass; `CHANGELOG.md` queues lazy-splitting for `v1.4`. | **MONITORED (P2 — Non-Blocking)** |
+| **FRG-P2-3** | **P2** | `extensions/chrome/popup.ts:139-158, 228-245` | **Extension Decode Guard & Tab Status Polish (`M5-F2`):** `loadImageFile()` guards `<= 50 MB` without `try/catch` around `createImageBitmap(file)` or explicit `40 MP` pixel cap; cosmetic `#statusText` retention across tab switch in `Convert & Resize`. | **OPEN (P2 — Non-Blocking)** |
+| **FRG-P2-4** | **P2** | `playwright.config.ts:24-28` | **Vite 8 Preview Command-Lock Quirk on Windows:** On this host, an orphaned Vite `command-lock` referencing PID `9440` blocked `npm run preview` auto-start until preview was launched with `--bypass-lock`. Zero defect in app or test logic (`6/6` targeted E2E specs pass once `:4173` is bound). | **ENVIRONMENT NOTE (P2)** |
+
+---
+
+### 2. Direct Verification Evidence (`63ba547`)
+
+Executed directly on `c:\Product\ForgeVedio editor\ForgeStudio-1.0.1-Source` (`Node v24.2.0` / Windows 10):
+
+| Gate | Command | Result | Observed Output Summary |
+| --- | --- | :---: | --- |
+| **Dependency Security** | `npm audit --audit-level=high` | **PASS** | `found 0 vulnerabilities`. |
+| **Typecheck & Lint** | `npm run typecheck` && `npm run lint` | **PASS** | `0` TS errors; `0` ESLint errors / `0` warnings. |
+| **WCAG 2.2 AA Contrast** | `npm run contrast` | **PASS** | `62` pairs checked, `0` failures. |
+| **Bundle Size Budget** | `npm run test:size` | **PASS** | `app core`: `364.2 / 400 KB`; `vendor-react`: `205.3 / 350 KB`; `vendor-ui`: `115.3 / 250 KB`; `vendor-media`: `597.0 / 800 KB`; `vendor-misc`: `142.8 / 200 KB`; `workers`: `34.3 / 40 KB`; `total assets`: **`1497.0 / 1500 KB`**. |
+| **M4/M5/Package Unit Suites** | `npx vitest run tests/unit/m4-compositor-stress.test.ts tests/unit/m5-extension.test.ts tests/unit/package-source.test.ts` | **PASS** | `3` files, `12/12` tests passed (`m4` 4/4, `m5` 1/1, `package-source` 7/7 with `unzip -t` & Python `testzip`). |
+| **M3 / M4 / M5 E2E (Chromium + Firefox)** | `npx playwright test tests/e2e/m3-timeline-dsp.spec.ts tests/e2e/m4-compositor.spec.ts tests/e2e/m5-extension.spec.ts` | **PASS** | `6/6` passed (`53.1s`; served via `vite preview --port 4173 --strictPort --bypass-lock`): `m3-timeline-dsp` strict `data-qa-passed="true"` + `3/3 checks passed` (`2.8s` Cr / `7.6s` Ff); `m4-compositor` real Chromium `WEBGL2` -> `webglcontextlost` -> `CANVAS2D` & `GPU resets: 1` & `MAE <= 3.0` (`14.2s` Cr / `10.3s` Ff); `m5-extension` Chromium `--load-extension` SW + `\x89PNG` download + `0` egress (`6.5s` Cr / `2.6s` Ff). |
+| **QA Screenshots Inspection** | `artifacts/1.3.0/qa/*.png` (`ext-{light,dark}.png`, `webapp-{video-qa,telemetry,watermark}.png`) | **PASS (with `FRG-P2-1` note)** | `ext-light.png` / `ext-dark.png`, `webapp-telemetry.png` (`WEBGL2 · WebCodecs`, `0 external calls`, `GPU resets: 0`), and `webapp-watermark.png` (`96%`, `4× Corner Loupe`, SynthID/C2PA disclosure) verified; `webapp-video-qa.png` reflects pre-`63ba547` screenshot before preset deduplication fix. |
+| **Graft Freshness & Wiring** | `graft_check_freshness`, `graft_find_all` | **PASS** | `graph check: OK` (`919` nodes); `getActiveRenderBackend`, `subscribeRenderBackend`, `webglcontextlost`, and `data-qa-passed` verified wired end-to-end. |
+
+*(Full `186/186` unit + `98/98` Chromium/Firefox E2E suite runs were reported green by the orchestrator at `63ba547`; this final review gate directly re-verified all security, typecheck, lint, contrast, size, packaging, M4/M5 unit, and M3/M4/M5 Chromium+Firefox E2E gates.)*
+
+
+
