@@ -158,3 +158,59 @@ All commands were executed directly in `c:\Product\ForgeVedio editor\ForgeStudio
   - **Preview = Export Parity Preserved:** `drawVideoFrame()` (`src/engine/video/video-frame.ts:64-73`) evaluates `evaluateSpringZoomAt` inside the single shared compositor used by `VideoStudio` preview, `VideoExportDialog` QA sampling, and `exportVideo`.
   - **Real Waveform Wiring Confirmed:** `graft_find_all("computeWaveformPeaks")` confirms production wiring in `VideoStudio.tsx:277`.
   - **Pure Engine Boundary Preserved:** `StreamingLoudnessMeter`, `StreamingTruePeakLimiter`, and `runPreExportQualityGate` remain framework-free under `src/engine/`.
+
+
+---
+
+## Milestone 4 (M4 — Progressive Multi-Backend Compositor, Stress Tests, Benchmarks & 1.3.0 Web Release Polish)
+
+- **Reviewed Commit:** `e3ce99b` (`diff a305acc..e3ce99b`, 9 files changed: `+522 / -4`)
+- **Review Date:** 2026-12-11
+- **Milestone Verdict:** **`PASS WITH EXPLICIT LIMITATIONS` (`APPROVED` for `v1.3.0` Web Release / entry to M5)**
+
+### Explicit Scope Limitations (Non-Blocking for M4; Documented Honestly)
+1. **Single-Compositor Parity via Canvas2D (`SceneCompositor.renderFrame`):** `SceneCompositor` (`src/engine/render/backend.ts:64-177`) performs runtime `WebGPU -> WebGL2 -> Canvas2D` capability probing (`detectRenderBackend`), WebGL2 context + shader-link health verification (`ensureGl2` compiling `GL2_VS`/`GL2_FS` and checking `gl.isContextLost()`), and deterministic device-loss fallback via `mediaResourceManager`, while delegating actual frame compositing to `drawVideoFrame()` (`backend.ts:168`). Neither a WebGPU render pipeline nor a WebGL2 quad draw (`gl.drawArrays`) currently rasterizes video pixels; `exportVideo` (`src/engine/video/export.ts:357`) and `VideoExportDialog` (`VideoStudio.tsx:1693`) continue calling `drawVideoFrame()` directly, preserving the `AGENTS.md` **Preview = Export** single-compositor invariant (`0.0` backend pixel divergence).
+2. **Benchmark Workload Scope (`scripts/benchmark-v130.mjs` / `BENCHMARK-REPORT.md`):** `BENCHMARK-REPORT.md` accurately reports only the 3 actually measured micro-workloads (Canvas2D 720p composite, WebGL2 720p `texImage2D` + `clear` under headless SwiftShader Vulkan, and Node V8 10s @ 48 kHz mono biquad filter loop) with explicit disclosure of `0.1 ms` `performance.now()` quantization, deferred Canvas2D recording, and software SwiftShader emulation.
+3. **Full Regression Scope Attribution:** In this M4 independent review pass, the reviewer directly executed `npm run typecheck`, `npm run lint`, `npx vitest run tests/unit/m4-compositor-stress.test.ts`, `npm run test:size`, `npm run contrast`, and `node scripts/benchmark-v130.mjs` against the `e3ce99b` workspace (working tree also held 14 unstaged trailing-newline-only diffs with zero semantic delta); full `185/185` unit, `94/94` E2E (Chromium + Firefox), and `7/7` package checks were reported by the orchestrator at `e3ce99b` and not re-executed in this review turn.
+
+---
+
+### 1. M4 Audit Findings (`e3ce99b`)
+
+**Summary:** `0` **P0**, `0` **P1**, `4` **P2** findings. No blocking defects found.
+
+| ID | Severity | Component / Lines | Finding & Technical Evidence | Recommendation / Status |
+| --- | :---: | --- | --- | --- |
+| **M4-F1** | **P2** | `src/engine/render/backend.ts:28-53, 102-170` | **WebGPU `device.lost` & WebGL2 Draw Path Not Wired:** `detectRenderBackend()` checks `navigator.gpu.requestAdapter()` without requesting a `GPUDevice`, and `SceneCompositor` does not attach a `device.lost` promise listener or `webglcontextlost` event listener (`gl.isContextLost()` is polled synchronously inside `renderFrame()` only when `backend === 'webgl2'`). Additionally, `ensureGl2()` allocates a `doc.width × doc.height` WebGL2 context and compiles/links `GL2_VS`/`GL2_FS` (`backend.ts:56-62, 102-134`) without uploading textures or issuing `drawArrays`, using a GPU context slot solely as a health probe before `drawVideoFrame()`. | **OPEN (P2 — Non-Blocking):** Explicitly documented in Scope Limitation #1; hook `GPUDevice.lost` / `webglcontextlost` or skip idle offscreen GL context allocation when Canvas2D compositing is active. |
+| **M4-F2** | **P2** | `src/app/TelemetryPill.tsx:27, 102, 105` | **Telemetry Pill Shows Static Probe vs Active Downgraded Backend:** `TelemetryPill` calls `detectRenderBackend()` on dialog open (`TelemetryPill.tsx:27`) rather than reading `SceneCompositor.activeBackend`. After a runtime device-loss downgrade, `GPU resets: {snap.gpuDeviceLostCount}` increments accurately (`line 105`), but the backend label (`line 102`) still reflects raw browser capability rather than the active downgraded tier. | **OPEN (P2 — Non-Blocking):** Expose active compositor backend state on `MediaResourceManager` or `app-store` in a future patch if live UI downgrade reflection is desired. |
+| **M4-F3** | **P2** | `tests/unit/m4-compositor-stress.test.ts:65-82, 25-63` | **Synthetic `computeFrameMae` Test & Singleton Counter Leakage:** `verifies visual equivalence MAE <= 3.0` (`lines 65-82`) builds synthetic `Uint8ClampedArray` buffers with hardcoded `±1` LSB deltas rather than rendering a `VideoDoc` across two backends; also, `mediaResourceManager.onGpuDeviceLost(...)` (`lines 37, 39`) mutates the global singleton without `resetAll()` in `afterEach`. | **OPEN (P2 — Non-Blocking):** Acceptable under single-compositor Canvas2D parity (`0.0` actual MAE); add `afterEach(() => mediaResourceManager.resetAll())` for test hygiene. |
+| **M4-F4** | **P2** | `scripts/benchmark-v130.mjs:5-8, 107-131`; `scripts/check-size.js` | **Benchmark Header Comment Mismatch & Tight Bundle Headroom (`6.2 KB`):** `benchmark-v130.mjs` header comments (`lines 5-8`) list 4 workloads (`Star-Alpha`, `4x Lanczos-4`, `64-step DAG`) whereas the script measures 3 kernels (`Canvas2D 720p`, `WebGL2 texImage2D+clear`, mono biquad loop where `chR` at `line 110` is unused) — `BENCHMARK-REPORT.md` itself honestly reports only the 3 measured workloads. Meanwhile `total assets` stands at **`1493.8 KB / 1500 KB`** (`6.2 KB` remaining). | **OPEN (P2 — Non-Blocking):** `BENCHMARK-REPORT.md` makes no unmeasured claims; keep M5 Chrome Extension strictly isolated in `dist-extension/` (`0 KB` added to `dist/`). |
+
+---
+
+### 2. Direct Verification Evidence (`e3ce99b`)
+
+All checks below were executed directly in `c:\Product\ForgeVedio editor\ForgeStudio-1.0.1-Source` on Windows 10 (`v24.2.0` Node / PowerShell):
+
+| Gate | Command | Result | Observed Output Summary |
+| --- | --- | :---: | --- |
+| **Typecheck** | `npm run typecheck` | **PASS** | `tsc -b --pretty` exited `0` (`0` errors). |
+| **Lint** | `npm run lint` | **PASS** | `eslint .` exited `0` (`0` errors, `0` warnings). |
+| **M4 Compositor & Stress Unit Suite** | `npx vitest run tests/unit/m4-compositor-stress.test.ts` | **PASS** | `1` file, `4/4` tests passed (`28 ms`; backend priority chain, simulated WebGPU→WebGL2→Canvas2D device-loss recovery, `computeFrameMae <= 3.0`, 60-frame LRU cap + cancel cleanup + malformed recipe rejection). |
+| **Bundle Size Budget** | `npm run test:size` | **PASS** | `app core`: `361.0 KB / 400 KB`; `vendor-react`: `205.3 KB / 350 KB`; `vendor-ui`: `115.3 KB / 250 KB`; `vendor-media`: `597.0 KB / 800 KB`; `vendor-misc`: `142.8 KB / 200 KB`; `workers`: `34.3 KB / 40 KB`; `total assets`: **`1493.8 KB / 1500 KB`** (`6.2 KB` headroom). |
+| **WCAG 2.2 AA Contrast** | `npm run contrast` | **PASS** | `62` pairs checked, `0` failures. |
+| **Benchmark Reproducibility** | `node scripts/benchmark-v130.mjs` | **PASS** | Reproduced on local hardware (`win32 10.0.19045 x64`, AMD Ryzen 5 2500U, Chromium `159.0.8154.6`, SwiftShader): Canvas2D 720p `p50 = 0 ms / p95 = 0.2 ms` (`max = 146.5 ms`); WebGL2 720p `p50 = 4.9 ms / p95 = 10.1 ms`; Audio biquad 10s @ 48 kHz `p50 = 2.91 ms / p95 = 30.146 ms`. |
+| **Release Polish Inspection** | `package.json`, `THIRD_PARTY_NOTICES.txt`, `CHANGELOG.md` | **PASS** | `package.json` `"version": "1.3.0"`; `public/THIRD_PARTY_NOTICES.txt` updated to `FORGESTUDIO 1.3.0` (MIT + `mediabunny v1.66.5` MPL-2.0 §3.2(a) + `lucide-react` ISC intact); `CHANGELOG.md` `[1.3.0] - 2026-12-10` complete. |
+
+---
+
+### 3. Graft MCP Trace & Architectural Observations (`e3ce99b`)
+
+- **Graph Freshness (`graft_check_freshness`):**
+  - After initial stale notice (`2` files) resolved by Graft auto-refresh (`7` files synced), `graft_check_freshness` confirmed `graph check: OK — the wiring graph is in sync with the code` (`854` nodes pending semantic meaning tier; `graft/manifest.json` absent).
+- **Wiring & Boundary Verification (`graft_find_code`, `graft_trace_calls`, `graft_find_all`):**
+  - **`detectRenderBackend`:** Wired into `TelemetryPill` (`src/app/TelemetryPill.tsx:27`) and `VideoStudio` (`src/features/video-editor/VideoStudio.tsx:263`), with unit coverage in `tests/unit/m4-compositor-stress.test.ts`.
+  - **`SceneCompositor`:** Wired into `VideoStudio` (`VideoStudio.tsx:261, 320`), subscribing to `mediaResourceManager.subscribeDeviceLost` (`backend.ts:78`) and cleanly disposing on unmount (`VideoStudio.tsx:265`).
+  - **Single-Compositor Invariant Preserved:** `graft_trace_calls("drawVideoFrame")` confirms all three render sites (`SceneCompositor.renderFrame` at `backend.ts:168`, `exportVideo` at `export.ts:357`, and `VideoExportDialog` at `VideoStudio.tsx:1693`) execute through the single shared `drawVideoFrame()` engine.
+  - **Pure Engine Boundary Preserved:** `src/engine/render/backend.ts` imports zero React or `src/features/` modules.
+
