@@ -176,8 +176,8 @@ const manifest = {
   description: 'The local-first creative workspace for developers, businesses and creators. Runs in your browser — no account, no uploads. By ForgeGrow AI.',
   start_url: '/',
   display: 'standalone',
-  background_color: '#F8F6EE',
-  theme_color: '#2E3A2F',
+  background_color: '#FAF7F1',
+  theme_color: '#14281D',
   icons: [
     { src: '/icons/favicon-32.png', sizes: '32x32', type: 'image/png' },
     { src: '/icons/favicon-192.png', sizes: '192x192', type: 'image/png' },
