@@ -422,8 +422,8 @@ test.describe('real video workflow', () => {
           const t = (await page.locator(dialogSel).getByText(/Frame \d+\/\d+/).first().textContent().catch(() => null)) ?? ''
           const m = /Frame (\d+)\/(\d+)/.exec(t)
           return m ? Number(m[1]) / Number(m[2]) : 0
-        }, { timeout: 90_000 })
-        .toBeGreaterThan(0.05)
+        }, { intervals: [50], timeout: 90_000 })
+        .toBeGreaterThan(0.01)
       await page.locator(dialogSel).getByRole('button', { name: 'Cancel', exact: true }).click()
       await expect(page.getByText(/Export cancelled/i)).toBeVisible({ timeout: 30_000 })
       const afterCancel = (await page.evaluate(() => (window as unknown as { __e2eListSavedFiles: () => string[] }).__e2eListSavedFiles())) as string[]

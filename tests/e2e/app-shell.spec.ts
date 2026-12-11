@@ -133,6 +133,7 @@ test('responsive 360px: hub + settings', async ({ page }) => {
 test('responsive 360px: image studio with content', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 880 })
   await page.getByRole('button', { name: /Screenshot Annotation/i }).first().click()
+  await expect(page.getByRole('button', { name: /Choose image/i }).first()).toBeVisible({ timeout: 20_000 })
   await page.locator('input[type="file"]').first().setInputFiles({ name: 's.png', type: 'image/png', buffer: fixture('gradient-640x360.png') })
   await expect(page.getByText('Imported 1 file').first()).toBeVisible({ timeout: 20_000 })
   await page.waitForTimeout(800)
@@ -191,6 +192,7 @@ test('video studio timeline and transport fit inside 1280x720 desktop viewport',
   test.setTimeout(90_000)
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.getByRole('button', { name: /Video Studio/i }).first().click()
+  await expect(page.getByRole('button', { name: /Export video/i })).toBeVisible({ timeout: 20_000 })
   await page.locator('input[type="file"][accept*="video"]').first().setInputFiles({
     name: 'clip.mp4',
     type: 'video/mp4',
@@ -206,6 +208,7 @@ test('video studio right inspector scrolls vertically with zero horizontal overf
   test.setTimeout(90_000)
   await page.setViewportSize({ width: 1366, height: 768 })
   await page.getByRole('button', { name: /Video Studio/i }).first().click()
+  await expect(page.getByRole('button', { name: /Export video/i })).toBeVisible({ timeout: 20_000 })
   await page.locator('input[type="file"][accept*="video"]').first().setInputFiles({
     name: 'clip.mp4',
     type: 'video/mp4',
