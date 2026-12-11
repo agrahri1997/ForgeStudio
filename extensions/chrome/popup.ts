@@ -10,6 +10,7 @@ import {
   type StarFinishMode,
 } from '../../src/engine/watermark/star-alpha'
 import type { RawImageData } from '../../src/engine/watermark/inpaint-core'
+import { hasSvgHeader, readImageHeader, type ImageHeader } from '../../src/engine/media/image-preflight'
 
 declare const chrome:
   | {
@@ -26,6 +27,16 @@ declare const chrome:
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
+const RASTER_MIME_KINDS = new Map<string, ImageHeader['kind']>([
+  ['image/png', 'png'],
+  ['image/jpeg', 'jpeg'],
+  ['image/webp', 'webp'],
+])
+
+function exceedsImageLimit({ width, height }: Pick<ImageHeader, 'width' | 'height'>): boolean {
+  return width * height > 40_000_000 || width > 8192 || height > 8192
+}
+
 const themeBtn = $<HTMLButtonElement>('themeToggle')
 const contextBanner = $<HTMLDivElement>('contextBanner')
 const dismissBanner = $<HTMLButtonElement>('dismissBanner')
@@ -34,6 +45,8 @@ const tabOptimize = $<HTMLButtonElement>('tabOptimize')
 const dropZone = $<HTMLElement>('dropZone')
 const fileInput = $<HTMLInputElement>('fileInput')
 const pickBtn = $<HTMLButtonElement>('pickBtn')
+const importStatus = $<HTMLParagraphElement>('importStatus')
+const importHint = importStatus.textContent
 const workspace = $<HTMLElement>('workspace')
 const statusText = $<HTMLSpanElement>('statusText')
 const canvas = $<HTMLCanvasElement>('previewCanvas')
@@ -137,22 +150,35 @@ function recomputeCleaned(): void {
 }
 
 async function loadImageFile(file: File): Promise<void> {
-  if (!file.type.startsWith('image/') || file.size > 50 * 1024 * 1024) {
-    statusText.textContent = 'Unsupported or >50 MB file'
+  const kind = RASTER_MIME_KINDS.get(file.type)
+  if (!kind || file.size > 50 * 1024 * 1024) {
+    importStatus.textContent = 'Choose a PNG, JPEG, or WebP image up to 50 MB'
     return
   }
-  sourceName = file.name.replace(/\.[^.]+$/, '') || 'forgestudio'
-  sourceBytes = file.size
   let bmp: ImageBitmap
   try {
+    const bytes = new Uint8Array(await file.slice(0, 1024).arrayBuffer())
+    if (hasSvgHeader(bytes)) {
+      importStatus.textContent = 'SVG images are unsupported. Choose a PNG, JPEG, or WebP image.'
+      return
+    }
+    const header = await readImageHeader(file)
+    if (header?.kind !== kind) {
+      importStatus.textContent = 'Could not verify the PNG, JPEG, or WebP image header'
+      return
+    }
+    if (exceedsImageLimit(header)) {
+      importStatus.textContent = 'Image exceeds 40 MP / 8192px limit'
+      return
+    }
     bmp = await createImageBitmap(file)
   } catch {
-    statusText.textContent = 'Could not decode image file'
+    importStatus.textContent = 'Could not decode image file'
     return
   }
-  if (bmp.width * bmp.height > 40_000_000 || bmp.width > 8192 || bmp.height > 8192) {
+  if (exceedsImageLimit(bmp)) {
     bmp.close()
-    statusText.textContent = 'Image exceeds 40 MP / 8192px limit'
+    importStatus.textContent = 'Image exceeds 40 MP / 8192px limit'
     return
   }
   const off = document.createElement('canvas')
@@ -162,6 +188,9 @@ async function loadImageFile(file: File): Promise<void> {
   octx.drawImage(bmp, 0, 0)
   bmp.close()
   const img = octx.getImageData(0, 0, off.width, off.height)
+  sourceName = file.name.replace(/\.[^.]+$/, '') || 'forgestudio'
+  sourceBytes = file.size
+  importStatus.textContent = importHint
   originalImg = { width: img.width, height: img.height, data: img.data }
   workspace.classList.remove('hidden')
   recomputeCleaned()
