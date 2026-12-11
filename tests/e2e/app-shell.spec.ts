@@ -97,7 +97,8 @@ test('prefers-reduced-motion disables transitions', async ({ page }) => {
 
 test('data wipe: settings delete-all clears IndexedDB projects', async ({ page }) => {
   await page.getByRole('button', { name: /Screenshot Annotation/i }).first().click()
-  await page.evaluate(() => (document.querySelector('[aria-label="ForgeStudio home"]') as HTMLElement).click())
+  await expect(page.getByRole('button', { name: /Choose image/i }).first()).toBeVisible()
+  await page.getByRole('button', { name: 'Back to project hub' }).click()
   await expect(page.getByText(/No projects yet|updated/i).first()).toBeVisible()
   await page.getByRole('button', { name: /Settings/i }).click()
   await page.getByRole('button', { name: /Delete everything/i }).click()
