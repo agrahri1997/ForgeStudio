@@ -2,7 +2,7 @@
  * ForgeStudio application shell.
  * Official product: ForgeStudio by ForgeGrow AI.
  */
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { useAppStore, routeForKind } from './app-store'
 import { useProjectStore } from './project-store'
 import { TooltipRoot } from '@/design-system/components'
@@ -14,7 +14,18 @@ import { GifMaker } from '@/features/gif-maker/GifMaker'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { StudioHeader } from './StudioHeader'
 import { ErrorBoundary } from './ErrorBoundary'
-import { House, Image as ImageIcon, Clapperboard, Eraser, Film, Settings, ShieldCheck, Sun, Moon, MonitorSmartphone } from 'lucide-react'
+import { TelemetryPill } from './TelemetryPill'
+import { House, Image as ImageIcon, Clapperboard, Eraser, Film, Settings, Sun, Moon, MonitorSmartphone, Command } from 'lucide-react'
+
+const LazyTemplateGallery = lazy(() =>
+  import('@/features/workflows/TemplateGallery').then((m) => ({ default: m.TemplateGalleryModal })),
+)
+const LazyRecipeRunner = lazy(() =>
+  import('@/features/workflows/RecipeRunnerPanel').then((m) => ({ default: m.RecipeRunnerModal })),
+)
+const LazyCommandPalette = lazy(() =>
+  import('@/features/workflows/CommandPalette').then((m) => ({ default: m.CommandPaletteModal })),
+)
 
 export function App() {
   const route = useAppStore((s) => s.route)
@@ -26,6 +37,10 @@ export function App() {
   const project = useProjectStore((s) => s.project)
   const toasts = useAppStore((s) => s.toasts)
   const dismissToast = useAppStore((s) => s.dismissToast)
+  const templatesOpen = useAppStore((s) => s.templatesOpen)
+  const batchRunnerOpen = useAppStore((s) => s.batchRunnerOpen)
+  const paletteOpen = useAppStore((s) => s.paletteOpen)
+  const setPaletteOpen = useAppStore((s) => s.setPaletteOpen)
 
   useEffect(() => {
     initTheme()
@@ -42,8 +57,14 @@ export function App() {
       return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable
     }
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return
       const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        const st = useAppStore.getState()
+        st.setPaletteOpen(!st.paletteOpen)
+        return
+      }
+      if (isTyping(e.target)) return
       if (mod && e.key.toLowerCase() === 'z') {
         const store = useProjectStore.getState()
         if (!store.project) return
@@ -144,12 +165,17 @@ export function App() {
           {inStudio ? <StudioHeader /> : null}
 
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
-            <span
-              className={`badge ${inStudio ? 'hidden lg:inline-flex' : 'hidden md:inline-flex'}`}
-              title="All processing happens in your browser. Your media never leaves this device."
+            <TelemetryPill inStudio={inStudio} />
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Command palette"
+              title="Command palette (Ctrl+K / Cmd+K)"
+              className="hidden items-center gap-1 rounded-lg border px-2 py-1 text-xs sm:inline-flex"
+              style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
             >
-              <ShieldCheck size={12} aria-hidden /> Local &amp; private
-            </span>
+              <Command size={12} aria-hidden /> K
+            </button>
             <div className="flex items-center rounded-lg border" style={{ borderColor: 'var(--border)' }} role="group" aria-label="Theme">
               {(
                 [
@@ -285,6 +311,12 @@ export function App() {
             </button>
           ))}
         </div>
+
+        <Suspense fallback={null}>
+          {templatesOpen ? <LazyTemplateGallery /> : null}
+          {batchRunnerOpen ? <LazyRecipeRunner /> : null}
+          {paletteOpen ? <LazyCommandPalette /> : null}
+        </Suspense>
       </div>
     </TooltipRoot>
   )

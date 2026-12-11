@@ -6,6 +6,7 @@ import type { VideoDoc, VideoClip, Overlay, Caption } from '@/engine/projects/sc
 import { clipAt, clipOpacityAt, activeOverlays, activeCaptions, safeAreas } from './timeline-model'
 import { roundRect } from '@/engine/image/render'
 import { removeWithAlphaMap, type StarAlphaMask, type StarFinishMode } from '@/engine/watermark/star-alpha'
+import { evaluateSpringZoomAt } from '@/engine/scene/graph'
 
 export type FrameSource = CanvasImageSource & {
   width: number
@@ -60,8 +61,16 @@ export function drawVideoFrame(
     const frame = resolveFrame(at.clip, sourceTime)
     if (frame) {
       const opacity = clipOpacityAt(at.clip, t - at.startsAt)
+      const zoom = evaluateSpringZoomAt(doc.springZoomKeyframes, t)
       ctx.save()
       ctx.globalAlpha = opacity
+      if (zoom.scale > 1.0005) {
+        const zfx = W * zoom.focusX
+        const zfy = H * zoom.focusY
+        ctx.translate(zfx, zfy)
+        ctx.scale(zoom.scale, zoom.scale)
+        ctx.translate(-zfx, -zfy)
+      }
       // Transform: center + offset + scale + rotation
       const cx = W / 2 + at.clip.offsetX * W
       const cy = H / 2 + at.clip.offsetY * H

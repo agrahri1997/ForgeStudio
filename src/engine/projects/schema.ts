@@ -218,6 +218,20 @@ export const captionSchema = z.object({
 })
 export type Caption = z.infer<typeof captionSchema>
 
+export const springZoomKeyframeSchema = z.object({
+  id: z.string().min(1),
+  start: z.number().min(0),
+  end: z.number().positive(),
+  /** Normalized focal point (0..1) */
+  focusX: z.number().min(0).max(1),
+  focusY: z.number().min(0).max(1),
+  /** Target magnification multiplier (1.05..3.5) */
+  scale: z.number().min(1).max(3.5),
+  stiffness: z.number().min(40).max(600).default(220),
+  damping: z.number().min(8).max(80).default(24),
+})
+export type SpringZoomKeyframe = z.infer<typeof springZoomKeyframeSchema>
+
 export const videoDocSchema = z.object({
   width: z.number().int().min(16).max(7680),
   height: z.number().int().min(16).max(4320),
@@ -227,6 +241,14 @@ export const videoDocSchema = z.object({
   overlays: z.array(overlaySchema).max(100),
   audioClips: z.array(audioClipSchema).max(100),
   captions: z.array(captionSchema).max(500),
+  /** v1.3.0 spring zoom keyframes & broadcast loudness target */
+  springZoomKeyframes: z.array(springZoomKeyframeSchema).max(100).optional(),
+  audioProfile: z
+    .object({
+      targetLufs: z.number().min(-30).max(-6),
+      maxTruePeakDbtp: z.number().min(-6).max(0),
+    })
+    .optional(),
 })
 export type VideoDoc = z.infer<typeof videoDocSchema>
 

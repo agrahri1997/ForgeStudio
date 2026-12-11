@@ -39,9 +39,10 @@ import { applyInpaintToRegion } from '@/engine/watermark/inpaint-core'
 import { buildAdjustedStarMask, type StarAlphaMask, type StarFinishMode } from '@/engine/watermark/star-alpha'
 import type { InpaintMethod } from '@/engine/watermark/types'
 import type { VideoEncodeTarget } from '@/engine/capabilities'
-import { throwIfCancelled, CancelledError, type CancelToken } from '@/shared/utils'
+import { clamp, throwIfCancelled, CancelledError, type CancelToken } from '@/shared/utils'
 import { openDiskSink, openMemorySink, DEFAULT_MEMORY_CAP, type OutputSink, UserCancelledError } from './output'
 import { verifyOutput, verifyOutputFile } from './verify'
+import { StreamingLoudnessMeter, StreamingTruePeakLimiter } from '@/engine/audio/dsp'
 
 export interface ExportOutputSpec {
   /** Disk-streamed export (File System Access API). */
@@ -473,6 +474,78 @@ export async function exportVideo(
 
 const AUDIO_WINDOW = 10 // seconds
 
+async function renderAudioWindow(
+  doc: VideoDoc,
+  audioSinks: Map<string, AudioBufferSink>,
+  winStart: number,
+  winDur: number,
+  channels: number,
+  sampleRate: number,
+): Promise<{ rendered: AudioBuffer; scheduled: boolean }> {
+  const offline = new OfflineAudioContext(channels, Math.ceil(winDur * sampleRate), sampleRate)
+  let scheduled = false
+
+  let start = 0
+  for (const clip of doc.clips) {
+    const dur = clipDuration(clip)
+    const clipEnd = start + dur
+    if (clipEnd <= winStart || start >= winStart + winDur || clip.muted || clip.volume <= 0) {
+      start = clipEnd
+      continue
+    }
+    const sink = audioSinks.get(clip.assetId)
+    if (sink) {
+      const overlapStart = Math.max(clip.inPoint, clip.inPoint + (winStart - start))
+      const overlapEnd = Math.min(clip.outPoint, clip.inPoint + (winStart + winDur - start))
+      if (overlapEnd > overlapStart) {
+        const segment = await decodeAudioSegment(sink, overlapStart, overlapEnd)
+        if (segment) {
+          scheduleSegment(
+            offline,
+            segment,
+            { volume: clip.volume, fadeIn: clip.fadeIn, fadeOut: clip.fadeOut, muted: clip.muted, clipDur: dur },
+            start,
+            winStart,
+            overlapStart,
+            overlapEnd,
+            clip.inPoint,
+          )
+          scheduled = true
+        }
+      }
+    }
+    start = clipEnd
+  }
+
+  for (const a of doc.audioClips) {
+    if (a.muted || a.volume <= 0) continue
+    const dur = a.outPoint - a.inPoint
+    if (a.offset + dur <= winStart || a.offset >= winStart + winDur) continue
+    const sink = audioSinks.get(a.assetId)
+    if (!sink) continue
+    const overlapStart = Math.max(a.inPoint, a.inPoint + (winStart - a.offset))
+    const overlapEnd = Math.min(a.outPoint, a.inPoint + (winStart + winDur - a.offset))
+    if (overlapEnd <= overlapStart) continue
+    const segment = await decodeAudioSegment(sink, overlapStart, overlapEnd)
+    if (segment) {
+      scheduleSegment(
+        offline,
+        segment,
+        { volume: a.volume, fadeIn: a.fadeIn, fadeOut: a.fadeOut, muted: a.muted, clipDur: dur },
+        a.offset,
+        winStart,
+        overlapStart,
+        overlapEnd,
+        a.inPoint,
+      )
+      scheduled = true
+    }
+  }
+
+  const rendered = await offline.startRendering()
+  return { rendered, scheduled }
+}
+
 async function mixAudioWindows(
   audioSource: AudioBufferSource,
   doc: VideoDoc,
@@ -485,6 +558,35 @@ async function mixAudioWindows(
   const windows = Math.ceil(duration / AUDIO_WINDOW)
   let hasAnyAudio = false
 
+  // Pass 1 (only when BS.1770 normalization is enabled): stream program loudness O(1) RAM
+  let globalGainLin = 1
+  if (doc.audioProfile) {
+    const meter = new StreamingLoudnessMeter(sampleRate)
+    let pass1Scheduled = false
+    for (let w = 0; w < windows; w++) {
+      throwIfCancelled(options.cancelToken)
+      const winStart = w * AUDIO_WINDOW
+      const winDur = Math.min(AUDIO_WINDOW, duration - winStart)
+      if (winDur <= 0) break
+      const { rendered, scheduled } = await renderAudioWindow(doc, audioSinks, winStart, winDur, channels, sampleRate)
+      if (scheduled) {
+        pass1Scheduled = true
+        meter.push(Array.from({ length: rendered.numberOfChannels }, (_, c) => rendered.getChannelData(c)))
+      }
+    }
+    if (pass1Scheduled) {
+      const measured = meter.finalize()
+      if (Number.isFinite(measured.integratedLufs) && measured.integratedLufs >= -65) {
+        const gainDb = clamp(doc.audioProfile.targetLufs - measured.integratedLufs, -24, 24)
+        globalGainLin = Math.pow(10, gainDb / 20)
+      }
+    }
+  }
+
+  const limiter = doc.audioProfile
+    ? new StreamingTruePeakLimiter(sampleRate, doc.audioProfile.maxTruePeakDbtp)
+    : null
+
   for (let w = 0; w < windows; w++) {
     throwIfCancelled(options.cancelToken)
     const winStart = w * AUDIO_WINDOW
@@ -496,56 +598,16 @@ async function mixAudioWindows(
       detail: `Mixing audio ${w + 1}/${windows}`,
     })
 
-    const offline = new OfflineAudioContext(channels, Math.ceil(winDur * sampleRate), sampleRate)
-    let scheduled = false
-
-    // Video clip audio
-    let start = 0
-    for (const clip of doc.clips) {
-      const dur = clipDuration(clip)
-      const clipEnd = start + dur
-      if (clipEnd <= winStart || start >= winStart + winDur || clip.muted || clip.volume <= 0) {
-        start = clipEnd
-        continue
-      }
-      const sink = audioSinks.get(clip.assetId)
-      if (sink) {
-        const overlapStart = Math.max(clip.inPoint, clip.inPoint + (winStart - start))
-        const overlapEnd = Math.min(clip.outPoint, clip.inPoint + (winStart + winDur - start))
-        if (overlapEnd > overlapStart) {
-          const segment = await decodeAudioSegment(sink, overlapStart, overlapEnd)
-          if (segment) {
-            scheduleSegment(offline, segment, { volume: clip.volume, fadeIn: clip.fadeIn, fadeOut: clip.fadeOut, muted: clip.muted, clipDur: dur }, start, winStart, overlapStart, overlapEnd, clip.inPoint)
-            scheduled = true
-            hasAnyAudio = true
-          }
-        }
-      }
-      start = clipEnd
-    }
-
-    // Independent audio clips
-    for (const a of doc.audioClips) {
-      if (a.muted || a.volume <= 0) continue
-      const dur = a.outPoint - a.inPoint
-      if (a.offset + dur <= winStart || a.offset >= winStart + winDur) continue
-      const sink = audioSinks.get(a.assetId)
-      if (!sink) continue
-      const overlapStart = Math.max(a.inPoint, a.inPoint + (winStart - a.offset))
-      const overlapEnd = Math.min(a.outPoint, a.inPoint + (winStart + winDur - a.offset))
-      if (overlapEnd <= overlapStart) continue
-      const segment = await decodeAudioSegment(sink, overlapStart, overlapEnd)
-      if (segment) {
-        scheduleSegment(offline, segment, { volume: a.volume, fadeIn: a.fadeIn, fadeOut: a.fadeOut, muted: a.muted, clipDur: dur }, a.offset, winStart, overlapStart, overlapEnd, a.inPoint)
-        scheduled = true
-        hasAnyAudio = true
-      }
-    }
-
-    const rendered = await offline.startRendering()
+    const { rendered, scheduled } = await renderAudioWindow(doc, audioSinks, winStart, winDur, channels, sampleRate)
     if (!scheduled) {
-      // Digital silence keeps the track gapless and time-aligned.
       silenceBuffer(rendered)
+    } else {
+      hasAnyAudio = true
+      if (limiter) {
+        const chans = Array.from({ length: rendered.numberOfChannels }, (_, c) => new Float32Array(rendered.getChannelData(c)))
+        limiter.processWindow(chans, globalGainLin)
+        for (let c = 0; c < rendered.numberOfChannels; c++) rendered.getChannelData(c).set(chans[c]!)
+      }
     }
     await audioSource.add(rendered)
   }

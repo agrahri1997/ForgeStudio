@@ -4,6 +4,20 @@ All notable changes to ForgeStudio are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-10
+
+### Added
+- **Transactional CommandBus & Media Resource Manager (`src/engine/commands/`, `src/engine/resources/`):** Shared Zod-validated command bus (`previewDiff`, `runTransaction`, atomic state rollback, guaranteed `finally` scratch cleanup, explicit `externalRollback` boundary), LRU bitmap/proxy memory manager (`24` bitmaps / `128 MB` budget), OPFS scratch cleanup, `navigator.storage.estimate()` quota telemetry, and GPU device-loss recovery signals.
+- **Unified Scene Graph v1.0 & Hardened Open Creative Workflow Standard (`src/engine/scene/`, `src/engine/workflows/`):** Declarative schemas (`.fstemplate.json`, `.fsrecipe.json`, `.fsprofile.json`, `.fsreport.json`) with `v0.9 -> v1.0` migration, DAG cycle rejection, XSS/URL/traversal fuzz guards (`4096` max nodes, `16` max depth, `2 MB` max size), 4 editable built-in templates with live hover previews (`TemplateGalleryModal`), deterministic `Visual-to-Code` compiler (`projectToRecipe` / `commandsToRecipe`), and local `Batch Recipe Runner` (`RecipeRunnerModal`) with artifact-verified checkpoint resume & `.fsreport.json` output.
+- **Broadcast-Grade Audio DSP & Pre-Export Media Quality Gate (`src/engine/audio/dsp.ts`, `src/engine/qa/quality-gate.ts`):** Two-pass streaming ITU-R BS.1770-4 K-weighted integrated loudness (`-14 / -16 / -23 LUFS`), continuous 4x Lanczos-4 polyphase oversampled `-1.0 dBTP` true-peak limiter across `10s` export windows, RMS silence detection & non-destructive ripple splitting, decoded audio waveforms, Spring Zoom Keyframes across both preview & export, NLE `J/K/L/S` shortcuts, collapsible inspector, and pre-export black/frozen/clipping/profile QA checks.
+- **Progressive Multi-Backend Compositor (`src/engine/render/backend.ts`):** `WebGL2` (GPU-accelerated textured frame blit) → `Canvas2D` (deterministic fallback) with real `webglcontextlost` device-loss recovery cleanly wired to `SceneCompositor` and clickable live Privacy & Resource Telemetry Pill (`0 external calls`). WGSL WebGPU render passes remain queued for `v1.4`.
+- **Chrome Extension Companion (`extensions/chrome/`, `dist-extension/`):** Decoupled Manifest V3 extension (`activeTab`, `contextMenus`, `downloads`, `storage` only — zero `<all_urls>`) sharing `star-alpha.ts` directly for local visible-mark cleanup, PNG/WebP/JPEG optimize/convert, Light/Midnight Graphite Dark themes, and privacy-preserving context-menu handoff.
+- **Command Palette (`Cmd/Ctrl + K`):** Global quick launcher for Studio routing, templates, batch recipes, and transactional `CommandBus` edits with 1-click Undo.
+
+### Scope Boundaries (`v1.3.0` Live vs `v1.4` Roadmap)
+- Live in `v1.3.0`: Unified Scene Graph v1.0, transactional `CommandBus` (with undo/diff preview for recipe/batch & project-level actions), image/watermark Batch Recipe Runner, BS.1770 loudness + 4× oversampled limiter, sampled-frame Pre-Export QA Gate, `WebGL2 -> Canvas2D` compositor + fallback telemetry, and MV3 Chrome Extension Companion.
+- Queued for `v1.4`: Full per-control studio `CommandBus` migration across all editors, video/GIF multi-file batch recipes, live-video template card hover playback, WGSL WebGPU compute/render passes, bundle lazy-splitting for new studios, and ForgeStudio CLI/SDK.
+
 ## [1.2.0] - 2026-12-10
 
 ### Added

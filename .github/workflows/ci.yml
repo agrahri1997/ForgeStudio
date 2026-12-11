@@ -77,6 +77,9 @@ jobs:
       - name: Generate deterministic media fixtures
         run: npm run fixtures
 
+      - name: Build Chrome Extension Companion
+        run: npm run build:extension
+
       - name: Run E2E suite
         run: npm run test:e2e
 

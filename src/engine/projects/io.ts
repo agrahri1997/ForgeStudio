@@ -23,6 +23,7 @@ import {
 } from '@/engine/storage/db'
 import { extractZipLimited, createZip, jsonEntry, safeEntryName, ZipLimitError, PROJECT_ZIP_LIMITS } from '@/engine/zip/hardened'
 import { isAllowedAssetMime, IMPORT_LIMITS } from '@/engine/media/import'
+import { mediaResourceManager } from '@/engine/resources/manager'
 import { parseImageHeader, hasSvgHeader } from '@/engine/media/image-preflight'
 import { uid } from '@/shared/utils'
 
@@ -81,6 +82,7 @@ export async function deleteProjectCascade(project: Project): Promise<void> {
   }
   const orphans = project.assets.filter((a) => !stillUsed.has(a.id)).map((a) => a.id)
   if (orphans.length > 0) await dbDeleteAssets(orphans)
+  await mediaResourceManager.releaseProjectResources(project.id, orphans)
 }
 
 /* ------------------------------- Heartbeat -------------------------------- */

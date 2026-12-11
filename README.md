@@ -83,6 +83,7 @@
 | **Image Studio** | Crop, rotate/flip, exposure/contrast/saturation/warmth/sharpness/vignette, layered text/shapes/arrows/blur/mosaic, zoom/fit, before/after (`B`), undo/redo (`Ctrl+Z` / `Ctrl+Y`) | Export PNG, JPEG, or WebP verified through `verifyImageBlob()` |
 | **GIF Maker** | Extract frames directly from video clips or import PNG/JPEG/WebP frames, reorder/remove frames, configure delay, loop count, scale, and Bayer dithering | Off-main-thread ES Module Web Worker encoding (`gif.worker.ts`) verified by `verifyOutput()` |
 | **Project Hub &amp; Settings** | IndexedDB persistence (`forgestudio`), crash heartbeat recovery, hardened `.forgestudio.zip` import/export, live WebCodecs capability probes, storage wipe, and offline license notices | Portable `.forgestudio.zip` &amp; `.json` manifests validated against strict Zod schemas |
+| **Chrome Extension Companion** | Decoupled Manifest V3 popup (`extensions/chrome/`) sharing `star-alpha.ts` for 1-click local watermark cleanup, PNG/WebP/JPEG optimize &amp; convert, and privacy-preserving zero-`<all_urls>` context-menu copy/paste workflow | Least-privilege (`activeTab`, `contextMenus`, `downloads`, `storage`), `0` external requests, `ForgeStudio-Chrome-Extension-1.3.0.zip` |
 
 ---
 
@@ -146,7 +147,8 @@ npm run test:size     # Verify production raw-byte bundle size budgets
 npm run test:unit     # Generate ffmpeg test fixtures + run Vitest unit suite
 npm run test:package  # Run deterministic ZIP packaging & SHA-256 verification
 npm run test:e2e      # Build preview & run Playwright Chromium + Firefox E2E suite
-npm run package:zip   # Create deterministic source archive + SHA-256 + manifest
+npm run build:extension # Build isolated MV3 extension -> dist-extension/ + extension ZIP
+npm run package:zip     # Create deterministic source archive + SHA-256 + manifest
 ```
 
 ---
