@@ -10,24 +10,113 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="description" content="ForgeStudio — the local-first creative workspace for developers, businesses and creators. Clean visible marks, edit video, transform images, and create GIFs privately in your browser. By ForgeGrow AI." />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <meta name="description" content="Remove visible Gemini and Veo watermarks locally in your browser with 0 uploads. Free MIT open-source video editor, image studio, GIF maker &amp; Chrome extension by ForgeGrow AI." />
     <meta name="theme-color" content="#14281D" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://studio.forgegrowai.com/" />
-    <meta property="og:title" content="ForgeStudio — Local-first Creative Workspace" />
-    <meta property="og:description" content="Clean supported visible marks, edit video, transform images, and create GIFs — 100% in your browser. Zero uploads. MIT open source." />
+    <meta property="og:title" content="ForgeStudio — Free Gemini Watermark Remover &amp; Local Video Editor" />
+    <meta property="og:description" content="Remove visible Gemini and Veo watermarks locally in your browser with 0 uploads. Free MIT open-source video editor, image studio, GIF maker &amp; Chrome extension by ForgeGrow AI." />
     <meta property="og:image" content="https://studio.forgegrowai.com/icons/social-preview.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="ForgeStudio — Local-first Creative Workspace" />
-    <meta name="twitter:description" content="Clean supported visible marks, edit video, transform images, and create GIFs — 100% in your browser. Zero uploads. MIT open source." />
+    <meta name="twitter:title" content="ForgeStudio — Free Gemini Watermark Remover &amp; Local Video Editor" />
+    <meta name="twitter:description" content="Remove visible Gemini and Veo watermarks locally in your browser with 0 uploads. Free MIT open-source video editor, image studio, GIF maker &amp; Chrome extension by ForgeGrow AI." />
     <meta name="twitter:image" content="https://studio.forgegrowai.com/icons/social-preview.png" />
-    <title>ForgeStudio — Local-first Creative Workspace</title>
+    <title>ForgeStudio — Free Gemini Watermark Remover &amp; Local Video Editor</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://studio.forgegrowai.com/#software",
+            "name": "ForgeStudio",
+            "url": "https://studio.forgegrowai.com/",
+            "applicationCategory": "MultimediaApplication",
+            "operatingSystem": "Web, Chrome, Android, iOS",
+            "softwareVersion": "1.3.1",
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "license": "https://github.com/agrahri1997/ForgeStudio/blob/main/LICENSE",
+            "author": {
+              "@type": "Organization",
+              "name": "ForgeGrow AI",
+              "url": "https://www.forgegrowai.com/"
+            },
+            "description": "Remove visible Gemini and Veo watermarks locally in your browser with 0 uploads. Free MIT open-source video editor, image studio, GIF maker, and Chrome extension.",
+            "featureList": [
+              "Gemini and Veo visible corner watermark removal via optical reverse alpha-blending (images and videos)",
+              "Client-side WebCodecs MP4 and WebM video editing with Spring Zoom keyframes",
+              "ITU-R BS.1770 loudness normalization, 4x true-peak limiter, and RMS silence trimming",
+              "Image annotation, crop/transform studio, and animated GIF maker",
+              "Declarative .fstemplate.json and .fsrecipe.json batch automation workflows",
+              "Installable offline-ready PWA and Manifest V3 Chrome extension"
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://studio.forgegrowai.com/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "How do I remove a Gemini or Veo watermark without uploading my file?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Open ForgeStudio Watermark Studio in your browser, drop your image or video, let the local star-mask solver detect the visible corner mark (or adjust Guided/Manual mode), choose Balanced, Optical, Textured, or Smooth finish, and export locally with zero server uploads."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is ForgeStudio free and private?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. ForgeStudio is MIT open-source and free with no account, watermark, or resolution paywall. All editing, WebCodecs encoding, audio DSP, and cleanup run locally in your browser with 0 uploads and 0 external network requests."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does ForgeStudio remove invisible SynthID or C2PA watermarks?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. ForgeStudio is strictly for authorized cleanup of visible corner marks on media you own or have permission to edit. It never removes or alters invisible SynthID or C2PA provenance signals."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I use ForgeStudio on mobile or as a Chrome extension?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. ForgeStudio installs as a standalone PWA on Android, iOS, and desktop, and includes an isolated 23.6 KB Manifest V3 Chrome extension for 1-click local image watermark cleanup and format conversion."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
     <!-- CSP_META -->
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main>
+        <h1>ForgeStudio — Free Gemini Watermark Remover &amp; Local Video Editor</h1>
+        <p>100% local-first, MIT open-source creative workspace by ForgeGrow AI. Zero uploads, zero accounts, zero external network requests.</p>
+        <ul>
+          <li><strong>Watermark Studio:</strong> Optical reverse alpha-blending for visible Gemini and Veo corner marks on media you own (never removes invisible SynthID or C2PA signals).</li>
+          <li><strong>Video Studio:</strong> Client-side WebCodecs MP4/WebM timeline editing, Spring Zoom keyframes, and ITU-R BS.1770 audio loudness normalization.</li>
+          <li><strong>Image Studio:</strong> Layered annotations, cropping, color adjustments, and lossless PNG/WebP/JPEG export.</li>
+          <li><strong>GIF Maker:</strong> Frame sequencing, timing control, and local animated GIF encoding.</li>
+        </ul>
+        <p>Enable JavaScript to launch ForgeStudio in your browser, or view source at <a href="https://github.com/agrahri1997/ForgeStudio">github.com/agrahri1997/ForgeStudio</a>.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
