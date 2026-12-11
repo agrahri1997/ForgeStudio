@@ -1,17 +1,67 @@
 /**
  * Studio top bar: project name (editable), undo/redo, save state, back to hub.
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useProjectStore } from '@/app/project-store'
 import { useAppStore } from '@/app/app-store'
-import { Tooltip } from '@/design-system/components'
-import { ArrowLeft, Redo2, Save, Undo2, Check, CloudOff, Loader2, TriangleAlert } from 'lucide-react'
+import { Dialog, Tooltip } from '@/design-system/components'
+import { ArrowLeft, Redo2, Save, Undo2, Check, CloudOff, Keyboard, Loader2, TriangleAlert } from 'lucide-react'
 
 const STUDIO_TITLES: Record<string, string> = {
   watermark: 'Watermark Studio',
   video: 'Video Studio',
   image: 'Image Studio',
   gif: 'GIF Maker',
+}
+
+const VIDEO_SHORTCUTS = [
+  ['Space', 'Play or pause'],
+  ['J', 'Step back 0.5 seconds'],
+  ['K', 'Pause'],
+  ['L', 'Step forward 0.5 seconds'],
+  ['S', 'Split at the playhead'],
+  ['Delete / Backspace', 'Remove the selected clip'],
+  ['Ctrl/Cmd + K', 'Open the command palette'],
+  ['Ctrl/Cmd + Z', 'Undo'],
+  ['Ctrl/Cmd + Shift + Z or Ctrl/Cmd + Y', 'Redo'],
+] as const
+
+function VideoShortcutHelp() {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+
+  return <>
+    <Tooltip label="Keyboard shortcuts">
+      <button
+        ref={trigger}
+        type="button"
+        className="topbar-btn flex h-8 w-8 shrink-0 items-center justify-center"
+        aria-label="Keyboard shortcuts"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        <Keyboard size={16} aria-hidden />
+      </button>
+    </Tooltip>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) requestAnimationFrame(() => trigger.current?.focus())
+      }}
+      title="Video Studio keyboard shortcuts"
+      description="Use these shortcuts while editing a video."
+    >
+      <dl className="grid grid-cols-[1fr_1fr] items-baseline gap-x-4 gap-y-2 text-sm">
+        {VIDEO_SHORTCUTS.map(([keys, action]) => (
+          <div key={keys} className="contents">
+            <dt>{action}</dt>
+            <dd><kbd className="text-xs font-semibold">{keys}</kbd></dd>
+          </div>
+        ))}
+      </dl>
+    </Dialog>
+  </>
 }
 
 export function StudioHeader() {
@@ -50,6 +100,7 @@ export function StudioHeader() {
         <span className="truncate text-sm font-semibold" style={{ color: 'var(--topbar-fg)' }}>
           {STUDIO_TITLES[view] ?? 'Studio'}
         </span>
+        {view === 'video' ? <VideoShortcutHelp /> : null}
       </div>
     )
   }
@@ -126,6 +177,7 @@ export function StudioHeader() {
           </button>
         </Tooltip>
       </div>
+      {view === 'video' ? <VideoShortcutHelp /> : null}
       <span className="hidden items-center gap-1.5 text-xs md:inline-flex" style={{ color: saveIndicator.color }} title={saveIndicator.label}>
         {saveIndicator.icon}
         {saveIndicator.label}
