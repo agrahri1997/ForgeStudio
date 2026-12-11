@@ -33,9 +33,14 @@ Legend: ✅ verified by automated test · 👁 verified manually / browser visua
 | prefers-reduced-motion | — | ✅ | transitions collapse |
 | Contrast WCAG 2.2 AA | — | ✅ | `62/62` pairs, light + dark (incl. `border-strong on surface`) |
 | Size budgets | — | ✅ | `7/7` raw budgets unmodified (`total 1260.9 / 1500 KB`) |
-| Open-source notices (`THIRD_PARTY_NOTICES.txt` + MPL-2.0) | — | ✅👁 | Settings link (`1.1.0`) + HTTP `200 OK` verified on same origin |
+| Open-source notices (`THIRD_PARTY_NOTICES.txt` + MPL-2.0) | — | ✅👁 | Settings link (`1.3.0`) + HTTP `200 OK` verified on same origin |
+| Transactional CommandBus & MediaResourceManager (`M1`) | ✅ | ✅ | `command-bus-and-resources.test.ts` (6 tests: previewDiff, rollback, finally scratch, LRU/quota/device-loss) |
+| Open Creative Workflow Standard + Templates + Batch Runner (`M1`–`M2`) | ✅ | ✅ | `workflow-standard.test.ts` (6 fuzz/DAG tests), `m2-workflows.test.ts` (4 tests), `m2-automation.spec.ts` (Chromium+Firefox: TelemetryPill, Templates, Ctrl+K CommandPalette, Batch + Checkpoint Resume, 0 egress) |
+| Timeline v2 + Streaming ITU-R BS.1770 Audio DSP + Pre-Export QA (`M3`) | ✅ | ✅ | `m3-dsp-qa.test.ts` (5 BS.1770/Lanczos-4/RMS/QA tests), `m3-timeline-dsp.spec.ts` (Chromium+Firefox: NLE S/L split, Spring Zoom, -14 LUFS profile, QA check) |
+| Progressive Multi-Backend Compositor (`M4`) | ✅ | — | `m4-compositor-stress.test.ts` (4 backend priority, device-loss fallback, MAE <= 3.0, stress tests) + `BENCHMARK-REPORT.md` |
+| MV3 Chrome Extension Companion (`extensions/chrome/`, `M5`) | ✅ | ✅ | `m5-extension.test.ts` (strict MV3 permissions, CSP, zero eval/fetch audit, ZIP check) + `m5-extension.spec.ts` (Chromium+Firefox popup smoke, Clean+Finish+Auth+Optimize+Light/Dark, 0 egress) |
 
 Browser coverage (reproducible):
-- Chromium (Playwright headless, `43/43` E2E specs pass — WebCodecs video, Image, Watermark image+video, GIF, IDB, FSA picker, rail navigation, `1280×720` Video timeline fit, ForgeSocial CTA).
-- Firefox (Playwright headless, `43/43` E2E specs pass — WebCodecs video w/ Opus-in-MP4 & bounded memory fallback, Image, Watermark, GIF, IDB, rail navigation, `1280×720` Video timeline fit).
+- Chromium (Playwright headless, `48/48` E2E specs pass — WebCodecs video, Image, Watermark image+video, GIF, IDB, FSA picker, Templates/Batch/Palette, Timeline v2/DSP, Chrome Extension popup).
+- Firefox (Playwright headless, `48/48` E2E specs pass — WebCodecs video w/ Opus-in-MP4 & bounded memory fallback, Image, Watermark, GIF, IDB, Templates/Batch/Palette, Timeline v2/DSP, Chrome Extension popup).
 - WebKit 27.2 (Playwright Windows baseline probe on `v1.0.1`: hub, Settings capability detection, Image Studio + GIF Maker worker encode passed with `0` errors; `v1.1.0` macOS/iOS Safari not interactively tested `⚠`).

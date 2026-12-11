@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ForgeStudio Companion</title>
+    <link rel="stylesheet" href="./popup.css" />
+  </head>
+  <body>
+    <div id="app" class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <img src="./icons/brand-mark-64.png" width="22" height="22" alt="" aria-hidden="true" class="logo" />
+          <span class="title">ForgeStudio</span>
+          <span class="badge" title="100% local in Chrome — 0 external uploads">0 external</span>
+        </div>
+        <div class="actions">
+          <button id="themeToggle" type="button" class="icon-btn" aria-label="Toggle light or dark theme" title="Toggle theme">Theme</button>
+          <a href="https://studio.forgegrowai.com/" target="_blank" rel="noopener noreferrer" class="link-btn">Open Web ↗</a>
+        </div>
+      </header>
+
+      <div id="contextBanner" class="banner hidden" role="status">
+        <span>Use <strong>Copy Image</strong> on any page &amp; press <strong>Ctrl+V</strong> here to clean locally (0 remote fetches).</span>
+        <button id="dismissBanner" type="button" class="mini-btn" aria-label="Dismiss hint">×</button>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Extension tool mode">
+        <button id="tabWatermark" type="button" role="tab" aria-selected="true" class="tab active">Watermark Clean</button>
+        <button id="tabOptimize" type="button" role="tab" aria-selected="false" class="tab">Convert &amp; Resize</button>
+      </nav>
+
+      <section id="dropZone" class="dropzone" tabindex="0" aria-label="Drop, paste, or select an image">
+        <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+        <p id="dropTitle" class="drop-title">Drop, Ctrl+V paste, or choose an image</p>
+        <p class="drop-sub">PNG, JPEG, WebP up to 50 MB · 100% offline MIT engine</p>
+        <button id="pickBtn" type="button" class="btn btn-outline">Choose image</button>
+      </section>
+
+      <section id="workspace" class="workspace hidden">
+        <div class="preview-header">
+          <span id="statusText" class="status-pill">Ready</span>
+          <div id="viewToggle" class="seg-group" role="group" aria-label="Preview view">
+            <button type="button" data-view="after" class="seg active">Cleaned</button>
+            <button type="button" data-view="before" class="seg">Original</button>
+            <button type="button" data-view="split" class="seg">Split</button>
+          </div>
+        </div>
+
+        <div class="canvas-wrap">
+          <canvas id="previewCanvas" width="320" height="200" aria-label="Extension preview canvas"></canvas>
+        </div>
+
+        <!-- Watermark panel -->
+        <div id="panelWatermark" class="controls">
+          <div class="row2">
+            <label class="field">
+              <span>Finish</span>
+              <select id="finishSelect" aria-label="Cleanup finish">
+                <option value="balanced" selected>Balanced (Rim polish)</option>
+                <option value="optical">Optical (Text sharp)</option>
+                <option value="textured">Textured</option>
+                <option value="smooth">Smooth</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Target corner</span>
+              <select id="cornerSelect" aria-label="Target corner">
+                <option value="auto" selected>Auto detect</option>
+                <option value="bottom-right">Bottom-right</option>
+                <option value="bottom-left">Bottom-left</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="rights-check">
+            <input id="authCheck" type="checkbox" />
+            <span>I own or have authorization to clean visible marks on this image.</span>
+          </label>
+
+          <p class="notice">
+            Visible pixel cleanup only — invisible provenance signals (SynthID / C2PA) are never removed.
+          </p>
+
+          <div class="download-row">
+            <button id="dlPng" type="button" class="btn btn-primary" disabled>Download PNG</button>
+            <button id="dlWebp" type="button" class="btn btn-outline" disabled>Download WebP</button>
+          </div>
+        </div>
+
+        <!-- Convert & Resize panel -->
+        <div id="panelOptimize" class="controls hidden">
+          <div class="row2">
+            <label class="field">
+              <span>Format</span>
+              <select id="optFormat" aria-label="Output format">
+                <option value="image/webp" selected>WebP</option>
+                <option value="image/png">PNG</option>
+                <option value="image/jpeg">JPEG</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Max width</span>
+              <select id="optMaxWidth" aria-label="Maximum width">
+                <option value="0" selected>Original</option>
+                <option value="1920">1920 px</option>
+                <option value="1280">1280 px</option>
+                <option value="800">800 px</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>Quality: <strong id="qualLabel">90%</strong></span>
+            <input id="optQuality" type="range" min="60" max="100" value="90" />
+          </label>
+          <p id="optStats" class="notice">Ready to convert locally.</p>
+          <button id="dlConvert" type="button" class="btn btn-primary">Download Converted</button>
+        </div>
+      </section>
+    </div>
+    <script type="module" src="./popup.js"></script>
+  </body>
+</html>

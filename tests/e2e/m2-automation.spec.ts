@@ -10,6 +10,14 @@ test.describe('M2: Templates, Batch Recipe Runner, Command Palette & Telemetry P
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
 
+    // Capture Showcase Home Light screenshot cleanly in Chromium
+    if (page.context().browser()?.browserType().name() === 'chromium') {
+      await page.screenshot({ path: 'artifacts/1.3.0/visual/web-hub-light.png' })
+      await page.getByRole('button', { name: 'Dark theme' }).click()
+      await page.screenshot({ path: 'artifacts/1.3.0/visual/web-hub-dark.png' })
+      await page.getByRole('button', { name: 'Light theme' }).click()
+    }
+
     // 1. Live Privacy & Telemetry Pill
     await page.getByRole('button', { name: 'Local & private telemetry' }).click()
     await expect(page.getByText('Local Privacy & Resource Telemetry')).toBeVisible()
