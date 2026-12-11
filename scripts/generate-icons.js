@@ -8,14 +8,17 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { deflateSync } from 'node:zlib'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
-const outDir = join(root, 'public', 'icons')
+const extensionFlag = process.argv.indexOf('--extension')
+const extension = extensionFlag !== -1
+const output = extension ? process.argv[extensionFlag + 1] : undefined
+const outDir = output && !output.startsWith('--') ? resolve(output) : join(root, 'public', 'icons')
 const pwaOnly = process.argv.includes('--pwa')
-if (!process.argv.includes('--force-procedural') && !pwaOnly) {
-  console.log('Custom ForgeStudio brand icons are checked into public/icons/. Pass --pwa to update PWA icons or --force-procedural to regenerate all.')
+if (!process.argv.includes('--force-procedural') && !pwaOnly && !extension) {
+  console.log('Custom ForgeStudio brand icons are checked into public/icons/. Pass --pwa for PWA icons, --extension [directory] for extension icons, or --force-procedural to regenerate the web icons.')
   process.exit(0)
 }
 mkdirSync(outDir, { recursive: true })
@@ -183,6 +186,14 @@ const manifest = {
     { src: '/icons/favicon-192.png', sizes: '192x192', type: 'image/png' },
     { src: '/icons/apple-touch-180.png', sizes: '180x180', type: 'image/png' },
   ],
+}
+
+if (extension) {
+  for (const size of [16, 48, 128]) {
+    writeFileSync(join(outDir, `extension-${size}.png`), renderIcon(size))
+  }
+  console.log('Chrome extension icons generated')
+  process.exit(0)
 }
 
 writeFileSync(join(outDir, 'icon-192.png'), renderIcon(192))

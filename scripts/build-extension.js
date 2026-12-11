@@ -12,6 +12,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const extSrc = join(root, 'extensions', 'chrome')
@@ -52,12 +53,13 @@ for (const asset of ['manifest.json', 'popup.html', 'popup.css']) {
   copyFileSync(join(extSrc, asset), join(outDir, asset))
 }
 
-const iconFiles = ['favicon-32.png', 'brand-mark-64.png', 'favicon-192.png']
+const iconFiles = ['favicon-32.png', 'brand-mark-64.png']
 for (const icon of iconFiles) {
   const src = join(root, 'public', 'icons', icon)
   if (!existsSync(src)) throw new Error(`Missing required brand icon: ${src}`)
   copyFileSync(src, join(outDir, 'icons', icon))
 }
+execFileSync(process.execPath, [join(root, 'scripts', 'generate-icons.js'), '--extension', join(outDir, 'icons')], { stdio: 'inherit' })
 
 // Package store-ready ZIP cleanly with real DEFLATE
 function collectFiles(dir, prefix = '') {
