@@ -143,7 +143,18 @@ async function loadImageFile(file: File): Promise<void> {
   }
   sourceName = file.name.replace(/\.[^.]+$/, '') || 'forgestudio'
   sourceBytes = file.size
-  const bmp = await createImageBitmap(file)
+  let bmp: ImageBitmap
+  try {
+    bmp = await createImageBitmap(file)
+  } catch {
+    statusText.textContent = 'Could not decode image file'
+    return
+  }
+  if (bmp.width * bmp.height > 40_000_000 || bmp.width > 8192 || bmp.height > 8192) {
+    bmp.close()
+    statusText.textContent = 'Image exceeds 40 MP / 8192px limit'
+    return
+  }
   const off = document.createElement('canvas')
   off.width = bmp.width
   off.height = bmp.height
@@ -236,11 +247,12 @@ const switchTab = (next: 'watermark' | 'optimize') => {
   viewToggle.classList.toggle('hidden', next !== 'watermark')
   if (activeTab === 'optimize') {
     previewView = 'before'
+    if (originalImg) statusText.textContent = `${originalImg.width}×${originalImg.height} · Optimize & convert`
     renderPreview()
     void refreshOptimizeStats()
   } else {
     previewView = 'after'
-    renderPreview()
+    recomputeCleaned()
   }
 }
 

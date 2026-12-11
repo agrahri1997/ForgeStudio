@@ -28,5 +28,5 @@ Any unknown operation ID, `file://` or `http(s)://` remote asset URL, `<script>`
 
 ## 3. Resumable Batch Execution Honesty
 
-- Checkpoints record `(recipeHash, itemId, outputSha256, status)` per completed item in IndexedDB/memory batch state.
+- Checkpoints record `(recipeHash, itemId, inputSha256, outputSha256, status)` per completed item in `localStorage` (`LocalStorageCheckpointStore`) / memory (`MemoryCheckpointStore`), keeping IndexedDB stores fixed.
 - Claiming **"Resumed from checkpoint"** is strictly limited to batches using persisted checkpoints with matching `recipeHash` + `inputSha256` verified by idempotent retry tests.

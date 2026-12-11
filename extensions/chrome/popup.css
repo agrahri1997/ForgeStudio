@@ -224,6 +224,7 @@ input[type="range"] {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--fg);
+  accent-color: var(--accent);
 }
 
 .rights-check {

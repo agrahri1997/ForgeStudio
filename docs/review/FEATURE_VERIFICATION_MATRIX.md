@@ -27,12 +27,12 @@ Legend: ✅ verified by automated test · 👁 verified manually / browser visua
 | ZIP security (bomb/ratio/traversal/dup/ZIP64/descriptor/encrypted) | ✅ | — | `zip-hardened.test.ts` (12) + `zip-security.test.ts` (13) incl. `\`/`..`/prototype-key & remaining-total byte caps |
 | Source archive integrity (real DEFLATE, DOS mtimes) | ✅ | ✅ | `package-source.test.ts` 7/7: `unzip -t` + Python `testzip` + DOS year check + SHA-256 + intended-set check |
 | Schema validation (`zod@4.6.7`, `jitless: true`) | ✅ | ✅ | 9 unit cases + `'bottom-left'` preset + strict CSP verified |
-| Privacy (no external requests) | — | ✅✅👁 | asserted on Chromium, Firefox (`86/86`), and zero external requests verified across showcase & `<ForgeSocialCallout />` exports |
+| Privacy (no external requests) | — | ✅✅👁 | asserted on Chromium, Firefox (`96/96`), and zero external requests verified across showcase, extension popup, & `<ForgeSocialCallout />` exports |
 | Responsive 360/390/768/1280/1366/1440 + unlocked studio rail | — | ✅👁 | unlocked rail `Home, Watermark, Video, Image, GIF` (`0` IDB pollution), `@layer components` CSS fix (`48px` mobile header), `1280×720`/`1366×768` Video Studio full timeline visibility |
 | Keyboard shortcuts (`Ctrl+Z/Y`, `Space`, `Delete`, tool keys) | — | ✅ | workflow & rotated-crop specs + dialog guards |
 | prefers-reduced-motion | — | ✅ | transitions collapse |
 | Contrast WCAG 2.2 AA | — | ✅ | `62/62` pairs, light + dark (incl. `border-strong on surface`) |
-| Size budgets | — | ✅ | `7/7` raw budgets unmodified (`total 1260.9 / 1500 KB`) |
+| Size budgets | — | ✅ | `7/7` raw budgets unmodified (`app core 361.0 / 400 KB`, `total 1493.8 / 1500 KB`; Chrome extension isolated in `dist-extension/`) |
 | Open-source notices (`THIRD_PARTY_NOTICES.txt` + MPL-2.0) | — | ✅👁 | Settings link (`1.3.0`) + HTTP `200 OK` verified on same origin |
 | Transactional CommandBus & MediaResourceManager (`M1`) | ✅ | ✅ | `command-bus-and-resources.test.ts` (6 tests: previewDiff, rollback, finally scratch, LRU/quota/device-loss) |
 | Open Creative Workflow Standard + Templates + Batch Runner (`M1`–`M2`) | ✅ | ✅ | `workflow-standard.test.ts` (6 fuzz/DAG tests), `m2-workflows.test.ts` (4 tests), `m2-automation.spec.ts` (Chromium+Firefox: TelemetryPill, Templates, Ctrl+K CommandPalette, Batch + Checkpoint Resume, 0 egress) |

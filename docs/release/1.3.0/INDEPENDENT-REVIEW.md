@@ -214,3 +214,62 @@ All checks below were executed directly in `c:\Product\ForgeVedio editor\ForgeSt
   - **Single-Compositor Invariant Preserved:** `graft_trace_calls("drawVideoFrame")` confirms all three render sites (`SceneCompositor.renderFrame` at `backend.ts:168`, `exportVideo` at `export.ts:357`, and `VideoExportDialog` at `VideoStudio.tsx:1693`) execute through the single shared `drawVideoFrame()` engine.
   - **Pure Engine Boundary Preserved:** `src/engine/render/backend.ts` imports zero React or `src/features/` modules.
 
+
+---
+
+## Milestone 5 (M5 — Decoupled MV3 Chrome Extension Companion & v1.3.0 Final Release Sign-Off)
+
+- **Reviewed Commit:** `857a98b` (`diff e6c1411..857a98b`: `17` files changed, `+1077 / -41`; full release diff `origin/main..857a98b`: `61` files changed, `+7450 / -154`)
+- **Review Date:** 2026-12-11
+- **Milestone 5 Verdict:** **`PASS WITH EXPLICIT LIMITATIONS`**
+- **Final Pre-Preview Release Recommendation (`v1.3.0`):** **`PASS WITH EXPLICIT LIMITATIONS` (`APPROVED` for Vercel Preview deployment & PR review to `main`, subject to `RELEASE-CHECKLIST.md` Founder smoke check of unpacked `dist-extension/` and Vercel Preview URL)**
+
+### Explicit Scope Limitations (M5 & Full `v1.3.0` Release)
+1. **Extension E2E Test Harness (`m5-extension.spec.ts`):** Playwright verifies the compiled `dist-extension/popup.html` + `popup.js` + `popup.css` over `127.0.0.1` in Chromium and Firefox (with `localStorage` / `<a download>` fallback when `chrome.*` extension APIs are absent) rather than launching Chromium with `--load-extension=dist-extension`; live `chrome.contextMenus` / `chrome.action.openPopup` / `chrome.downloads.download` API behavior is verified statically (`background.ts`, `m5-extension.test.ts`) and queued for Founder unpacked extension smoke testing per `RELEASE-CHECKLIST.md:22`.
+2. **Carried-Forward Release Scope (`M1`–`M4`):** Batch Recipe Runner handles image + watermark operations only (`video.*` / `gif.create` fail loudly with guidance); cross-reload batch checkpoint resumes omit raw uncleaned bytes (`"Skipped (hash verified)"`); `SceneCompositor` runs WebGPU/WebGL2 probing, WebGL2 context/shader health checks, and deterministic device-loss fallback while rasterizing via `drawVideoFrame()` (`0.0` Preview=Export divergence); full `186/186` unit and `96/96` E2E gates were run by the orchestrator at `857a98b` (this review pass directly re-ran the full M5, security, typecheck, lint, contrast, size, packaging, and extension E2E gates).
+
+---
+
+### 1. M5 & Release Audit Findings (`857a98b`)
+
+**Summary:** `0` **P0**, `0` **P1**, `4` **P2** findings. Zero MV3 security, privacy, or regression blockers found.
+
+| ID | Severity | Component / Lines | Finding & Technical Evidence | Recommendation / Status |
+| --- | :---: | --- | --- | --- |
+| **M5-F1** | **P2** | `scripts/build-extension.js:25-44` | **Unused Web `public/` Assets Copied into `dist-extension/`:** `bundleEntry()` invokes Vite `build({ configFile: false, root, ... })` without `publicDir: false`, causing Vite's default `public/` copy to place `icons/social-preview.png` (`204,944 B`), `manifest.webmanifest` (`792 B`), `icons/apple-touch-180.png` (`6,472 B`), and `icons/brand-mark-64.webp` (`2,504 B`) into `dist-extension/` (making `ForgeStudio-Chrome-Extension-1.3.0.zip` `232.3 KB` instead of `~25 KB`). Zero security or runtime impact (`dist-extension/` adds `0 KB` to web `dist/`). | **OPEN (P2 — Non-Blocking):** Add `publicDir: false` to `bundleEntry()` before Chrome Web Store upload to slim the ZIP to core extension files + `THIRD_PARTY_NOTICES.txt`. |
+| **M5-F2** | **P2** | `extensions/chrome/popup.ts:139-158, 228-245`; `extensions/chrome/popup.css:219-227` | **Missing Corrupt-Image `try/catch` / Dimension Cap & Minor Popup UI Polish:** `loadImageFile()` checks `file.size <= 50 MB` without catching `createImageBitmap(file)` decode errors or capping pixel count (`40 MP` / `8192px` side). Visually (`extension-popup-dark.png`), switching to `Convert & Resize` leaves `#statusText` showing the previous watermark status (`Sparkle detected (96%) · optical`), and `#optQuality` slider uses browser default blue accent instead of `var(--accent)`. | **OPEN (P2 — Non-Blocking):** Wrap `createImageBitmap` in `try/catch` + enforce `40 MP` cap, hide/update `#statusText` on the Optimize tab, and add `accent-color: var(--accent)` on `input[type="range"]`. |
+| **M5-F3** | **P2** | `docs/review/FEATURE_VERIFICATION_MATRIX.md:30, 35`; `docs/release/1.3.0/WORKFLOW-STANDARD.md:31` | **Stale Figures in Verification Matrix & Checkpoint Storage Label:** `FEATURE_VERIFICATION_MATRIX.md:30, 35` retains older `v1.1.0`/`v1.2.0` numbers (`86/86` privacy assertions and `total 1260.9 / 1500 KB`) while `QA-REPORT.md:14-15` and `RELEASE-CHECKLIST.md:16` accurately reflect `v1.3.0` (`96/96` E2E, `1493.8 / 1500 KB`). `WORKFLOW-STANDARD.md:31` references IndexedDB/memory checkpoints whereas `LocalStorageCheckpointStore` persists hash metadata in `localStorage`. | **OPEN (P2 — Non-Blocking):** Align `FEATURE_VERIFICATION_MATRIX.md` lines 30/35 and `WORKFLOW-STANDARD.md:31` in doc polish. |
+| **M5-F4** | **P2** | `tests/e2e/m5-extension.spec.ts:24-59`; `extensions/chrome/background.ts` | **MV3 Service Worker Not Loaded via `--load-extension` in Playwright:** `m5-extension.spec.ts` tests compiled `dist-extension/` UI over `127.0.0.1`; `chrome.contextMenus` and `chrome.downloads.download` are audited statically and verified via `m5-extension.test.ts`, pending Founder unpacked load in Chromium (`RELEASE-CHECKLIST.md:22`). | **OPEN (P2 — Non-Blocking):** Tracked in `RELEASE-CHECKLIST.md` Founder Follow-Up Action #1. |
+
+---
+
+### 2. Direct Verification Evidence (`857a98b`)
+
+All checks below were executed directly in `c:\Product\ForgeVedio editor\ForgeStudio-1.0.1-Source` on Windows 10 (`Node v24.2.0` / PowerShell):
+
+| Gate | Command | Result | Observed Output Summary |
+| --- | --- | :---: | --- |
+| **Dependency Security** | `npm audit --audit-level=high` | **PASS** | `found 0 vulnerabilities` (zero new runtime dependencies in `v1.3.0`). |
+| **Extension Build & Decoupling** | `npm run build:extension` | **PASS** | Built unpacked `dist-extension/` (`background.js` `791 B`, `popup.js` `26,735 B`) + `ForgeStudio-Chrome-Extension-1.3.0.zip` (`232.3 KB`, `sha256=a78371dac7fd920e...`); `0 KB` added to web `dist/`, excluded by `.gitignore` and `package-source.js`. |
+| **Typecheck** | `npm run typecheck` | **PASS** | `tsc -b --pretty` exited `0` (`0` errors). |
+| **Lint** | `npm run lint` | **PASS** | `eslint .` exited `0` (`0` errors, `0` warnings). |
+| **WCAG 2.2 AA Contrast** | `npm run contrast` | **PASS** | `62` pairs checked, `0` failures (Warm Oat Light + Midnight Graphite Dark). |
+| **Bundle Size Budget** | `npm run test:size` | **PASS** | `app core`: `361.0 / 400 KB`; `vendor-react`: `205.3 / 350 KB`; `vendor-ui`: `115.3 / 250 KB`; `vendor-media`: `597.0 / 800 KB`; `vendor-misc`: `142.8 / 200 KB`; `workers`: `34.3 / 40 KB`; `total assets`: **`1493.8 / 1500 KB`** (`7/7` unmodified budgets). |
+| **M5 Security & Source Packaging Units** | `npx vitest run tests/unit/m5-extension.test.ts tests/unit/package-source.test.ts` | **PASS** | `2` files, `8/8` tests passed (`m5-extension.test.ts` 1/1: MV3 permissions `['activeTab','contextMenus','downloads','storage']`, no `host_permissions`, CSP `script-src 'self'; object-src 'self';`, zero `eval`/`Function`/`fetch('http...')`, `extractZipLimited` verified; `package-source.test.ts` 7/7: `unzip -t`, Python `testzip`, SHA-256, excludes `dist-extension` & `.zip`). |
+| **M5 Extension E2E (Chromium + Firefox)** | `npx playwright test tests/e2e/m5-extension.spec.ts` | **PASS** | `2/2` passed (`3.0s` Chromium + `5.6s` Firefox; `0 external` badge, SynthID/C2PA disclosure, fixture cleanup, rights gate disabled→enabled, Optical finish, Optimize `800×600` size readout, Light/Dark toggle, `0` external requests). |
+| **Compiled JS Static Scan** | `Select-String` on `dist-extension\popup.js`, `background.js` | **PASS** | Zero `eval(`, `new Function`, `fetch(`, `XMLHttpRequest`, `WebSocket`, or `<all_urls>`. Only URL string is `https://studio.forgegrowai.com/` inside user-triggered `chrome.tabs.create` (`background.js`). |
+| **Visual Screenshot Inspection** | `artifacts/1.3.0/visual/*.png` (`web-hub-{light,dark}.png`, `extension-popup-{light,dark}.png`) | **PASS** | Visually inspected all 4 PNGs: Warm Oat Light & Midnight Graphite Dark themes cohesive, balanced grids/cards, crisp contrast, zero overlap/clipping, rights checkbox & SynthID/C2PA notice visible. |
+
+---
+
+### 3. Graft MCP Trace & Final Release Sign-Off (`origin/main..857a98b`)
+
+- **Graph Freshness (`graft_check_freshness`):**
+  - After initial stale report (`41` items) resolved by Graft auto-refresh, `graft_check_freshness` confirmed `graph check: OK — the wiring graph is in sync with the code` (`910` nodes pending semantic meaning tier).
+- **Shared Engine Reuse Confirmed (`graft_find_all`, `graft_trace_calls`):**
+  - **`star-alpha.ts` (`detectImageSparkle`, `removeWithAlphaMap`):** Directly imported by `extensions/chrome/popup.ts:6-11, 125-130`, `src/engine/watermark/process.ts`, `src/workers/watermark.worker.ts`, `src/engine/workflows/recipe-runner.ts`, and `src/engine/video/video-frame.ts` — **zero duplicated watermark solver code**.
+- **Release Integrity & Compatibility (`origin/main..857a98b`):**
+  - `SCHEMA_VERSION = 1` and `forgestudio` IDB stores (`projects`, `assets`, `thumbs`) preserved untouched; `package.json`, `public/THIRD_PARTY_NOTICES.txt`, `CHANGELOG.md`, `QA-REPORT.md`, `RELEASE-CHECKLIST.md`, and `docs/release/1.3.0/*` align at `1.3.0` (with minor `M5-F3` doc-sync note).
+  - **Signed Off:** Ready for Vercel Preview deployment and Founder review prior to merging `feature/forgestudio-1.3.0` → `main`.
+
+

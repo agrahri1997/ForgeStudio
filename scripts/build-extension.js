@@ -25,6 +25,7 @@ async function bundleEntry(entryFile, outFile) {
   await build({
     configFile: false,
     root,
+    publicDir: false,
     logLevel: 'silent',
     resolve: { alias: { '@': join(root, 'src') } },
     build: {
