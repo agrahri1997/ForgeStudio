@@ -23,7 +23,7 @@ test.describe('v1.3.1 Native Mobile PWA & Responsive Shell', () => {
 
       if (vp.width === 390 && page.context().browser()?.browserType().name() === 'chromium') {
         mkdirSync('artifacts/1.3.1/visual', { recursive: true })
-        await page.screenshot({ path: 'artifacts/1.3.1/visual/mobile-hub-light.png' })
+        await page.screenshot({ path: 'artifacts/1.3.1/visual/mobile-hub-light.png', animations: 'disabled' })
       }
 
       const mobileNav = page.getByRole('navigation', { name: 'Mobile navigation' })
@@ -46,9 +46,10 @@ test.describe('v1.3.1 Native Mobile PWA & Responsive Shell', () => {
       expect(overflow).toBeLessThanOrEqual(1)
 
       if (vp.width === 390 && page.context().browser()?.browserType().name() === 'chromium') {
-        await page.screenshot({ path: 'artifacts/1.3.1/visual/mobile-watermark-light.png' })
+        await page.screenshot({ path: 'artifacts/1.3.1/visual/mobile-watermark-light.png', animations: 'disabled' })
         await page.getByRole('button', { name: 'Dark theme' }).click()
-        await page.screenshot({ path: 'artifacts/1.3.1/visual/mobile-watermark-dark.png' })
+        await page.waitForTimeout(180)
+        await page.screenshot({ path: 'artifacts/1.3.1/visual/mobile-watermark-dark.png', animations: 'disabled' })
         await page.getByRole('button', { name: 'Light theme' }).click()
       }
 
@@ -124,9 +125,10 @@ test.describe('v1.3.1 Native Mobile PWA & Responsive Shell', () => {
 
     if (page.context().browser()?.browserType().name() === 'chromium') {
       mkdirSync('artifacts/1.3.1/visual', { recursive: true })
-      await page.screenshot({ path: 'artifacts/1.3.1/visual/desktop-hub-light.png' })
+      await page.screenshot({ path: 'artifacts/1.3.1/visual/desktop-hub-light.png', animations: 'disabled' })
       await page.getByRole('button', { name: 'Dark theme' }).click()
-      await page.screenshot({ path: 'artifacts/1.3.1/visual/desktop-hub-dark.png' })
+      await page.waitForTimeout(180)
+      await page.screenshot({ path: 'artifacts/1.3.1/visual/desktop-hub-dark.png', animations: 'disabled' })
       await page.getByRole('button', { name: 'Light theme' }).click()
     }
 
@@ -145,9 +147,10 @@ test.describe('v1.3.1 Native Mobile PWA & Responsive Shell', () => {
 
     await rail.getByRole('button', { name: 'Watermark' }).click()
     if (page.context().browser()?.browserType().name() === 'chromium') {
-      await page.screenshot({ path: 'artifacts/1.3.1/visual/desktop-watermark-light.png' })
+      await page.screenshot({ path: 'artifacts/1.3.1/visual/desktop-watermark-light.png', animations: 'disabled' })
       await page.getByRole('button', { name: 'Dark theme' }).click()
-      await page.screenshot({ path: 'artifacts/1.3.1/visual/desktop-watermark-dark.png' })
+      await page.waitForTimeout(180)
+      await page.screenshot({ path: 'artifacts/1.3.1/visual/desktop-watermark-dark.png', animations: 'disabled' })
     }
 
     await expectNoExternalRequests(requests)

@@ -6,7 +6,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!assets/|icons/|manifest\\.webmanifest$|THIRD_PARTY_NOTICES\\.txt$).*)",
+      "source": "/((?!assets/|icons/|manifest\\.webmanifest$|sw\\.js$|THIRD_PARTY_NOTICES\\.txt$).*)",
       "destination": "/index.html"
     }
   ],
@@ -78,6 +78,15 @@
     },
     {
       "source": "/manifest.webmanifest",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/sw.js",
       "headers": [
         {
           "key": "Cache-Control",

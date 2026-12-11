@@ -15,7 +15,7 @@ Date: 2026-12-11 · Environment: Windows 10/11 (x64), Node 24.2.0, ffmpeg 9.0.1,
 | Size budgets (raw bytes) | `npm run test:size` | **PASS** — **7/7** unmodified budgets (`app core` 375.1 KB/400, `react` 205.3/350, `ui` 115.5/250, `media` 597.0/800, `misc` 142.8/200, `workers` 34.3/40, `total` 1498.9 KB/1500 KB) |
 | Chrome Extension Companion | `npm run build:extension` | **PASS** — decoupled `dist-extension/` (`0 KB` in web `dist/`) + `ForgeStudio-Chrome-Extension-1.3.1.zip` (`23.6 KB`), MV3 permissions strictly `['activeTab','contextMenus','downloads','storage']` with matching Deep Forest + Oat/Obsidian palette |
 | WCAG 2.2 AA contrast | `npm run contrast` | **PASS** — **74/74** pairs (light + dark, including Deep Forest `--topbar-*` & `--sage`/`--accent-ink` pairs) + Playwright keyboard shortcut & focus audits |
-| Independent Review (`1.3.1`) | `docs/release/1.3.1/INDEPENDENT-REVIEW.md` | Pending read-only independent review & Vercel Preview check |
+| Independent Review (`1.3.1`) | `docs/release/1.3.1/INDEPENDENT-REVIEW.md` | **PASS WITH EXPLICIT LIMITATIONS** (`0` P0, `0` P1; P2 `RV-131-1` dark-transition screenshot capture & `RV-131-2` `/sw.js` headers + `navigate` guard resolved post-review) |
 
 ## Key improvements verified beyond 1.3.0
 
