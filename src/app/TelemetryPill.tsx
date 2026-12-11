@@ -51,11 +51,13 @@ export function TelemetryPill({ inStudio }: { inStudio: boolean }) {
           setSnap(mediaResourceManager.snapshot())
           setOpen(true)
         }}
-        className={`badge cursor-pointer transition-colors hover:opacity-90 ${inStudio ? 'hidden lg:inline-flex' : 'hidden md:inline-flex'}`}
+        className={`topbar-btn cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${inStudio ? 'hidden lg:inline-flex' : 'hidden sm:inline-flex'}`}
+        style={{ background: 'var(--topbar-pill)', borderColor: 'var(--topbar-border)', color: 'var(--topbar-fg)' }}
         title="Inspect live local privacy, memory cache, storage quota, and media backend telemetry"
         aria-label="Local & private telemetry"
       >
-        <ShieldCheck size={12} aria-hidden /> Local &amp; private · 0 external
+        <ShieldCheck size={12} style={{ color: '#86c896' }} aria-hidden />
+        <span>Local &amp; private · 0 external</span>
       </button>
 
       <Dialog
@@ -70,53 +72,26 @@ export function TelemetryPill({ inStudio }: { inStudio: boolean }) {
         }
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-            <div className="flex items-center gap-1.5 text-xs font-semibold">
-              <ShieldCheck size={14} style={{ color: 'var(--success)' }} aria-hidden /> Network Egress
+          {(
+            [
+              [<ShieldCheck key="s" size={14} style={{ color: 'var(--success)' }} aria-hidden />, 'Network Egress', '0 external calls', 'Strict client-only CSP enforced. No analytics or cloud upload.', undefined, undefined],
+              [<Activity key="a" size={14} aria-hidden />, 'Media Memory Cache', `${fmtMb(snap.estimatedBitmapBytes + snap.estimatedProxyBytes)} / ${fmtMb(snap.byteBudget)}`, `${snap.bitmapEntries} bitmaps · ${snap.proxyEntries} proxies · ${snap.opfsScratchCount} scratch`, undefined, undefined],
+              [<HardDrive key="h" size={14} aria-hidden />, 'Browser Storage Quota', quota?.supported ? `${fmtMb(quota.usageBytes)} used` : 'Probing…', quota?.supported ? `${Math.round(quota.ratio * 100)}% of ${fmtMb(quota.quotaBytes)} available` : 'Navigator storage estimate', undefined, undefined],
+              [<Cpu key="c" size={14} aria-hidden />, 'Compute & Encode', `${backend.toUpperCase()} · ${caps?.webCodecs ? 'WebCodecs' : 'Canvas2D'}`, `GPU resets: ${snap.gpuDeviceLostCount} · OPFS: ${caps?.opfs ? 'Yes' : 'Fallback'}`, 'telemetry-backend', 'telemetry-gpu-resets'],
+            ] as const
+          ).map(([icon, title, val, sub, valId, subId]) => (
+            <div key={title} className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
+              <div className="flex items-center gap-1.5 text-xs font-semibold">
+                {icon} {title}
+              </div>
+              <p className="mt-1 text-lg font-semibold" data-testid={valId}>
+                {val}
+              </p>
+              <p className="text-xs" style={{ color: 'var(--muted-foreground)' }} data-testid={subId}>
+                {sub}
+              </p>
             </div>
-            <p className="mt-1 text-lg font-semibold">0 external calls</p>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-              Strict client-only CSP enforced. No analytics or cloud upload.
-            </p>
-          </div>
-
-          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-            <div className="flex items-center gap-1.5 text-xs font-semibold">
-              <Activity size={14} aria-hidden /> Media Memory Cache
-            </div>
-            <p className="mt-1 text-lg font-semibold">
-              {fmtMb(snap.estimatedBitmapBytes + snap.estimatedProxyBytes)} / {fmtMb(snap.byteBudget)}
-            </p>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-              {snap.bitmapEntries} bitmaps · {snap.proxyEntries} proxies · {snap.opfsScratchCount} scratch
-            </p>
-          </div>
-
-          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-            <div className="flex items-center gap-1.5 text-xs font-semibold">
-              <HardDrive size={14} aria-hidden /> Browser Storage Quota
-            </div>
-            <p className="mt-1 text-lg font-semibold">
-              {quota?.supported ? `${fmtMb(quota.usageBytes)} used` : 'Probing…'}
-            </p>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-              {quota?.supported
-                ? `${Math.round(quota.ratio * 100)}% of ${fmtMb(quota.quotaBytes)} available`
-                : 'Navigator storage estimate'}
-            </p>
-          </div>
-
-          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)' }}>
-            <div className="flex items-center gap-1.5 text-xs font-semibold">
-              <Cpu size={14} aria-hidden /> Compute &amp; Encode
-            </div>
-            <p className="mt-1 text-lg font-semibold" data-testid="telemetry-backend">
-              {backend.toUpperCase()} · {caps?.webCodecs ? 'WebCodecs' : 'Canvas2D'}
-            </p>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }} data-testid="telemetry-gpu-resets">
-              GPU resets: {snap.gpuDeviceLostCount} · OPFS: {caps?.opfs ? 'Yes' : 'Fallback'}
-            </p>
-          </div>
+          ))}
         </div>
       </Dialog>
     </>

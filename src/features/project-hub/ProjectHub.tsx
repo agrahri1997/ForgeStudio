@@ -21,8 +21,8 @@ import {
 import { openDb, wipeAllData } from '@/engine/storage/db'
 import { clearBitmapCache } from '@/engine/media/bitmap-cache'
 import { makeClip, makeAudioClip } from '@/engine/video/timeline-model'
-import { releasePreviewMedia } from '@/features/video-editor/VideoStudio'
-import { Button, Dialog, ConfirmDialog, Select, Slider } from '@/design-system/components'
+import { releasePreviewMedia } from '@/features/video-editor/preview-media'
+import { Button, Dialog, ConfirmDialog, Select } from '@/design-system/components'
 import { useImportFiles } from '@/features/import/use-import'
 import { downloadBlob, safeFilename, formatBytes, uid } from '@/shared/utils'
 import {
@@ -48,13 +48,18 @@ import {
 
 type StarterId = (typeof starterWorkflowSchema)['options'][number]
 
-const STARTERS: { id: string; starter: StarterId; kind: ProjectKind; title: string; description: string; icon: typeof ImageIcon }[] = [
-  { id: 'watermark-studio', starter: 'watermark-cleanup', kind: 'watermark', title: 'Watermark Studio', description: 'Clean a visible sparkle or corner mark from media you own or have rights to.', icon: Eraser },
-  { id: 'video-studio', starter: 'product-demo', kind: 'video', title: 'Video Studio', description: 'Trim a screen recording, add titles and callouts, and export MP4/WebM.', icon: Clapperboard },
-  { id: 'image-studio', starter: 'screenshot-annotation', kind: 'image', title: 'Image Studio', description: 'Adjust colors, crop, rotate, and export verified PNG, JPEG, or WebP.', icon: ImageIcon },
-  { id: 'gif-maker', starter: 'readme-gif', kind: 'gif', title: 'GIF Maker', description: 'Combine screenshots or video frames into a lightweight looping GIF.', icon: Film },
+const STUDIOS: { id: string; starter: StarterId; kind: ProjectKind; title: string; subtitle: string; icon: typeof ImageIcon }[] = [
+  { id: 'watermark-studio', starter: 'watermark-cleanup', kind: 'watermark', title: 'Watermark Studio', subtitle: 'Clean visible corner marks cleanly', icon: Eraser },
+  { id: 'video-studio', starter: 'product-demo', kind: 'video', title: 'Video Studio', subtitle: 'Timeline v2, Audio DSP & WebCodecs', icon: Clapperboard },
+  { id: 'image-studio', starter: 'screenshot-annotation', kind: 'image', title: 'Image Studio', subtitle: 'Color, crop, blur & annotations', icon: ImageIcon },
+  { id: 'gif-maker', starter: 'readme-gif', kind: 'gif', title: 'GIF Maker', subtitle: 'Frames or clips to crisp GIFs', icon: Film },
+]
+
+const QUICK_WORKFLOWS: { id: string; starter?: StarterId; kind?: ProjectKind; action?: 'templates' | 'batch'; title: string; description: string; icon: typeof ImageIcon }[] = [
   { id: 'screenshot-annotation', starter: 'screenshot-annotation', kind: 'image', title: 'Screenshot Annotation', description: 'Import a screenshot, add arrows, text and blur, and export a clean PNG.', icon: PenTool },
   { id: 'social-reel', starter: 'social-reel', kind: 'video', title: 'Social-Ready Video', description: 'Pick a 9:16 or 1:1 aspect ratio, add captions, and export platform-ready files.', icon: Sparkles },
+  { id: 'workflow-templates', action: 'templates', title: 'Starter Templates (.fstemplate.json)', description: 'Launch 9:16 Social Vertical, SaaS Spring Zoom, Kinetic Captions & Cards.', icon: Plus },
+  { id: 'workflow-batch', action: 'batch', title: 'Batch Recipes (.fsrecipe.json)', description: 'Run local DAG image & watermark cleanup recipes across dropped files.', icon: FileJson },
 ]
 
 export function ProjectHub() {
@@ -245,53 +250,197 @@ export function ProjectHub() {
           </div>
         ) : null}
 
-        {/* Hero */}
-        <section className="mb-8 grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
-          <div className="min-w-0 lg:col-span-7">
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-              ForgeStudio — Your local-first creative workspace.
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm" style={{ color: 'var(--muted-foreground)' }}>
-              Clean supported visible marks, edit video, transform images, and create GIFs — 100% in your browser.
-              Zero uploads. MIT open source.
-            </p>
-            <div className="mt-5 flex flex-wrap items-center gap-2">
-              <Button
-                variant="primary"
+        {/* Compact App-First Hero */}
+        <section className="panel mb-6 rounded-xl p-5 sm:p-6">
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+            style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
+          >
+            <ShieldCheck size={12} aria-hidden /> 100% On-Device · Zero Uploads
+          </span>
+          <h1 className="mt-2.5 text-2xl font-semibold tracking-tight sm:text-3xl" style={{ color: 'var(--heading)' }}>
+            Your local-first <span className="font-serif-italic" style={{ color: 'var(--accent-strong)' }}>creative studio</span>
+          </h1>
+          <p className="mt-1.5 max-w-2xl text-sm" style={{ color: 'var(--muted-foreground)' }}>
+            Remove visible marks, edit video timelines, transform images, and build GIFs in your browser. MIT open source.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              className="min-h-11"
+              onClick={() => {
+                void useProjectStore.getState().flushSave()
+                navigate({ view: 'watermark' })
+              }}
+            >
+              <Eraser size={15} aria-hidden /> Open Watermark Studio
+            </Button>
+            <Button variant="outline" className="min-h-11" onClick={() => mediaInput.current?.click()}>
+              <Upload size={15} aria-hidden /> Quick Import
+            </Button>
+            <Button variant="outline" small onClick={() => setNewDialog(true)}>
+              <Plus size={14} aria-hidden /> New project
+            </Button>
+            <Button variant="outline" small onClick={() => projectInput.current?.click()}>
+              <FolderOpen size={14} aria-hidden /> Open file
+            </Button>
+            <Button variant="outline" small onClick={() => setTemplatesOpen(true)}>
+              <Sparkles size={14} aria-hidden /> Templates
+            </Button>
+            <Button variant="outline" small onClick={() => setBatchRunnerOpen(true)}>
+              <FileJson size={14} aria-hidden /> Batch recipes
+            </Button>
+            <a
+              href="https://github.com/agrahri1997/ForgeStudio"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-ghost btn-sm"
+            >
+              GitHub <ExternalLink size={13} aria-hidden />
+            </a>
+          </div>
+        </section>
+
+        {/* Studio Launcher Grid (2x2 mobile, 4-col desktop) */}
+        <section aria-label="Studios launcher" className="mb-6">
+          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
+            {STUDIOS.map((s) => (
+              <button
+                key={s.id}
+                className="panel group flex min-h-20 flex-col items-start gap-2 rounded-xl p-3.5 text-left transition-shadow hover:shadow-md active:scale-[0.98]"
                 onClick={() => {
                   void useProjectStore.getState().flushSave()
-                  navigate({ view: 'watermark' })
+                  navigate({ view: s.kind })
                 }}
               >
-                <Eraser size={15} aria-hidden /> Open Watermark Studio
-              </Button>
-              <Button variant="outline" onClick={() => mediaInput.current?.click()}>
-                <Upload size={15} aria-hidden /> Import media
-              </Button>
-              <Button variant="outline" onClick={() => setNewDialog(true)}>
-                <Plus size={15} aria-hidden /> New project
-              </Button>
-              <Button variant="outline" onClick={() => projectInput.current?.click()}>
-                <FolderOpen size={15} aria-hidden /> Open project file
-              </Button>
-              <Button variant="outline" onClick={() => setTemplatesOpen(true)}>
-                <Sparkles size={15} aria-hidden /> Templates
-              </Button>
-              <Button variant="outline" onClick={() => setBatchRunnerOpen(true)}>
-                <FileJson size={15} aria-hidden /> Batch recipes
-              </Button>
-              <a
-                href="https://github.com/agrahri1997/ForgeStudio"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-ghost"
-              >
-                GitHub <ExternalLink size={14} aria-hidden />
-              </a>
-            </div>
+                <span
+                  className="flex h-9 w-9 items-center justify-center rounded-lg"
+                  style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                >
+                  <s.icon size={17} aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold" style={{ color: 'var(--heading)' }}>{s.title}</span>
+                  <span className="mt-0.5 block text-xs" style={{ color: 'var(--muted-foreground)' }}>{s.subtitle}</span>
+                </span>
+              </button>
+            ))}
           </div>
-          <div className="min-w-0 lg:col-span-5">
-            <BeforeAfterShowcase />
+        </section>
+
+        {/* Recent projects (elevated for returning creators) */}
+        <section aria-labelledby="recent-heading" className="mb-6">
+          <h2 id="recent-heading" className="section-title mb-2.5">
+            Recent projects
+          </h2>
+          {projects === null ? (
+            <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+              Loading…
+            </p>
+          ) : projects.length === 0 ? (
+            <div className="panel flex items-center gap-3 p-4 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+              <Clapperboard size={18} aria-hidden />
+              <span>No projects yet. Launch any studio above — your work autosaves locally.</span>
+            </div>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {projects.map((p) => (
+                <li key={p.id} className="panel flex items-center gap-2 p-2.5 sm:gap-3 sm:p-3">
+                  <span
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+                    style={{ background: 'var(--surface-muted)', color: 'var(--muted-foreground)' }}
+                    aria-hidden
+                  >
+                    {p.kind === 'image' ? <ImageIcon size={16} /> : p.kind === 'video' ? <Clapperboard size={16} /> : p.kind === 'gif' ? <Film size={16} /> : <Eraser size={16} />}
+                  </span>
+                  <button className="min-h-11 min-w-0 flex-1 text-left" onClick={() => void handleOpen(p)}>
+                    <span className="block truncate text-sm font-medium">{p.name}</span>
+                    <span className="block text-xs tabular-nums" style={{ color: 'var(--muted-foreground)' }}>
+                      {kindLabel(p.kind)} · {p.assets.length} asset{p.assets.length === 1 ? '' : 's'} · updated {new Date(p.updatedAt).toLocaleString()}
+                    </span>
+                  </button>
+                  <Button
+                    variant="ghost"
+                    iconOnly
+                    className="min-h-11 min-w-11"
+                    aria-label={`Export project ${p.name} as ZIP bundle`}
+                    onClick={async () => {
+                      try {
+                        const store = useProjectStore.getState()
+                        let sourceProject = p
+                        if (store.project?.id === p.id) {
+                          await store.flushSave()
+                          sourceProject = useProjectStore.getState().project ?? p
+                        }
+                        const blob = await exportProjectZip(sourceProject)
+                        downloadBlob(blob, `${safeFilename(sourceProject.name)}-project.zip`)
+                        toast('success', 'Project bundle exported.')
+                      } catch (err) {
+                        toast('error', 'Could not export the project bundle.', err instanceof Error ? err.message : undefined)
+                      }
+                    }}
+                  >
+                    <Download size={15} aria-hidden />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    iconOnly
+                    className="min-h-11 min-w-11"
+                    aria-label={`Export project ${p.name} as portable JSON`}
+                    onClick={() => {
+                      if (p.assets.length > 0) {
+                        toast('info', 'JSON export excludes media.', 'Use the ZIP bundle to include media files.')
+                      }
+                      downloadBlob(new Blob([projectToPortableJson(p)], { type: 'application/json' }), `${safeFilename(p.name)}-project.json`)
+                    }}
+                  >
+                    <FileJson size={15} aria-hidden />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    iconOnly
+                    className="min-h-11 min-w-11"
+                    aria-label={`Delete project ${p.name}`}
+                    onClick={() => setDeleteTarget(p)}
+                  >
+                    <Trash2 size={15} aria-hidden />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* Quick workflows & open standard automation */}
+        <section aria-labelledby="starters-heading" className="mb-6">
+          <h2 id="starters-heading" className="section-title mb-2.5">
+            Start a workflow
+          </h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {QUICK_WORKFLOWS.map((s) => (
+              <button
+                key={s.id}
+                className="panel group flex min-h-16 items-start gap-3 p-3.5 text-left transition-shadow hover:shadow-md"
+                onClick={() => {
+                  if (s.action === 'templates') setTemplatesOpen(true)
+                  else if (s.action === 'batch') setBatchRunnerOpen(true)
+                  else if (s.kind) void handleCreate(s.kind, s.starter)
+                }}
+              >
+                <span
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+                  style={{ background: 'var(--surface-muted)', color: 'var(--accent-ink)' }}
+                >
+                  <s.icon size={17} aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">{s.title}</span>
+                  <span className="mt-0.5 block text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                    {s.description}
+                  </span>
+                </span>
+              </button>
+            ))}
           </div>
         </section>
 
@@ -350,111 +499,6 @@ export function ProjectHub() {
           }}
         />
 
-        {/* Starter workflows */}
-        <section aria-labelledby="starters-heading" className="mb-8">
-          <h2 id="starters-heading" className="section-title mb-3">
-            Start a workflow
-          </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {STARTERS.map((s) => (
-              <button
-                key={s.id}
-                className="panel group flex items-start gap-3 p-4 text-left transition-shadow hover:shadow-md"
-                onClick={() => void handleCreate(s.kind, s.starter)}
-              >
-                <span
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
-                  style={{ background: 'var(--surface-muted)', color: 'var(--accent-strong)' }}
-                >
-                  <s.icon size={17} aria-hidden />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium">{s.title}</span>
-                  <span className="mt-0.5 block text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                    {s.description}
-                  </span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {/* Recent projects */}
-        <section aria-labelledby="recent-heading" className="mb-8">
-          <h2 id="recent-heading" className="section-title mb-3">
-            Recent projects
-          </h2>
-          {projects === null ? (
-            <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
-              Loading…
-            </p>
-          ) : projects.length === 0 ? (
-            <div className="empty-state">
-              <Clapperboard size={22} aria-hidden />
-              <p className="text-sm">No projects yet. Start a workflow above — your work saves automatically to this browser.</p>
-            </div>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {projects.map((p) => (
-                <li key={p.id} className="panel flex items-center gap-3 p-3">
-                  <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
-                    style={{ background: 'var(--surface-muted)', color: 'var(--muted-foreground)' }}
-                    aria-hidden
-                  >
-                    {p.kind === 'image' ? <ImageIcon size={15} /> : p.kind === 'video' ? <Clapperboard size={15} /> : p.kind === 'gif' ? <Film size={15} /> : <Eraser size={15} />}
-                  </span>
-                  <button className="min-w-0 flex-1 text-left" onClick={() => void handleOpen(p)}>
-                    <span className="block truncate text-sm font-medium">{p.name}</span>
-                    <span className="block text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                      {kindLabel(p.kind)} · {p.assets.length} asset{p.assets.length === 1 ? '' : 's'} · updated{' '}
-                      {new Date(p.updatedAt).toLocaleString()}
-                    </span>
-                  </button>
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    aria-label={`Export project ${p.name} as ZIP bundle`}
-                    onClick={async () => {
-                      try {
-                        const store = useProjectStore.getState()
-                        let sourceProject = p
-                        if (store.project?.id === p.id) {
-                          await store.flushSave()
-                          sourceProject = useProjectStore.getState().project ?? p
-                        }
-                        const blob = await exportProjectZip(sourceProject)
-                        downloadBlob(blob, `${safeFilename(sourceProject.name)}-project.zip`)
-                        toast('success', 'Project bundle exported.')
-                      } catch (err) {
-                        toast('error', 'Could not export the project bundle.', err instanceof Error ? err.message : undefined)
-                      }
-                    }}
-                  >
-                    <Download size={14} aria-hidden />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    aria-label={`Export project ${p.name} as portable JSON`}
-                    onClick={() => {
-                      if (p.assets.length > 0) {
-                        toast('info', 'JSON export excludes media.', 'Use the ZIP bundle to include media files.')
-                      }
-                      downloadBlob(new Blob([projectToPortableJson(p)], { type: 'application/json' }), `${safeFilename(p.name)}-project.json`)
-                    }}
-                  >
-                    <FileJson size={14} aria-hidden />
-                  </Button>
-                  <Button variant="ghost" iconOnly aria-label={`Delete project ${p.name}`} onClick={() => setDeleteTarget(p)}>
-                    <Trash2 size={14} aria-hidden />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
         {/* Status strip */}
         <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Environment status">
           <div className="panel p-4">
@@ -462,7 +506,7 @@ export function ProjectHub() {
               <ShieldCheck size={14} aria-hidden style={{ color: 'var(--success)' }} /> Privacy
             </div>
             <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-              100% local processing. No accounts, no uploads, no analytics. Verify it yourself in the browser network tab.
+              100% local processing. No accounts, no uploads, no analytics.
             </p>
           </div>
           <div className="panel p-4">
@@ -509,7 +553,7 @@ export function ProjectHub() {
             <div className="mb-1 flex items-center gap-2 text-sm font-medium">
               <HardDrive size={14} aria-hidden style={{ color: 'var(--warning)' }} /> Local storage
             </div>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+            <p className="text-xs tabular-nums" style={{ color: 'var(--muted-foreground)' }}>
               {storage === null
                 ? 'Checking…'
                 : storage === 'unavailable'
@@ -542,7 +586,7 @@ export function ProjectHub() {
         open={!!deleteTarget}
         onOpenChange={(o) => !o && setDeleteTarget(null)}
         title="Delete project?"
-        message={`"${deleteTarget?.name ?? ''}" and its locally stored media will be permanently deleted from this browser. Your original files on disk are never touched.`}
+        message={`Permanently delete "${deleteTarget?.name ?? ''}" and its local media? Files on disk stay untouched.`}
         confirmLabel="Delete permanently"
         danger
         onConfirm={async () => {
@@ -561,7 +605,7 @@ export function ProjectHub() {
         open={wipeConfirm}
         onOpenChange={setWipeConfirm}
         title="Delete ALL local data?"
-        message="Every project, imported asset and thumbnail stored by ForgeStudio in this browser will be permanently deleted. Files on your disk are not affected. This cannot be undone."
+        message="Permanently delete all ForgeStudio projects, imported assets and thumbnails in this browser? Disk files stay untouched."
         confirmLabel="Delete everything"
         danger
         onConfirm={async () => {
@@ -641,10 +685,10 @@ function NewProjectDialog({
         value={kind}
         onValueChange={(v) => setKind(v)}
         options={[
-          { value: 'image', label: 'Image Studio — photos, screenshots, documentation visuals' },
-          { value: 'video', label: 'Video Studio — timeline editing, product demos, captions' },
-          { value: 'gif', label: 'GIF Maker — README demos from screenshots' },
-          { value: 'watermark', label: 'Watermark Studio — authorized visible-mark cleanup' },
+          { value: 'image', label: 'Image Studio — photos & annotations' },
+          { value: 'video', label: 'Video Studio — timeline, audio & captions' },
+          { value: 'gif', label: 'GIF Maker — README demos from frames' },
+          { value: 'watermark', label: 'Watermark Studio — visible-mark cleanup' },
         ]}
       />
       <div className="mt-3">
@@ -661,132 +705,5 @@ function NewProjectDialog({
         />
       </div>
     </Dialog>
-  )
-}
-
-function BeforeAfterShowcase() {
-  const [split, setSplit] = useState(52)
-
-  return (
-    <div className="panel overflow-hidden p-3" aria-label="Before and after watermark cleanup showcase">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="text-xs font-medium">Visible mark cleanup preview</span>
-        <div className="flex items-center gap-1" role="group" aria-label="Preview mode">
-          <Button variant={split <= 10 ? 'primary' : 'ghost'} small onClick={() => setSplit(0)}>
-            Before
-          </Button>
-          <Button variant={split > 10 && split < 90 ? 'primary' : 'ghost'} small onClick={() => setSplit(52)}>
-            Split
-          </Button>
-          <Button variant={split >= 90 ? 'primary' : 'ghost'} small onClick={() => setSplit(100)}>
-            After
-          </Button>
-        </div>
-      </div>
-
-      <div
-        className="relative aspect-[16/9] w-full overflow-hidden rounded-lg border select-none"
-        style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
-      >
-        {/* Base layer: Original (with visible corner mark) */}
-        <ShowcaseScene showMark />
-
-        {/* Overlay layer: Cleaned locally (clipped from left up to split%) */}
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}
-          aria-hidden
-        >
-          <ShowcaseScene showMark={false} />
-        </div>
-
-        {/* Vertical divider */}
-        <div
-          className="pointer-events-none absolute inset-y-0 w-0.5"
-          style={{ left: `${split}%`, background: 'var(--foreground)' }}
-          aria-hidden
-        >
-          <div
-            className="absolute top-1/2 left-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border text-[10px] font-bold shadow"
-            style={{
-              background: 'var(--surface)',
-              borderColor: 'var(--border-strong)',
-              color: 'var(--foreground)',
-            }}
-          >
-            ↔
-          </div>
-        </div>
-
-        {/* Corner labels */}
-        {split > 18 ? (
-          <span className="badge pointer-events-none absolute top-2 left-2">Cleaned locally</span>
-        ) : null}
-        {split < 82 ? (
-          <span className="badge pointer-events-none absolute top-2 right-2">Before</span>
-        ) : null}
-      </div>
-
-      <div className="mt-2.5 flex items-center gap-3">
-        <span className="text-[11px] font-medium" style={{ color: 'var(--muted-foreground)' }}>
-          Compare
-        </span>
-        <div className="flex-1">
-          <Slider
-            ariaLabel="Before and after comparison split"
-            min={0}
-            max={100}
-            step={1}
-            value={split}
-            onValueChange={setSplit}
-          />
-        </div>
-      </div>
-      <p className="hint mt-1.5">
-        Local pixel reconstruction for visible marks on media you own — does not remove invisible SynthID or C2PA provenance.
-      </p>
-    </div>
-  )
-}
-
-function ShowcaseScene({ showMark }: { showMark: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 400 225"
-      className="h-full w-full"
-      preserveAspectRatio="xMidYMid slice"
-      role="img"
-      aria-label={showMark ? 'Sample image with visible corner mark' : 'Sample image with corner mark cleaned locally'}
-    >
-      <rect width="400" height="225" fill="var(--surface-muted)" />
-      <circle cx="88" cy="64" r="24" fill="var(--accent)" opacity="0.75" />
-      <path d="M0 165 L95 102 L185 152 L285 88 L400 158 L400 225 L0 225 Z" fill="var(--secondary)" opacity="0.45" />
-      <path d="M0 190 L130 132 L245 178 L340 128 L400 168 L400 225 L0 225 Z" fill="var(--primary)" opacity="0.7" />
-      <rect x="24" y="176" width="112" height="10" rx="5" fill="var(--surface)" opacity="0.55" />
-      <rect x="24" y="193" width="74" height="7" rx="3.5" fill="var(--surface)" opacity="0.4" />
-      {showMark ? (
-        <g>
-          <rect
-            x="312"
-            y="168"
-            width="74"
-            height="42"
-            rx="6"
-            fill="var(--surface)"
-            opacity="0.88"
-            stroke="var(--accent-strong)"
-            strokeWidth="1.5"
-            strokeDasharray="4 3"
-          />
-          <path
-            d="M332 181 L334.5 186.5 L340 189 L334.5 191.5 L332 197 L329.5 191.5 L324 189 L329.5 186.5 Z"
-            fill="var(--accent-strong)"
-          />
-          <text x="345" y="193" fontSize="11" fontWeight="600" fill="var(--foreground)">
-            MARK
-          </text>
-        </g>
-      ) : null}
-    </svg>
   )
 }

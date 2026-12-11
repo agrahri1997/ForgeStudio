@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source("..");
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -8,117 +8,118 @@
    ============================================================ */
 
 :root {
-  /* Brand palette (founder-approved) */
-  --brand-forest: #2e3a2f;
-  --brand-sage: #6b7f5b;
-  --brand-sand: #d9c9b2;
-  --brand-terracotta: #c96f4f;
-  --brand-cream: #f8f6ee;
+  /* ForgeGrow Signature + Deep Forest Top Chrome (Light Theme) */
+  --topbar-bg: #14281d;
+  --topbar-fg: #faf7f1;
+  --topbar-muted: #b6c7bc;
+  --topbar-border: rgba(255, 255, 255, 0.12);
+  --topbar-pill: rgba(255, 255, 255, 0.11);
 
-  /* Light theme semantic tokens */
-  --background: #f8f6ee;
-  --surface: #fffcf7;
-  --surface-muted: #efeae0;
-  --surface-hover: #f3eee2;
-  --foreground: #1f2922;
-  --muted-foreground: #566158;
-  --primary: #2e3a2f;
-  --primary-foreground: #f8f6ee;
-  --primary-hover: #3c4b3d;
-  --secondary: #6b7f5b;
-  --secondary-strong: #4e5f44;
-  --secondary-foreground: #f8f6ee;
-  --accent: #c96f4f;
-  --accent-strong: #9e4726;
-  --accent-foreground: #ffffff;
-  --accent-hover: #8a3d20;
-  --border: #d9c9b2;
-  --border-strong: #9a8663;
-  --focus-ring: #2e3a2f;
-  --danger: #b3402a;
+  --background: #faf7f1;
+  --surface: #ffffff;
+  --surface-muted: #f3ede3;
+  --surface-hover: #f5efe6;
+  --canvas-void: #ede6da;
+  --foreground: #26201a;
+  --heading: #14281d;
+  --muted-foreground: #6e6356;
+  --border: #e6ddd0;
+  --border-strong: #8d7e6d;
+
+  --primary: #c7401a;
+  --primary-hover: #bf3d18;
+  --primary-foreground: #fff8f4;
+  --secondary: #14281d;
+  --secondary-strong: #14281d;
+  --secondary-foreground: #faf7f1;
+  --accent: #d94a21;
+  --accent-strong: #a83514;
+  --accent-hover: #8a2c11;
+  --accent-foreground: #fff8f4;
+  --accent-soft: #fbeadf;
+  --accent-ink: #a83514;
+  --sage: #4c5f41;
+  --sage-soft: #e8f0e4;
+
+  --focus-ring: #14281d;
+  --danger: #c82828;
   --danger-foreground: #ffffff;
-  --danger-muted-bg: #fae8e2;
-  --warning: #8a5a00;
-  --warning-muted-bg: #f5e9cf;
-  --success: #2f6b3f;
-  --success-muted-bg: #e3efdf;
-  --info: #2c5f7c;
-  --canvas-void: #e7e0cf;
-  --timeline-track: #f0ead9;
-  --timeline-clip: #5d7050;
-  --timeline-clip-text: #ffffff;
-  --overlay-clip: #b05430;
-  --overlay-clip-text: #ffffff;
-  --audio-clip: #7c6a94;
+  --danger-muted-bg: #fdeaea;
+  --warning: #9e4808;
+  --warning-muted-bg: #fbf1df;
+  --success: #137845;
+  --success-muted-bg: #e8f3ec;
+  --info: #1f5c7a;
+  --timeline-track: #f3ede3;
+  --timeline-clip: #14281d;
+  --timeline-clip-text: #faf7f1;
+  --overlay-clip: #a83514;
+  --overlay-clip-text: #fff8f4;
+  --audio-clip: #5b4875;
   --audio-clip-text: #ffffff;
-  --selection: rgba(201, 111, 79, 0.28);
-  --shadow-color: 42 45 38;
+  --glass-bg: rgba(255, 255, 255, 0.86);
+  --selection: rgba(217, 74, 33, 0.24);
+  --ease-flow: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .dark {
-  /* Midnight Graphite — neutral charcoal surfaces, warm ivory text,
-     champagne highlights, and ForgeGrow copper accents */
-  --background: #111318;
-  --surface: #1f232c;
-  --surface-muted: #181b22;
-  --surface-hover: #2a303c;
-  --foreground: #f1f0ec;
-  --muted-foreground: #a5aab5;
-  --primary: #d5b58c;
-  --primary-foreground: #14161b;
-  --primary-hover: #e2c5a0;
-  --secondary: #4e586b;
-  --secondary-strong: #b8c1d1;
-  --secondary-foreground: #14161b;
-  --accent: #e47c55;
-  --accent-strong: #ef9673;
-  --accent-foreground: #1c100b;
-  --accent-hover: #f5aa8b;
-  --border: #303642;
-  --border-strong: #6d778c;
-  --focus-ring: #d5b58c;
-  --danger: #f2826d;
-  --danger-foreground: #1e0e0b;
-  --danger-muted-bg: #321c1a;
-  --warning: #e5be67;
-  --warning-muted-bg: #302716;
-  --success: #74c69d;
-  --success-muted-bg: #172a22;
-  --info: #8ec5e8;
-  --canvas-void: #0b0d11;
-  --timeline-track: #171a21;
-  --timeline-clip: #cdb088;
-  --timeline-clip-text: #14161b;
-  --overlay-clip: #e38764;
-  --overlay-clip-text: #1c100b;
-  --audio-clip: #969ec9;
-  --audio-clip-text: #11131d;
-  --selection: rgba(213, 181, 140, 0.28);
-  --shadow-color: 0 0 0;
+  /* Warm Obsidian Espresso + Deep Forest Top Anchor (Dark Theme) */
+  --topbar-bg: #0f1f17;
+  --topbar-fg: #f3ede4;
+  --topbar-muted: #9cb2a4;
+  --topbar-border: rgba(255, 255, 255, 0.10);
+  --topbar-pill: rgba(255, 255, 255, 0.09);
+
+  --background: #171310;
+  --surface: #231e19;
+  --surface-muted: #1f1a15;
+  --surface-hover: #2e2720;
+  --canvas-void: #100d0b;
+  --foreground: #f3ede4;
+  --heading: #faf6f0;
+  --muted-foreground: #a79c8c;
+  --border: #38312a;
+  --border-strong: #787064;
+
+  --primary: #ff6b3d;
+  --primary-hover: #ff8259;
+  --primary-foreground: #171310;
+  --secondary: #322b24;
+  --secondary-strong: #e3d6c4;
+  --secondary-foreground: #171310;
+  --accent: #ff6b3d;
+  --accent-strong: #ffa07d;
+  --accent-hover: #ffb499;
+  --accent-foreground: #171310;
+  --accent-soft: #39221a;
+  --accent-ink: #ffa07d;
+  --sage: #86c896;
+  --sage-soft: #1a2d21;
+
+  --focus-ring: #ff8259;
+  --danger: #fca5a5;
+  --danger-foreground: #171310;
+  --danger-muted-bg: #2d1919;
+  --warning: #fcd34d;
+  --warning-muted-bg: #2b2414;
+  --success: #4ade80;
+  --success-muted-bg: #162b1e;
+  --info: #7dd3fc;
+  --timeline-track: #1b1612;
+  --timeline-clip: #86c896;
+  --timeline-clip-text: #100d0b;
+  --overlay-clip: #ffa07d;
+  --overlay-clip-text: #171310;
+  --audio-clip: #a9b2e0;
+  --audio-clip-text: #100d0b;
+  --glass-bg: rgba(35, 30, 25, 0.88);
+  --selection: rgba(255, 107, 61, 0.28);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-surface: var(--surface);
-  --color-surface-muted: var(--surface-muted);
-  --color-surface-hover: var(--surface-hover);
-  --color-foreground: var(--foreground);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-strong: var(--secondary-strong);
-  --color-accent: var(--accent);
-  --color-accent-strong: var(--accent-strong);
-  --color-border: var(--border);
-  --color-border-strong: var(--border-strong);
-  --color-danger: var(--danger);
-  --color-warning: var(--warning);
-  --color-success: var(--success);
-  --color-info: var(--info);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-  --radius-tile: 0.75rem;
+  --font-sans: "Geist Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Fraunces", "Iowan Old Style", Georgia, serif;
+  --font-mono: "Geist Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 /* ============================ Base ============================ */
@@ -126,7 +127,11 @@
 html,
 body,
 #root {
-  height: 100%;
+  height: 100dvh;
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 body {
@@ -150,23 +155,9 @@ body {
   background: var(--selection);
 }
 
-/* Scrollbars — calm and unobtrusive */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
-}
-*::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-*::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-  border-radius: 6px;
-  border: 2px solid transparent;
-  background-clip: content-box;
-}
-*::-webkit-scrollbar-track {
-  background: transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -197,7 +188,10 @@ body {
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background-color 140ms var(--ease-flow), border-color 140ms var(--ease-flow), color 140ms var(--ease-flow), transform 120ms var(--ease-flow);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.96);
 }
 .btn:disabled {
   opacity: 0.55;
@@ -320,31 +314,69 @@ body {
   color: var(--muted-foreground);
 }
 
-/* Tool rail buttons */
+/* Tool rail buttons (Deep Forest Anchor) */
 .rail-btn {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   width: 100%;
-  padding: 0.5rem 0.25rem;
-  border-radius: 0.6rem;
+  padding: 0.55rem 0.25rem;
+  border-radius: 0.65rem;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--muted-foreground);
-  font-size: 0.625rem;
+  color: var(--topbar-muted);
+  font-size: 0.6875rem;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background-color 140ms var(--ease-flow), color 140ms var(--ease-flow), transform 120ms var(--ease-flow);
 }
 .rail-btn:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--foreground);
+  background: var(--topbar-pill);
+  color: var(--topbar-fg);
+}
+.rail-btn:active:not(:disabled) {
+  transform: scale(0.96);
 }
 .rail-btn[data-active="true"] {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
-  color: var(--foreground);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+
+.topbar-btn {
+  color: var(--topbar-fg);
+  border-radius: 0.5rem;
+  transition: background-color 140ms var(--ease-flow), transform 120ms var(--ease-flow);
+}
+.topbar-btn:hover:not(:disabled) {
+  background: var(--topbar-pill);
+}
+.topbar-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.glass-dock {
+  background: var(--glass-bg);
+  backdrop-filter: blur(18px) saturate(1.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+}
+
+.safe-top {
+  padding-top: max(0.35rem, env(safe-area-inset-top));
+}
+
+.safe-bottom {
+  padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+}
+
+.font-serif-italic {
+  font-family: var(--font-serif);
+  font-style: italic;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Inspector rows */
@@ -438,62 +470,19 @@ body {
   font-family: var(--font-mono);
 }
 
-/* Midnight Graphite dark surface & active-state polish */
-.dark .panel {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.03);
-}
-.dark button.panel {
-  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
-}
-.dark button.panel:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-}
+/* Dark mode focus/elevation polish */
 .dark .panel[data-selected="true"] {
   border-color: var(--primary);
-  box-shadow: 0 0 0 1px rgba(213, 181, 140, 0.28), 0 2px 8px rgba(0, 0, 0, 0.36);
-}
-.dark .btn-primary {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
-}
-.dark .btn-outline:hover:not(:disabled) {
-  border-color: var(--muted-foreground);
+  box-shadow: 0 0 0 1px rgba(255, 107, 61, 0.3);
 }
 .dark .input {
   background: var(--surface-muted);
 }
-.dark .input:hover:not(:disabled) {
-  border-color: var(--muted-foreground);
-}
-.dark .rail-btn[data-active="true"] {
-  background: var(--surface-hover);
-  border-color: rgba(213, 181, 140, 0.48);
-  color: var(--foreground);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 3px rgba(0, 0, 0, 0.28);
-}
-.dark .rail-btn[data-active="true"] svg {
-  color: var(--primary);
-}
-.dark .clip-block {
-  border-color: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
-}
-.dark .clip-block:hover {
-  filter: brightness(1.06);
-}
-.dark .clip-block[data-selected="true"] {
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-}
-.dark .empty-state {
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
-}
 .dark [role="dialog"] {
-  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6);
 }
 .dark [role="tab"][data-state="active"] {
   background: var(--surface);
   color: var(--foreground) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 }

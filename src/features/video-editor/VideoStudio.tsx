@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useProjectStore } from '@/app/project-store'
 import { useAppStore } from '@/app/app-store'
 import { ensureStudioProject } from '@/app/ensure-project'
-import type { Project, VideoClip, VideoDoc, Overlay, Caption } from '@/engine/projects/schema'
+import type { VideoClip, VideoDoc, Overlay, Caption } from '@/engine/projects/schema'
 import {
   totalDuration,
   clipDuration,
@@ -26,16 +26,13 @@ import {
 } from '@/engine/video/timeline-model'
 import { drawVideoFrame, type FrameSource } from '@/engine/video/video-frame'
 import { SceneCompositor, detectRenderBackend } from '@/engine/render/backend'
-import type { StarAlphaMask, StarFinishMode } from '@/engine/watermark/star-alpha'
-import { exportVideo, ExportError, preflightExport, type VideoExportResult, type PreflightResult } from '@/engine/video/export'
 import { detectSilenceIntervals, buildNonSilentClips, computeWaveformPeaks } from '@/engine/audio/dsp'
-import { runPreExportQualityGate } from '@/engine/qa/quality-gate'
-import { pickSaveFile, supportsDiskExport, UserCancelledError } from '@/engine/video/output'
 import { getAssetBlob } from '@/engine/projects/io'
+import { getVideoEl, getAudioEl, seekVideo, releasePreviewMedia, previewVideoEntries } from './preview-media'
+import { VideoExportDialog } from './VideoExportDialog'
 import { useImportFiles } from '@/features/import/use-import'
-import { ENCODE_TARGETS, type VideoEncodeTarget, type MediaCapabilities } from '@/engine/capabilities'
-import { uid, clamp, formatDuration, formatBytes, downloadBlob, safeFilename, baseName, CancelledError } from '@/shared/utils'
-import { Button, Tooltip, Select, Slider, Switch, Field, Dialog, Progress, ConfirmDialog, ForgeSocialCallout } from '@/design-system/components'
+import { uid, clamp, formatDuration } from '@/shared/utils'
+import { Button, Tooltip, Select, Slider, Switch, Field, ConfirmDialog, MobileBottomSheet } from '@/design-system/components'
 import {
   Play,
   Pause,
@@ -55,180 +52,17 @@ import {
   Download,
   Volume2,
   VolumeX,
-  Sparkles,
   ChevronLeft,
   ChevronRight,
   X,
   Plus,
   PanelRightClose,
   PanelRightOpen,
-  ShieldCheck,
   ZoomIn,
+  SlidersHorizontal,
 } from 'lucide-react'
-import type { QualityLevel } from 'mediabunny'
 
-/* ------------------------- Video decode cache ------------------------- */
-/** Hidden DOM container for preview media elements (attached, not rendered):
- *  keeps them queryable and uniformly managed by releasePreviewMedia(). */
-function previewMediaContainer(): HTMLElement {
-  let el = document.getElementById('fs-preview-media')
-  if (!el) {
-    el = document.createElement('div')
-    el.id = 'fs-preview-media'
-    el.style.display = 'none'
-    document.body.appendChild(el)
-  }
-  return el
-}
-
-/** One <video> element per unique asset; seek+draw on demand. */
-const videoCache = new Map<string, HTMLVideoElement>()
-
-async function getVideoEl(assetId: string): Promise<HTMLVideoElement | null> {
-  const cached = videoCache.get(assetId)
-  if (cached) return cached
-  const blob = await getAssetBlob(assetId)
-  if (!blob) return null
-  const el = document.createElement('video')
-  previewMediaContainer().appendChild(el)
-  el.src = URL.createObjectURL(blob)
-  el.muted = true
-  el.preload = 'auto'
-  await new Promise<void>((resolve) => {
-    el.onloadeddata = () => resolve()
-    el.onerror = () => resolve()
-    setTimeout(() => resolve(), 8000)
-  })
-  if (el.readyState < 2) {
-    const src = el.src
-    el.pause()
-    el.removeAttribute('src')
-    el.load()
-    if (src) URL.revokeObjectURL(src)
-    el.remove()
-    return null
-  }
-  if (el.videoWidth > 0 && el.videoHeight > 0) {
-    el.width = el.videoWidth
-    el.height = el.videoHeight
-  }
-  if (videoCache.size > 3) {
-    const first = videoCache.keys().next().value
-    if (first !== undefined) {
-      const old = videoCache.get(first)
-      if (old) {
-        const oldSrc = old.src
-        old.pause()
-        old.removeAttribute('src')
-        old.load()
-        if (oldSrc) URL.revokeObjectURL(oldSrc)
-        old.remove()
-      }
-      videoCache.delete(first)
-    }
-  }
-  videoCache.set(assetId, el)
-  return el
-}
-
-/** One <audio> element per unique music/voiceover asset (preview playback). */
-const audioElCache = new Map<string, HTMLAudioElement>()
-
-async function getAudioEl(assetId: string): Promise<HTMLAudioElement | null> {
-  const cached = audioElCache.get(assetId)
-  if (cached) return cached
-  const blob = await getAssetBlob(assetId)
-  if (!blob) return null
-  const el = document.createElement('audio')
-  previewMediaContainer().appendChild(el)
-  el.src = URL.createObjectURL(blob)
-  el.preload = 'auto'
-  el.volume = 1
-  await new Promise<void>((resolve) => {
-    el.onloadeddata = () => resolve()
-    el.onerror = () => resolve()
-    setTimeout(() => resolve(), 8000)
-  })
-  if (el.readyState < 2) {
-    const src = el.src
-    el.pause()
-    el.removeAttribute('src')
-    el.load()
-    if (src) URL.revokeObjectURL(src)
-    el.remove()
-    return null
-  }
-  if (audioElCache.size > 4) {
-    const first = audioElCache.keys().next().value
-    if (first !== undefined) {
-      const old = audioElCache.get(first)
-      if (old) {
-        const oldSrc = old.src
-        old.pause()
-        old.removeAttribute('src')
-        old.load()
-        if (oldSrc) URL.revokeObjectURL(oldSrc)
-        old.remove()
-      }
-      audioElCache.delete(first)
-    }
-  }
-  audioElCache.set(assetId, el)
-  return el
-}
-
-/** Release every media element + object URL this studio created (D10). */
-export function releasePreviewMedia(): void {
-  for (const el of videoCache.values()) {
-    try {
-      const src = el.src
-      el.pause()
-      el.removeAttribute('src')
-      el.load()
-      if (src) URL.revokeObjectURL(src)
-      el.remove()
-    } catch {
-      /* ignore */
-    }
-  }
-  videoCache.clear()
-  for (const el of audioElCache.values()) {
-    try {
-      const src = el.src
-      el.pause()
-      el.removeAttribute('src')
-      el.load()
-      if (src) URL.revokeObjectURL(src)
-      el.remove()
-    } catch {
-      /* ignore */
-    }
-  }
-  audioElCache.clear()
-  document.getElementById('fs-preview-media')?.remove()
-}
-
-async function seekVideo(el: HTMLVideoElement, t: number): Promise<FrameSource | null> {
-  try {
-    if (Math.abs(el.currentTime - t) > 0.02) {
-      await new Promise<void>((resolve) => {
-        const onSeek = () => {
-          el.removeEventListener('seeked', onSeek)
-          resolve()
-        }
-        el.addEventListener('seeked', onSeek)
-        el.currentTime = t
-        setTimeout(() => {
-          el.removeEventListener('seeked', onSeek)
-          resolve()
-        }, 400)
-      })
-    }
-    return el as unknown as FrameSource
-  } catch {
-    return null
-  }
-}
+/* Video decode cache moved to ./preview-media.ts */
 
 export function VideoStudio() {
   const project = useProjectStore((s) => s.project)
@@ -245,6 +79,7 @@ export function VideoStudio() {
   const [showSafeAreas, setShowSafeAreas] = useState(false)
   const [rightTab, setRightTab] = useState<'clip' | 'text' | 'captions' | 'audio'>('clip')
   const [inspectorOpen, setInspectorOpen] = useState(true)
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [, setFrameReady] = useState(0)
@@ -344,7 +179,7 @@ export function VideoStudio() {
       if (!doc) return
       // Active video clip: native play + per-clip volume/fade/mute.
       const at = clipAt(doc.clips, t)
-      for (const [assetId, el] of videoCache) {
+      for (const [assetId, el] of previewVideoEntries()) {
         if (at && at.clip.assetId === assetId) continue
         if (!el.paused) el.pause()
       }
@@ -645,6 +480,40 @@ export function VideoStudio() {
     return () => window.removeEventListener('keydown', onKey)
   }, [duration, selectedClipId, doc, clips.length, handleSplit])
 
+  const inspectorContent = doc ? (
+    <>
+      {rightTab === 'clip' ? <ClipInspector doc={doc} clip={selectedClip} assets={activeProject?.assets ?? []} onUpdate={updateClip} editDoc={editDoc} /> : null}
+      {rightTab === 'text' ? <TextInspector doc={doc} playhead={playhead} duration={duration} editDoc={editDoc} /> : null}
+      {rightTab === 'captions' ? <CaptionsInspector doc={doc} playhead={playhead} duration={duration} editDoc={editDoc} /> : null}
+      {rightTab === 'audio' ? <AudioInspector doc={doc} assets={(activeProject?.assets ?? []).filter((a) => a.kind === 'audio')} duration={duration} editDoc={editDoc} /> : null}
+    </>
+  ) : null
+
+  const renderInspectorTabs = (mobile = false) =>
+    (
+      [
+        ['clip', Video, 'Clip'],
+        ['text', Type, 'Text'],
+        ['captions', Subtitles, 'Captions'],
+        ['audio', Music, 'Audio'],
+      ] as const
+    ).map(([id, Icon, label]) => (
+      <button
+        key={id}
+        type="button"
+        className={`flex min-w-0 flex-1 items-center justify-center gap-1 font-medium text-xs ${mobile ? 'rounded-md py-1.5' : 'rounded-lg border px-1.5 py-2'}`}
+        style={
+          mobile
+            ? { background: rightTab === id ? 'var(--surface)' : 'transparent', color: rightTab === id ? 'var(--heading)' : 'var(--muted-foreground)' }
+            : { background: rightTab === id ? 'var(--accent-soft)' : 'transparent', color: rightTab === id ? 'var(--accent-ink)' : 'var(--muted-foreground)', borderColor: rightTab === id ? 'var(--accent-strong)' : 'transparent' }
+        }
+        onClick={() => setRightTab(id)}
+      >
+        <Icon size={13} aria-hidden />
+        <span>{label}</span>
+      </button>
+    ))
+
   return (
     <div
       className="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -713,55 +582,45 @@ export function VideoStudio() {
             <Trash2 size={14} />
           </Button>
         </Tooltip>
-        <Tooltip label="Move clip left">
-          <Button
-            variant="ghost"
-            iconOnly
-            aria-label="Move clip left"
-            disabled={!doc || !selectedClipId}
-            onClick={() => {
-              const idx = doc?.clips.findIndex((c) => c.id === selectedClipId) ?? -1
-              if (idx > 0) {
-                editDoc(
-                  (d) => {
-                    d.clips = moveClip(d.clips, idx, idx - 1)
-                  },
-                  'Move clip left',
-                )
-              }
-            }}
-          >
-            <ArrowLeft size={14} />
-          </Button>
-        </Tooltip>
-        <Tooltip label="Move clip right">
-          <Button
-            variant="ghost"
-            iconOnly
-            aria-label="Move clip right"
-            disabled={!doc || !selectedClipId}
-            onClick={() => {
-              const idx = doc?.clips.findIndex((c) => c.id === selectedClipId) ?? -1
-              if (doc && idx >= 0 && idx < doc.clips.length - 1) {
-                editDoc(
-                  (d) => {
-                    d.clips = moveClip(d.clips, idx, idx + 1)
-                  },
-                  'Move clip right',
-                )
-              }
-            }}
-          >
-            <ArrowRight size={14} />
-          </Button>
-        </Tooltip>
-        <span className="mx-1 h-5 w-px" style={{ background: 'var(--border)' }} />
-        <label className="flex cursor-pointer items-center gap-1.5 text-xs" style={{ color: 'var(--muted-foreground)' }}>
+        {(
+          [
+            ['Move clip left', ArrowLeft, -1, (idx: number) => idx > 0, 'Move clip left'],
+            ['Move clip right', ArrowRight, 1, (idx: number) => doc && idx >= 0 && idx < doc.clips.length - 1, 'Move clip right'],
+          ] as const
+        ).map(([label, Icon, delta, canMove, msg]) => (
+          <Tooltip key={label} label={label}>
+            <Button
+              variant="ghost"
+              iconOnly
+              aria-label={label}
+              disabled={!doc || !selectedClipId}
+              onClick={() => {
+                const idx = doc?.clips.findIndex((c) => c.id === selectedClipId) ?? -1
+                if (canMove(idx)) {
+                  editDoc((d) => { d.clips = moveClip(d.clips, idx, idx + delta) }, msg)
+                }
+              }}
+            >
+              <Icon size={14} />
+            </Button>
+          </Tooltip>
+        ))}
+        <span className="mx-1 hidden h-5 w-px sm:inline-block" style={{ background: 'var(--border)' }} />
+        <label className="hidden cursor-pointer items-center gap-1.5 text-xs sm:flex" style={{ color: 'var(--muted-foreground)' }}>
           <Switch checked={showSafeAreas} onCheckedChange={setShowSafeAreas} ariaLabel="Show safe areas" disabled={!doc} />
           Safe areas
         </label>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-1.5">
           {validationError ? <span className="badge status-danger">{validationError}</span> : null}
+          <Button
+            variant="outline"
+            small
+            className="lg:hidden"
+            onClick={() => setMobileInspectorOpen(true)}
+            aria-label="Open video inspector"
+          >
+            <SlidersHorizontal size={14} aria-hidden /> Inspector
+          </Button>
           <Button
             variant="ghost"
             iconOnly
@@ -784,20 +643,22 @@ export function VideoStudio() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-hidden">
           <div
             ref={viewportRef}
-            className="flex min-h-[200px] flex-1 items-center justify-center overflow-hidden p-3 lg:min-h-0 lg:p-4"
+            className="flex min-h-56 flex-1 items-center justify-center overflow-hidden p-3 lg:min-h-0 lg:p-4"
             style={{ background: 'var(--canvas-void)' }}
           >
             {clips.length === 0 ? (
-              <div className="empty-state max-w-md" style={{ background: 'var(--surface)' }}>
-                <Clapperboard size={26} aria-hidden style={{ color: 'var(--accent)' }} />
-                <p className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-                  Start your video project
+              <div className="panel flex w-full max-w-md flex-col items-center gap-3 rounded-xl p-6 text-center shadow-sm sm:p-8">
+                <span className="flex h-12 w-12 items-center justify-center rounded-xl" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
+                  <Clapperboard size={24} aria-hidden />
+                </span>
+                <p className="text-lg font-semibold" style={{ color: 'var(--heading)' }}>
+                  Start your <span className="font-serif-italic" style={{ color: 'var(--accent-strong)' }}>video project</span>
                 </p>
                 <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
                   Import a video to preview, trim, edit and export
                 </p>
-                <Button variant="primary" disabled={importing} onClick={() => importInputRef.current?.click()}>
-                  <Upload size={14} aria-hidden /> Import media
+                <Button variant="primary" className="min-h-11 w-full sm:w-auto sm:px-6" disabled={importing} onClick={() => importInputRef.current?.click()}>
+                  <Upload size={15} aria-hidden /> Import media
                 </Button>
                 <p className="hint">
                   MP4, WebM, MOV, MP3 or WAV — processed locally via WebCodecs.
@@ -1039,40 +900,31 @@ export function VideoStudio() {
           </div>
         </div>
 
-        {/* Inspector */}
+        {/* Desktop Inspector (lg+) */}
         {inspectorOpen ? (
           <aside
             aria-label="Video inspector"
-            className="flex w-full shrink-0 flex-col border-t lg:h-full lg:min-h-0 lg:w-80 lg:overflow-hidden lg:border-l lg:border-t-0"
+            className="hidden lg:flex lg:h-full lg:min-h-0 lg:w-80 lg:shrink-0 lg:flex-col lg:overflow-hidden lg:border-l"
             style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
           >
-          <div className="flex shrink-0 gap-1 border-b p-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-            {(
-              [
-                ['clip', Video, 'Clip'],
-                ['text', Type, 'Text'],
-                ['captions', Subtitles, 'Captions'],
-                ['audio', Music, 'Audio'],
-              ] as const
-            ).map(([id, Icon, label]) => (
-              <button key={id} className="rail-btn min-w-0 flex-1 !flex-row !justify-center !gap-1.5 !px-1.5" data-active={rightTab === id} onClick={() => setRightTab(id)}>
-                <Icon size={13} aria-hidden />
-                <span className="text-[11px]">{label}</span>
-              </button>
-            ))}
-          </div>
+            <div className="flex shrink-0 gap-1 border-b p-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+              {renderInspectorTabs(false)}
+            </div>
 
-          <div data-testid="video-inspector-scroll" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-3">
-            {rightTab === 'clip' ? (
-              <ClipInspector doc={doc} clip={selectedClip} assets={activeProject?.assets ?? []} onUpdate={updateClip} editDoc={editDoc} />
-            ) : null}
-            {rightTab === 'text' ? <TextInspector doc={doc} playhead={playhead} duration={duration} editDoc={editDoc} /> : null}
-            {rightTab === 'captions' ? <CaptionsInspector doc={doc} playhead={playhead} duration={duration} editDoc={editDoc} /> : null}
-            {rightTab === 'audio' ? <AudioInspector doc={doc} assets={(activeProject?.assets ?? []).filter((a) => a.kind === 'audio')} duration={duration} editDoc={editDoc} /> : null}
-          </div>
+            <div data-testid="video-inspector-scroll" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-3">
+              {inspectorContent}
+            </div>
           </aside>
         ) : null}
       </div>
+
+      {/* Mobile Inspector Bottom Sheet (<lg) */}
+      <MobileBottomSheet open={mobileInspectorOpen} onOpenChange={setMobileInspectorOpen} title="Video & Audio DSP Inspector">
+        <div className="mb-3 flex gap-1 rounded-lg border p-1" style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}>
+          {renderInspectorTabs(true)}
+        </div>
+        {inspectorContent}
+      </MobileBottomSheet>
 
       <ConfirmDialog
         open={confirmDelete}
@@ -1165,30 +1017,22 @@ function ClipInspector({
       </Field>
       <p className="hint mb-3">Clip length: {formatDuration(dur)}</p>
 
-      <p className="section-title mb-2">Transform</p>
-      <Field label={`Scale ${clip.scale.toFixed(2)}×`}>
-        <Slider value={clip.scale} min={0.05} max={4} step={0.01} ariaLabel="Clip scale" onValueChange={(v) => onUpdate(clip.id, { scale: v }, 'Scale clip')} />
-      </Field>
-      <Field label={`Offset X ${clip.offsetX.toFixed(2)}`}>
-        <Slider value={clip.offsetX} min={-1} max={1} step={0.01} ariaLabel="Clip X offset" onValueChange={(v) => onUpdate(clip.id, { offsetX: v }, 'Move clip')} />
-      </Field>
-      <Field label={`Offset Y ${clip.offsetY.toFixed(2)}`}>
-        <Slider value={clip.offsetY} min={-1} max={1} step={0.01} ariaLabel="Clip Y offset" onValueChange={(v) => onUpdate(clip.id, { offsetY: v }, 'Move clip')} />
-      </Field>
-      <Field label={`Rotation ${Math.round(clip.rotation)}°`}>
-        <Slider value={clip.rotation} min={-180} max={180} step={1} ariaLabel="Clip rotation" onValueChange={(v) => onUpdate(clip.id, { rotation: v }, 'Rotate clip')} />
-      </Field>
-
-      <p className="section-title mb-2">Fades &amp; opacity</p>
-      <Field label={`Fade in ${clip.fadeIn.toFixed(1)}s`}>
-        <Slider value={clip.fadeIn} min={0} max={Math.min(5, dur)} step={0.1} ariaLabel="Fade in" onValueChange={(v) => onUpdate(clip.id, { fadeIn: v }, 'Fade in')} />
-      </Field>
-      <Field label={`Fade out ${clip.fadeOut.toFixed(1)}s`}>
-        <Slider value={clip.fadeOut} min={0} max={Math.min(5, dur)} step={0.1} ariaLabel="Fade out" onValueChange={(v) => onUpdate(clip.id, { fadeOut: v }, 'Fade out')} />
-      </Field>
-      <Field label={`Opacity ${Math.round(clip.opacity * 100)}%`}>
-        <Slider value={clip.opacity} min={0} max={1} step={0.01} ariaLabel="Clip opacity" onValueChange={(v) => onUpdate(clip.id, { opacity: v }, 'Opacity')} />
-      </Field>
+      <p className="section-title mb-2">Transform &amp; fades</p>
+      {(
+        [
+          [`Scale ${clip.scale.toFixed(2)}×`, clip.scale, 0.05, 4, 0.01, 'Clip scale', 'scale', 'Scale clip'],
+          [`Offset X ${clip.offsetX.toFixed(2)}`, clip.offsetX, -1, 1, 0.01, 'Clip X offset', 'offsetX', 'Move clip'],
+          [`Offset Y ${clip.offsetY.toFixed(2)}`, clip.offsetY, -1, 1, 0.01, 'Clip Y offset', 'offsetY', 'Move clip'],
+          [`Rotation ${Math.round(clip.rotation)}°`, clip.rotation, -180, 180, 1, 'Clip rotation', 'rotation', 'Rotate clip'],
+          [`Fade in ${clip.fadeIn.toFixed(1)}s`, clip.fadeIn, 0, Math.min(5, dur), 0.1, 'Fade in', 'fadeIn', 'Fade in'],
+          [`Fade out ${clip.fadeOut.toFixed(1)}s`, clip.fadeOut, 0, Math.min(5, dur), 0.1, 'Fade out', 'fadeOut', 'Fade out'],
+          [`Opacity ${Math.round(clip.opacity * 100)}%`, clip.opacity, 0, 1, 0.01, 'Clip opacity', 'opacity', 'Opacity'],
+        ] as const
+      ).map(([label, value, min, max, step, aria, key, msg]) => (
+        <Field key={key} label={label}>
+          <Slider value={value} min={min} max={max} step={step} ariaLabel={aria} onValueChange={(v) => onUpdate(clip.id, { [key]: v }, msg)} />
+        </Field>
+      ))}
 
       <p className="section-title mb-2">Clip audio</p>
       <div className="inspector-row">
@@ -1595,36 +1439,28 @@ function AudioInspector({
                   </button>
                   <span>offset {formatDuration(a.offset)}</span>
                 </div>
-                <Field label={`Volume ${Math.round(a.volume * 100)}%`}>
-                  <Slider
-                    value={a.volume}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    ariaLabel="Audio volume"
-                    onValueChange={(v) => {
-                      editDoc((d) => {
-                        const t = d.audioClips.find((x) => x.id === a.id)
-                        if (t) t.volume = v
-                      }, 'Audio volume')
-                    }}
-                  />
-                </Field>
-                <Field label={`Position ${a.offset.toFixed(1)}s of ${duration.toFixed(1)}s`}>
-                  <Slider
-                    value={a.offset}
-                    min={0}
-                    max={Math.max(0, duration)}
-                    step={0.05}
-                    ariaLabel="Audio position"
-                    onValueChange={(v) => {
-                      editDoc((d) => {
-                        const t = d.audioClips.find((x) => x.id === a.id)
-                        if (t) t.offset = v
-                      }, 'Move audio')
-                    }}
-                  />
-                </Field>
+                {(
+                  [
+                    [`Volume ${Math.round(a.volume * 100)}%`, a.volume, 0, 1, 0.01, 'Audio volume', 'volume', 'Audio volume'],
+                    [`Position ${a.offset.toFixed(1)}s of ${duration.toFixed(1)}s`, a.offset, 0, Math.max(0, duration), 0.05, 'Audio position', 'offset', 'Move audio'],
+                  ] as const
+                ).map(([label, value, min, max, step, aria, key, msg]) => (
+                  <Field key={key} label={label}>
+                    <Slider
+                      value={value}
+                      min={min}
+                      max={max}
+                      step={step}
+                      ariaLabel={aria}
+                      onValueChange={(v) => {
+                        editDoc((d) => {
+                          const t = d.audioClips.find((x) => x.id === a.id)
+                          if (t) t[key] = v
+                        }, msg)
+                      }}
+                    />
+                  </Field>
+                ))}
               </li>
             )
           })}
@@ -1633,362 +1469,5 @@ function AudioInspector({
         </>
       )}
     </div>
-  )
-}
-
-/* ============================== Export dialog ============================== */
-
-export function VideoExportDialog({
-  project,
-  doc,
-  capabilities,
-  duration,
-  onClose,
-  starMask,
-  starStrength,
-  starFinish,
-  onPreviewFrame,
-  onCompleted,
-}: {
-  project: Project
-  doc: VideoDoc
-  capabilities: MediaCapabilities | null
-  duration: number
-  onClose: () => void
-  starMask?: StarAlphaMask | null
-  starStrength?: number
-  starFinish?: StarFinishMode
-  onPreviewFrame?: (canvas: HTMLCanvasElement | OffscreenCanvas, timeSec: number, frameIdx: number, totalFrames: number) => void
-  onCompleted?: (result: VideoExportResult, target: VideoEncodeTarget) => void
-}) {
-  const toast = useAppStore((s) => s.toast)
-  const [target, setTarget] = useState<VideoEncodeTarget>('mp4-avc')
-  const [quality, setQuality] = useState<QualityLevel>('high')
-  const [includeAudio, setIncludeAudio] = useState(true)
-  const [preset, setPreset] = useState(`${doc.width}x${doc.height}`)
-  const [running, setRunning] = useState(false)
-  const [progress, setProgress] = useState(0)
-  const [phase, setPhase] = useState('')
-  const [bytesSoFar, setBytesSoFar] = useState(0)
-  const [result, setResult] = useState<VideoExportResult | null>(null)
-  const [savedTo, setSavedTo] = useState('')
-  const cancelRef = useRef<{ cancelled: boolean; reason?: string }>({ cancelled: false })
-  const canDisk = supportsDiskExport()
-  const [diskMode, setDiskMode] = useState(canDisk)
-
-  // Audio-codec transparency: the dialog tells the user which audio codec the
-  // export will ACTUALLY use, and warns when MP4 silently carries Opus.
-  // Presets first: the audio-info effect below reads `chosen`, which must
-  // already be declared (no use-before-define).
-  const presets = useMemo(
-    () => [
-      { id: `${doc.width}x${doc.height}`, label: `Canvas (${doc.width}×${doc.height})`, w: doc.width, h: doc.height },
-      ...VIDEO_ASPECTS.filter((a) => a.w !== doc.width || a.h !== doc.height).map((a) => ({
-        id: `${a.w}x${a.h}`,
-        label: `${a.label} (${a.w}×${a.h})`,
-        w: a.w,
-        h: a.h,
-      })),
-    ],
-    [doc.width, doc.height],
-  )
-
-  const chosen = presets.find((p) => p.id === preset) ?? presets[0]!
-
-  const [audioInfo, setAudioInfo] = useState<PreflightResult | null>(null)
-  const [qa, setQa] = useState(() => runPreExportQualityGate(doc))
-
-  useEffect(() => {
-    if (duration <= 0) return
-    let cancelled = false
-    const c = document.createElement('canvas')
-    c.width = 64
-    c.height = 36
-    const ctx = c.getContext('2d')
-    if (!ctx) return
-    void (async () => {
-      const savedTimes = new Map<HTMLVideoElement, number>()
-      const sampleFrames: Uint8ClampedArray[] = []
-      try {
-        for (const frac of [0.1, 0.5, 0.9]) {
-          if (cancelled) return
-          const t = duration * frac
-          const at = clipAt(doc.clips, t)
-          let source: FrameSource | null = null
-          if (at) {
-            const el = await getVideoEl(at.clip.assetId)
-            if (el) {
-              if (!savedTimes.has(el)) savedTimes.set(el, el.currentTime)
-              source = await seekVideo(el, at.clip.inPoint + (t - at.startsAt))
-            }
-          }
-          if (cancelled) return
-          drawVideoFrame(ctx, { ...doc, width: 64, height: 36 }, t, () => source)
-          sampleFrames.push(ctx.getImageData(0, 0, 64, 36).data)
-        }
-        if (!cancelled) {
-          setQa(runPreExportQualityGate(doc, { sampleFrames }))
-        }
-      } finally {
-        for (const [el, prevTime] of savedTimes) {
-          void seekVideo(el, prevTime)
-        }
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [doc, duration])
-  useEffect(() => {
-    let alive = true
-    void preflightExport({
-      target,
-      quality,
-      width: chosen.w,
-      height: chosen.h,
-      fps: doc.fps,
-      includeAudio,
-      audioQuality: 'high',
-    }).then((r) => {
-      if (alive) setAudioInfo(r)
-    })
-    return () => {
-      alive = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- chosen recomputes with preset
-  }, [target, quality, preset, includeAudio, doc.fps])
-
-  useEffect(() => {
-    if (!capabilities) return
-    const best = ENCODE_TARGETS.find((t) => capabilities.videoEncoders[t.id])
-    if (best && !capabilities.videoEncoders[target]) {
-      // Defer to avoid a synchronous state update cascading renders.
-      const t = window.setTimeout(() => setTarget(best.id), 0)
-      return () => window.clearTimeout(t)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [capabilities])
-
-  const run = async () => {
-    setRunning(true)
-    setProgress(0)
-    setResult(null)
-    setSavedTo('')
-    setBytesSoFar(0)
-    cancelRef.current = { cancelled: false }
-    try {
-      let output: Parameters<typeof exportVideo>[2]['output']
-      if (diskMode && canDisk) {
-        const mime = target.startsWith('mp4') ? 'video/mp4' : 'video/webm'
-        const ext = target.startsWith('mp4') ? 'mp4' : 'webm'
-        const suggested = `${safeFilename(baseName(project.name))}-${chosen.w}x${chosen.h}.${ext}`
-        try {
-          const handle = await pickSaveFile(suggested, mime)
-          if (handle) output = { mode: 'disk', handle }
-          else {
-            toast('info', 'Save-file picker unavailable here — exporting in-browser instead (512 MB cap).')
-            output = { mode: 'memory' }
-          }
-        } catch (err) {
-          if (err instanceof UserCancelledError) {
-            toast('info', 'Save cancelled — nothing was written.')
-            return
-          }
-          throw err
-        }
-      }
-      const res = await exportVideo(project, (assetId) => getAssetBlob(assetId), {
-        target,
-        quality,
-        width: chosen.w,
-        height: chosen.h,
-        fps: doc.fps,
-        includeAudio,
-        audioQuality: 'high',
-        starMask,
-        starStrength,
-        starFinish,
-        onPreviewFrame,
-        cancelToken: cancelRef.current,
-        output,
-        onProgress: (p) => {
-          setProgress(p.ratio)
-          setPhase(p.detail ?? p.phase)
-        },
-        onBytes: (b) => setBytesSoFar(b),
-      })
-      setResult(res)
-      onCompleted?.(res, target)
-      if (res.mode === 'disk' && res.handle) {
-        setSavedTo(res.handle.name || 'file')
-        toast('success', `Saved to ${res.handle.name || 'file'} and verified.`, 'The file was re-opened after writing; container, tracks and duration were checked.')
-      } else {
-        toast('success', 'Video exported and verified.', 'Container, tracks and duration were re-checked after encoding.')
-      }
-    } catch (err) {
-      if (err instanceof CancelledError) {
-        toast('info', 'Export cancelled. The partial file was discarded.')
-      } else {
-        toast('error', err instanceof ExportError ? err.message : 'Video export failed unexpectedly.')
-      }
-    } finally {
-      setRunning(false)
-    }
-  }
-
-  const targetOptions = ENCODE_TARGETS.map((t) => ({
-    value: t.id,
-    label: t.label + (capabilities && !capabilities.videoEncoders[t.id] ? ' — unavailable' : ''),
-    disabled: capabilities ? !capabilities.videoEncoders[t.id] : false,
-  }))
-
-  return (
-    <Dialog
-      open
-      onOpenChange={() => {
-        if (!running) onClose()
-      }}
-      title="Export video"
-      description="Frames are composited with the same code as the preview, then verified after writing."
-      wide
-      footer={
-        running ? (
-          <>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                cancelRef.current.cancelled = true
-                cancelRef.current.reason = 'Cancelled by user'
-              }}
-            >
-              Cancel
-            </Button>
-            <Button variant="primary" disabled>
-              <Sparkles size={13} aria-hidden /> {phase}
-            </Button>
-          </>
-        ) : result ? (
-          <>
-            <Button variant="ghost" onClick={onClose}>
-              Close
-            </Button>
-            {result.mode === 'memory' && result.blob ? (
-              <Button
-                variant="primary"
-                onClick={() => {
-                  if (!result.blob) return
-                  const name =
-                    safeFilename(baseName(project.name)) + `-${result.width}x${result.height}.${target.startsWith('mp4') ? 'mp4' : 'webm'}`
-                  downloadBlob(result.blob, name)
-                }}
-              >
-                <Download size={13} aria-hidden /> Save file ({formatBytes(result.bytes)})
-              </Button>
-            ) : (
-              <Button variant="primary" onClick={onClose}>
-                <Download size={13} aria-hidden /> Done — saved to disk
-              </Button>
-            )}
-          </>
-        ) : (
-          <>
-            <Button variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button variant="primary" onClick={() => void run()} disabled={!capabilities?.videoEncoders[target]}>
-              <Download size={13} aria-hidden /> {diskMode && canDisk ? 'Pick file & export' : 'Start export'}
-            </Button>
-          </>
-        )
-      }
-    >
-      {running ? (
-        <div>
-          <Progress value={progress} ariaLabel="Export progress" />
-          <p className="mt-2 text-sm" style={{ color: 'var(--muted-foreground)' }}>
-            {phase} — {Math.round(progress * 100)}%{bytesSoFar > 0 ? ` · ${formatBytes(bytesSoFar)} written` : ''}
-          </p>
-          <p className="hint mt-1">Cancelling is safe — the partial file is discarded and nothing broken is delivered.</p>
-        </div>
-      ) : result ? (
-        <div className="flex flex-col gap-2 text-sm">
-          <p className="status-success font-medium">
-            {result.mode === 'disk' ? `✓ Saved as “${savedTo}” and verified.` : '✓ Verified export.'}{' '}
-            {result.videoCodec.toUpperCase()} video{result.audioCodec ? ` + ${result.audioCodec.toUpperCase()} audio` : ''},{' '}
-            {formatDuration(result.duration)}, {result.frameCount} frames, {result.width}×{result.height}, {formatBytes(result.bytes)}.
-          </p>
-          <p className="hint">The file was re-opened and decoded after writing to confirm it is valid.</p>
-          <ForgeSocialCallout />
-        </div>
-      ) : (
-        <div>
-          <Field label="Format">
-            <Select value={target} onValueChange={setTarget} options={targetOptions} ariaLabel="Export format" />
-          </Field>
-          <p className="hint -mt-2 mb-3">{ENCODE_TARGETS.find((t) => t.id === target)?.description}</p>
-          <Field label="Resolution">
-            <Select value={preset} onValueChange={setPreset} options={presets.map((p) => ({ value: p.id, label: p.label }))} ariaLabel="Export resolution" />
-          </Field>
-          <Field label="Quality">
-            <Select<QualityLevel>
-              value={quality}
-              onValueChange={(q) => setQuality(q)}
-              ariaLabel="Export quality"
-              options={[
-                { value: 'very-high', label: 'Very high — largest files' },
-                { value: 'high', label: 'High — recommended' },
-                { value: 'medium', label: 'Medium' },
-                { value: 'low', label: 'Low — smallest files' },
-              ]}
-            />
-          </Field>
-          <div className="inspector-row">
-            <label>Include audio</label>
-            <Switch checked={includeAudio} onCheckedChange={setIncludeAudio} ariaLabel="Include audio" />
-          </div>
-          {includeAudio ? (
-            audioInfo?.audioSubstituted && target.startsWith('mp4') ? (
-              <p className="mt-1 text-xs" style={{ color: 'var(--warning)' }}>
-                Audio: Opus — this browser cannot encode AAC, so the MP4 will carry Opus audio instead. Most modern players
-                handle it; if you need maximum player compatibility, choose WebM (Opus) or turn audio off explicitly.
-              </p>
-            ) : audioInfo && !audioInfo.audioOk ? (
-              <p className="mt-1 text-xs" style={{ color: 'var(--danger)' }}>
-                Audio: none available — this browser has no usable audio encoder. Turn audio off explicitly, or the export
-                will stop with an error (audio is never dropped silently).
-              </p>
-            ) : (
-              <p className="mt-1 hint">Audio: {audioInfo?.audioCodec?.toUpperCase() ?? '…'} — encoded on this device.</p>
-            )
-          ) : null}
-          {canDisk ? (
-            <div className="inspector-row mt-3">
-              <label>Save directly to file (disk streaming)</label>
-              <Switch checked={diskMode} onCheckedChange={setDiskMode} ariaLabel="Save directly to file" />
-            </div>
-          ) : (
-            <p className="hint mt-3">
-              This browser cannot save directly to disk, so the in-browser download is capped at 512 MB — longer or
-              higher-resolution exports need a Chromium-based browser for disk streaming.
-            </p>
-          )}
-          <p className="hint mt-2">
-            {frameCount(duration, doc.fps)} frames · {formatDuration(duration)}. All encoding happens on this device.
-          </p>
-          <div
-            data-testid="pre-export-qa"
-            data-qa-passed={String(qa.passed)}
-            className="mt-2 flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs"
-            style={{ borderColor: 'var(--border)' }}
-          >
-            <ShieldCheck size={14} style={{ color: qa.passed ? 'var(--success)' : 'var(--warning)' }} aria-hidden />
-            <span>
-              Pre-Export QA: {qa.checks.filter((c) => c.passed).length}/{qa.checks.length} checks passed
-              {doc.audioProfile ? ` · Loudness ${doc.audioProfile.targetLufs} LUFS` : ''}
-            </span>
-          </div>
-        </div>
-      )}
-    </Dialog>
   )
 }

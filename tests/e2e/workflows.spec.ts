@@ -169,7 +169,7 @@ test('watermark: without authorization, cleanup is blocked', async ({ page }) =>
   await expect(page.getByText(/Authorization required/i)).toBeVisible()
   // Removing the sole remaining asset clears watermarkDoc instead of saving invalid assetIds: [] (WM-ASSET-01)
   await page.getByRole('button', { name: 'Remove marked.png' }).click()
-  await expect(page.getByText('Import the images or video you have rights to, then place regions over the visible marks.')).toBeVisible({ timeout: 5_000 })
+  await expect(page.getByText(/Import images you have rights to clean/i)).toBeVisible({ timeout: 5_000 })
   await page.keyboard.press('Control+s')
   await expect(page.getByText('Project saved').first()).toBeVisible({ timeout: 5_000 })
   await page.reload()

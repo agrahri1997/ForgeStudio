@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ForgeStudio Companion",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Local-first visible watermark cleanup & image optimizer powered by ForgeStudio's MIT engine. Zero uploads or external requests.",
   "permissions": ["activeTab", "contextMenus", "downloads", "storage"],
   "content_security_policy": {

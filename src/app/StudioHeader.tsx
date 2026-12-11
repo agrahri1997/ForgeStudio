@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { useProjectStore } from '@/app/project-store'
 import { useAppStore } from '@/app/app-store'
-import { Button, Tooltip } from '@/design-system/components'
+import { Tooltip } from '@/design-system/components'
 import { ArrowLeft, Redo2, Save, Undo2, Check, CloudOff, Loader2, TriangleAlert } from 'lucide-react'
 
 const STUDIO_TITLES: Record<string, string> = {
@@ -37,29 +37,41 @@ export function StudioHeader() {
 
   if (!activeProject) {
     return (
-      <div className="flex min-w-0 items-center gap-2">
-        <Button variant="ghost" iconOnly onClick={() => navigate({ view: 'hub' })} aria-label="Back to project hub">
-          <ArrowLeft size={16} aria-hidden />
-        </Button>
-        <div className="hidden h-5 w-px md:block" style={{ background: 'var(--border)' }} />
-        <span className="badge truncate">{STUDIO_TITLES[view] ?? 'Studio'}</span>
+      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+        <button
+          type="button"
+          className="topbar-btn flex h-10 w-10 shrink-0 items-center justify-center"
+          onClick={() => navigate({ view: 'hub' })}
+          aria-label="Back to project hub"
+        >
+          <ArrowLeft size={17} aria-hidden />
+        </button>
+        <div className="hidden h-5 w-px md:block" style={{ background: 'var(--topbar-border)' }} />
+        <span className="truncate text-sm font-semibold" style={{ color: 'var(--topbar-fg)' }}>
+          {STUDIO_TITLES[view] ?? 'Studio'}
+        </span>
       </div>
     )
   }
 
   const saveIndicator = {
-    saved: { icon: <Check size={13} aria-hidden />, label: 'Saved locally', color: 'var(--success)' },
-    dirty: { icon: <CloudOff size={13} aria-hidden />, label: 'Unsaved changes — autosaving…', color: 'var(--warning)' },
-    saving: { icon: <Loader2 size={13} className="animate-spin" aria-hidden />, label: 'Saving…', color: 'var(--muted-foreground)' },
-    error: { icon: <TriangleAlert size={13} aria-hidden />, label: 'Save failed — storage may be full', color: 'var(--danger)' },
+    saved: { icon: <Check size={13} aria-hidden />, label: 'Saved locally', color: '#86c896' },
+    dirty: { icon: <CloudOff size={13} aria-hidden />, label: 'Unsaved changes — autosaving…', color: '#fcd34d' },
+    saving: { icon: <Loader2 size={13} className="animate-spin" aria-hidden />, label: 'Saving…', color: 'var(--topbar-muted)' },
+    error: { icon: <TriangleAlert size={13} aria-hidden />, label: 'Save failed — storage may be full', color: '#fca5a5' },
   }[saveState]
 
   return (
-    <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-      <Button variant="ghost" iconOnly onClick={() => navigate({ view: 'hub' })} aria-label="Back to project hub">
-        <ArrowLeft size={16} aria-hidden />
-      </Button>
-      <div className="hidden h-5 w-px md:block" style={{ background: 'var(--border)' }} />
+    <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+      <button
+        type="button"
+        className="topbar-btn flex h-10 w-10 shrink-0 items-center justify-center"
+        onClick={() => navigate({ view: 'hub' })}
+        aria-label="Back to project hub"
+      >
+        <ArrowLeft size={17} aria-hidden />
+      </button>
+      <div className="hidden h-5 w-px md:block" style={{ background: 'var(--topbar-border)' }} />
       {editingName ? (
         <form
           onSubmit={(e) => {
@@ -70,7 +82,7 @@ export function StudioHeader() {
           }}
         >
           <input
-            className="input max-w-[140px] sm:max-w-[220px]"
+            className="input max-w-36 sm:max-w-56"
             value={nameDraft}
             onChange={(e) => setNameDraft(e.target.value)}
             autoFocus
@@ -80,7 +92,7 @@ export function StudioHeader() {
         </form>
       ) : (
         <button
-          className="max-w-[84px] truncate rounded-md px-1.5 py-0.5 text-sm font-medium sm:max-w-[220px] sm:px-2"
+          className="topbar-btn max-w-36 truncate px-2 py-1 text-sm font-medium sm:max-w-56"
           onClick={() => {
             setNameDraft(activeProject.name)
             setEditingName(true)
@@ -90,25 +102,37 @@ export function StudioHeader() {
           {activeProject.name}
         </button>
       )}
-      <div className="hidden items-center gap-0.5 min-[430px]:flex sm:gap-1">
+      <div className="flex items-center gap-0.5 sm:gap-1">
         <Tooltip label="Undo (Ctrl+Z)">
-          <Button variant="ghost" iconOnly onClick={undo} disabled={!(useProjectStore.getState().canUndo())} aria-label="Undo">
+          <button
+            type="button"
+            className="topbar-btn flex h-8 w-8 items-center justify-center disabled:opacity-40"
+            onClick={undo}
+            disabled={!(useProjectStore.getState().canUndo())}
+            aria-label="Undo"
+          >
             <Undo2 size={15} aria-hidden />
-          </Button>
+          </button>
         </Tooltip>
         <Tooltip label="Redo (Ctrl+Shift+Z / Ctrl+Y)">
-          <Button variant="ghost" iconOnly onClick={redo} disabled={!(useProjectStore.getState().canRedo())} aria-label="Redo">
+          <button
+            type="button"
+            className="topbar-btn flex h-8 w-8 items-center justify-center disabled:opacity-40"
+            onClick={redo}
+            disabled={!(useProjectStore.getState().canRedo())}
+            aria-label="Redo"
+          >
             <Redo2 size={15} aria-hidden />
-          </Button>
+          </button>
         </Tooltip>
       </div>
       <span className="hidden items-center gap-1.5 text-xs md:inline-flex" style={{ color: saveIndicator.color }} title={saveIndicator.label}>
         {saveIndicator.icon}
         {saveIndicator.label}
       </span>
-      <Button
-        variant="ghost"
-        small
+      <button
+        type="button"
+        className="topbar-btn inline-flex h-8 items-center gap-1 px-2 text-xs font-medium"
         title="Save project locally (Ctrl+S)"
         onClick={async () => {
           try {
@@ -120,7 +144,7 @@ export function StudioHeader() {
         }}
       >
         <Save size={13} aria-hidden /> <span className="sr-only sm:not-sr-only">Save</span>
-      </Button>
+      </button>
     </div>
   )
 }

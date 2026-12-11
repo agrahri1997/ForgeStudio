@@ -14,7 +14,7 @@ import { getSourceBitmap } from '@/engine/media/bitmap-cache'
 import { useImportFiles } from '@/features/import/use-import'
 import { verifyOutput } from '@/engine/video/verify'
 import { formatBytes, downloadBlob, safeFilename, baseName, CancelledError } from '@/shared/utils'
-import { Button, Tooltip, Slider, Switch, Field, Dialog, Progress, Select, ConfirmDialog, ForgeSocialCallout } from '@/design-system/components'
+import { Button, Slider, Switch, Field, Dialog, Progress, Select, ConfirmDialog, ForgeSocialCallout, MobileBottomSheet } from '@/design-system/components'
 import {
   Film,
   Download,
@@ -26,6 +26,7 @@ import {
   Sparkles,
   Repeat,
   Timer,
+  SlidersHorizontal,
 } from 'lucide-react'
 
 const GIF_SIZES = [
@@ -44,6 +45,7 @@ export function GifMaker() {
   const [selectedFrame, setSelectedFrame] = useState<number | null>(null)
   const [frameRate, setFrameRate] = useState(10)
   const [exportOpen, setExportOpen] = useState(false)
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false)
   const [thumbUrls, setThumbUrls] = useState<Map<string, string>>(new Map())
   const imageInputRef = useRef<HTMLInputElement>(null)
   const videoInputRef = useRef<HTMLInputElement>(null)
@@ -297,6 +299,55 @@ export function GifMaker() {
     if (vids[0]) void extractFrames(vids[0])
   }
 
+  const settingsBody = doc ? (
+    <>
+      <p className="section-title mb-2">GIF settings</p>
+      <Field label={`Frame rate ${frameRate} fps (for extraction)`}>
+        <Slider value={frameRate} min={2} max={24} step={1} ariaLabel="Frame rate" onValueChange={setFrameRate} />
+      </Field>
+      <Field label="Size">
+        <Select
+          value={`${doc.width}x${doc.height}`}
+          onValueChange={(v) => {
+            const preset = GIF_SIZES.find((g) => g.value === v)
+            if (preset) editDoc((d) => { d.width = preset.w; d.height = preset.h }, 'Set GIF size')
+          }}
+          options={GIF_SIZES.map((g) => ({ value: g.value, label: g.label }))}
+          ariaLabel="GIF size"
+        />
+      </Field>
+      {selectedFrame !== null && doc.frames[selectedFrame] ? (
+        <div className="mt-3">
+          <p className="section-title mb-2">Frame #{selectedFrame + 1}</p>
+          <Field label={`Duration ${doc.frames[selectedFrame]!.durationMs}ms`}>
+            <Slider
+              value={doc.frames[selectedFrame]!.durationMs}
+              min={20}
+              max={2000}
+              step={20}
+              ariaLabel="Frame duration"
+              onValueChange={(v) =>
+                editDoc((d) => {
+                  const f = d.frames[selectedFrame!]
+                  if (f) f.durationMs = v
+                }, 'Frame duration')
+              }
+            />
+          </Field>
+        </div>
+      ) : (
+        <p className="hint mt-3">Select a frame in the strip to change duration or reorder.</p>
+      )}
+      <div className="mt-4">
+        <p className="section-title mb-2">Limits</p>
+        <ul className="flex list-none flex-col gap-1 text-xs" style={{ color: 'var(--muted-foreground)', padding: 0, margin: 0 }}>
+          <li>· Max {GIF_LIMITS.maxFrames} frames, {GIF_LIMITS.maxSide}px, {GIF_LIMITS.maxDurationMs / 1000}s</li>
+          <li>· Streamed in worker · verified before delivery</li>
+        </ul>
+      </div>
+    </>
+  ) : null
+
   if (!activeProject || !doc) {
     return (
       <div
@@ -313,23 +364,25 @@ export function GifMaker() {
         }}
       >
         {hiddenInputs}
-        <div className="empty-state w-full max-w-md" style={{ background: 'var(--surface)' }}>
-          <Film size={24} aria-hidden style={{ color: 'var(--accent-strong)' }} />
-          <p className="text-base font-medium" style={{ color: 'var(--foreground)' }}>
-            Create an animated GIF
+        <div className="panel flex w-full max-w-md flex-col items-center gap-3 rounded-xl p-6 text-center shadow-sm sm:p-8">
+          <span className="flex h-12 w-12 items-center justify-center rounded-xl" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
+            <Film size={22} aria-hidden />
+          </span>
+          <p className="text-lg font-semibold" style={{ color: 'var(--heading)' }}>
+            Create an <span className="font-serif-italic" style={{ color: 'var(--accent-strong)' }}>animated GIF</span>
           </p>
-          <p className="text-xs">
+          <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
             Add images or extract frames from a video. Drag and drop works too.
           </p>
-          <p className="hint">
+          <p className="hint tabular-nums">
             Max {GIF_LIMITS.maxFrames} frames, {GIF_LIMITS.maxSide}px side, {GIF_LIMITS.maxDurationMs / 1000}s.
           </p>
-          <div className="flex flex-wrap justify-center gap-2">
-            <Button variant="primary" disabled={importing} onClick={() => imageInputRef.current?.click()}>
-              <ImageIcon size={14} aria-hidden /> Add images
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            <Button variant="primary" className="min-h-11" disabled={importing} onClick={() => imageInputRef.current?.click()}>
+              <ImageIcon size={14} aria-hidden /> Add Images
             </Button>
-            <Button variant="outline" disabled={importing} onClick={() => videoInputRef.current?.click()}>
-              <Video size={14} aria-hidden /> Extract frames from video
+            <Button variant="outline" className="min-h-11" disabled={importing} onClick={() => videoInputRef.current?.click()}>
+              <Video size={14} aria-hidden /> From Video
             </Button>
           </div>
         </div>
@@ -353,26 +406,23 @@ export function GifMaker() {
       {hiddenInputs}
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-1.5 border-b px-3 py-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-        <Tooltip label="Import images as frames (PNG/JPEG/WebP)">
-          <Button variant="outline" disabled={importing} onClick={() => imageInputRef.current?.click()}>
-            <ImageIcon size={14} aria-hidden />
-            <span className="hidden sm:inline">Add images</span>
-          </Button>
-        </Tooltip>
-        <Tooltip label="Extract frames from a video at the chosen rate">
-          <Button variant="outline" disabled={importing} onClick={() => videoInputRef.current?.click()}>
-            <Video size={14} aria-hidden />
-            <span className="hidden sm:inline">Extract from video</span>
-          </Button>
-        </Tooltip>
-        <span className="mx-1 h-5 w-px" style={{ background: 'var(--border)' }} />
+        <Button variant="outline" small disabled={importing} onClick={() => imageInputRef.current?.click()}>
+          <ImageIcon size={14} aria-hidden /> Add Images
+        </Button>
+        <Button variant="outline" small disabled={importing} onClick={() => videoInputRef.current?.click()}>
+          <Video size={14} aria-hidden /> From Video
+        </Button>
+        <Button variant="outline" small className="lg:hidden" onClick={() => setMobileSheetOpen(true)}>
+          <SlidersHorizontal size={14} aria-hidden /> Settings
+        </Button>
+        <span className="mx-1 hidden h-5 w-px sm:inline-block" style={{ background: 'var(--border)' }} />
         <div className="inspector-row">
           <label className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--muted-foreground)' }}>
             <Timer size={12} aria-hidden /> Loop
           </label>
           <Switch checked={doc.loop} onCheckedChange={(v) => editDoc((d) => void (d.loop = v), 'Toggle loop')} ariaLabel="Loop GIF" />
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto hidden items-center gap-2 lg:flex">
           {plan && 'error' in plan ? <span className="badge status-danger">{plan.error}</span> : null}
           {plan && !('error' in plan) && plan.warnings.length > 0 ? <span className="badge status-warning">{plan.warnings[0]}</span> : null}
           <Button variant="primary" onClick={() => setExportOpen(true)} disabled={doc.frames.length === 0 || (plan !== null && 'error' in plan)}>
@@ -384,7 +434,7 @@ export function GifMaker() {
       {/* Body */}
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* Frame strip */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {doc.frames.length === 0 ? (
             <div className="empty-state m-6">
               <Film size={22} aria-hidden />
@@ -392,16 +442,17 @@ export function GifMaker() {
               <p className="hint">Perfect for README demos: keep it under ~10 s and 640 px wide for smooth playback everywhere.</p>
             </div>
           ) : (
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              <ol className="flex flex-wrap gap-3" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+              <ol className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:gap-3" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
                 {doc.frames.map((f, i) => (
                   <li
                     key={`${f.assetId}-${i}`}
                     role="button"
                     tabIndex={0}
                     aria-pressed={i === selectedFrame}
-                    className="panel relative w-28"
-                    style={{ outline: i === selectedFrame ? '2px solid var(--accent)' : undefined, cursor: 'pointer' }}
+                    className="panel relative sm:w-28"
+                    data-selected={i === selectedFrame}
+                    style={{ cursor: 'pointer' }}
                     onClick={() => setSelectedFrame(i === selectedFrame ? null : i)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -411,26 +462,15 @@ export function GifMaker() {
                     }}
                   >
                     {thumbUrls.get(f.assetId) ? (
-                      <img src={thumbUrls.get(f.assetId)!} alt={`Frame ${i + 1}`} className="h-20 w-full rounded-t-[calc(0.75rem-1px)] object-contain" style={{ background: 'var(--surface-muted)' }} />
+                      <img src={thumbUrls.get(f.assetId)!} alt={`Frame ${i + 1}`} className="h-24 w-full rounded-t-xl object-contain sm:h-20" style={{ background: 'var(--surface-muted)' }} />
                     ) : (
-                      <div className="flex h-20 w-full items-center justify-center rounded-t-[calc(0.75rem-1px)]" style={{ background: 'var(--surface-muted)' }}>
+                      <div className="flex h-24 w-full items-center justify-center rounded-t-xl sm:h-20" style={{ background: 'var(--surface-muted)' }}>
                         <ImageIcon size={18} aria-hidden style={{ color: 'var(--muted-foreground)' }} />
                       </div>
                     )}
-                    <div className="flex items-center justify-between px-1.5 py-1">
-                      <span className="text-[10px] tabular-nums" style={{ color: 'var(--muted-foreground)' }}>
+                    <div className="flex items-center justify-between px-2 py-1.5">
+                      <span className="font-mono text-[11px] tabular-nums" style={{ color: i === selectedFrame ? 'var(--accent-ink)' : 'var(--muted-foreground)' }}>
                         #{i + 1} · {f.durationMs}ms
-                      </span>
-                      <span className="flex gap-0.5">
-                        <button aria-label="Move frame earlier" className="rounded p-0.5 hover:bg-[var(--surface-hover)]" onClick={(e) => { e.stopPropagation(); moveFrame(i, -1) }}>
-                          <ArrowLeft size={11} />
-                        </button>
-                        <button aria-label="Move frame later" className="rounded p-0.5 hover:bg-[var(--surface-hover)]" onClick={(e) => { e.stopPropagation(); moveFrame(i, 1) }}>
-                          <ArrowRight size={11} />
-                        </button>
-                        <button aria-label="Remove frame" className="rounded p-0.5 hover:bg-[var(--surface-hover)]" onClick={(e) => { e.stopPropagation(); removeFrame(i) }}>
-                          <Trash2 size={11} />
-                        </button>
                       </span>
                     </div>
                   </li>
@@ -439,76 +479,77 @@ export function GifMaker() {
             </div>
           )}
 
-          {/* Summary bar */}
-          <div className="flex flex-wrap items-center gap-3 border-t px-3 py-2 text-xs" style={{ borderColor: 'var(--border)', background: 'var(--surface)', color: 'var(--muted-foreground)' }}>
+          {/* Touch-safe Frame Action Bar + Summary */}
+          {selectedFrame !== null && doc.frames[selectedFrame] ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t px-3 py-1.5" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+              <span className="mr-1 text-xs font-semibold tabular-nums" style={{ color: 'var(--heading)' }}>
+                Frame #{selectedFrame + 1}
+              </span>
+              <Button
+                variant="outline"
+                small
+                className="min-h-11"
+                aria-label="Move frame earlier"
+                disabled={selectedFrame <= 0}
+                onClick={() => moveFrame(selectedFrame, -1)}
+              >
+                <ArrowLeft size={14} aria-hidden /> Move Left
+              </Button>
+              <Button
+                variant="outline"
+                small
+                className="min-h-11"
+                aria-label="Move frame later"
+                disabled={selectedFrame >= doc.frames.length - 1}
+                onClick={() => moveFrame(selectedFrame, 1)}
+              >
+                <ArrowRight size={14} aria-hidden /> Move Right
+              </Button>
+              <Button variant="outline" small className="min-h-11 lg:hidden" onClick={() => setMobileSheetOpen(true)}>
+                <Timer size={14} aria-hidden /> Duration
+              </Button>
+              <Button
+                variant="danger"
+                small
+                className="min-h-11"
+                aria-label="Remove frame"
+                onClick={() => removeFrame(selectedFrame)}
+              >
+                <Trash2 size={14} aria-hidden /> Delete
+              </Button>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-3 border-t px-3 py-2 text-xs tabular-nums" style={{ borderColor: 'var(--border)', background: 'var(--surface)', color: 'var(--muted-foreground)' }}>
             <Repeat size={12} aria-hidden />
             <span>
               {doc.frames.length}/{GIF_LIMITS.maxFrames} frames · {(totalDurationMs / 1000).toFixed(1)}s / {GIF_LIMITS.maxDurationMs / 1000}s · {doc.width}×{doc.height}
             </span>
             {doc.loop ? <span className="badge">loops forever</span> : <span className="badge">plays once</span>}
           </div>
+
+          {/* Sticky Mobile Export GIF CTA (<lg) */}
+          <div className="glass-dock shrink-0 border-t p-2.5 lg:hidden" style={{ borderColor: 'var(--border)' }}>
+            <Button
+              variant="primary"
+              className="min-h-12 w-full"
+              onClick={() => setExportOpen(true)}
+              disabled={doc.frames.length === 0 || (plan !== null && 'error' in plan)}
+            >
+              <Download size={15} aria-hidden /> Export GIF ({doc.frames.length}f · {(totalDurationMs / 1000).toFixed(1)}s)
+            </Button>
+          </div>
         </div>
 
-        {/* Inspector */}
-        <aside className="w-full shrink-0 border-l p-3 lg:w-80" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-          <p className="section-title mb-2">GIF settings</p>
-          <Field label={`Frame rate ${frameRate} fps (for extraction)`}>
-            <Slider value={frameRate} min={2} max={24} step={1} ariaLabel="Frame rate" onValueChange={setFrameRate} />
-          </Field>
-          <Field label="Size">
-            <Select
-              value={`${doc.width}x${doc.height}`}
-              onValueChange={(v) => {
-                const preset = GIF_SIZES.find((g) => g.value === v)
-                if (preset) {
-                  editDoc(
-                    (d) => {
-                      d.width = preset.w
-                      d.height = preset.h
-                    },
-                    'Set GIF size',
-                  )
-                }
-              }}
-              options={GIF_SIZES.map((g) => ({ value: g.value, label: g.label }))}
-              ariaLabel="GIF size"
-            />
-          </Field>
-          {selectedFrame !== null && doc.frames[selectedFrame] ? (
-            <div className="mt-3">
-              <p className="section-title mb-2">Frame #{selectedFrame + 1}</p>
-              <Field label={`Duration ${doc.frames[selectedFrame]!.durationMs}ms`}>
-                <Slider
-                  value={doc.frames[selectedFrame]!.durationMs}
-                  min={20}
-                  max={2000}
-                  step={20}
-                  ariaLabel="Frame duration"
-                  onValueChange={(v) =>
-                    editDoc(
-                      (d) => {
-                        const f = d.frames[selectedFrame!]
-                        if (f) f.durationMs = v
-                      },
-                      'Frame duration',
-                    )
-                  }
-                />
-              </Field>
-            </div>
-          ) : (
-            <p className="hint mt-3">Select a frame in the strip to change how long it stays on screen.</p>
-          )}
-          <div className="mt-4">
-            <p className="section-title mb-2">Limits</p>
-            <ul className="flex list-none flex-col gap-1 text-xs" style={{ color: 'var(--muted-foreground)', padding: 0, margin: 0 }}>
-              <li>· Max {GIF_LIMITS.maxFrames} frames, {GIF_LIMITS.maxSide}px side, {GIF_LIMITS.maxDurationMs / 1000}s</li>
-              <li>· Frames stream to a worker one at a time — memory stays flat</li>
-              <li>· Output is re-decoded and verified before delivery</li>
-            </ul>
-          </div>
+        {/* Desktop Inspector (lg+) */}
+        <aside className="hidden w-80 shrink-0 border-l p-3 lg:block" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+          {settingsBody}
         </aside>
       </div>
+
+      <MobileBottomSheet open={mobileSheetOpen} onOpenChange={setMobileSheetOpen} title="GIF & Frame Settings">
+        {settingsBody}
+      </MobileBottomSheet>
 
       {exportOpen && doc ? <GifExportDialog project={activeProject} doc={doc} onClose={() => setExportOpen(false)} /> : null}
     </div>

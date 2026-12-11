@@ -13,8 +13,9 @@ import { deflateSync } from 'node:zlib'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const outDir = join(root, 'public', 'icons')
-if (!process.argv.includes('--force-procedural')) {
-  console.log('Custom ForgeStudio brand icons are checked into public/icons/. Pass --force-procedural to regenerate procedural fallbacks.')
+const pwaOnly = process.argv.includes('--pwa')
+if (!process.argv.includes('--force-procedural') && !pwaOnly) {
+  console.log('Custom ForgeStudio brand icons are checked into public/icons/. Pass --pwa to update PWA icons or --force-procedural to regenerate all.')
   process.exit(0)
 }
 mkdirSync(outDir, { recursive: true })
@@ -69,9 +70,9 @@ function encodePng(size, pixels) {
  * supersampling, recognizable at 16px.
  */
 
-const FOREST = [0x2e, 0x3a, 0x2f]
-const CREAM = [0xf8, 0xf6, 0xee]
-const TERRACOTTA = [0xc9, 0x6f, 0x4f]
+const FOREST = [0x14, 0x28, 0x1d]
+const CREAM = [0xfa, 0xf7, 0xf1]
+const TERRACOTTA = [0xd9, 0x4a, 0x21]
 
 function roundedSquare(x, y, r) {
   const cx = Math.abs(x - 0.5)
@@ -110,9 +111,11 @@ function inLens(x, y) {
   return dx * dx + dy * dy <= 0.0049
 }
 
-function renderIcon(size) {
+function renderIcon(size, { maskable = false } = {}) {
   const pixels = Buffer.alloc(size * size * 4)
   const SS = 2
+  const scale = maskable ? 0.68 : 1.0
+  const offset = (1 - scale) / 2
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       let fr = 0
@@ -123,10 +126,12 @@ function renderIcon(size) {
         for (let sx = 0; sx < SS; sx++) {
           const u = (x + (sx + 0.5) / SS) / size
           const v = (y + (sy + 0.5) / SS) / size
-          let color = [0, 0, 0, 0]
-          if (inSquare(u, v)) {
-            if (inFilmBody(u, v)) {
-              color = inSprocket(u, v) ? [...FOREST, 255] : inLens(u, v) ? [...TERRACOTTA, 255] : [...CREAM, 255]
+          const mu = (u - offset) / scale
+          const mv = (v - offset) / scale
+          let color = maskable ? [...FOREST, 255] : [0, 0, 0, 0]
+          if (maskable || inSquare(u, v)) {
+            if (mu >= 0 && mu <= 1 && mv >= 0 && mv <= 1 && inFilmBody(mu, mv)) {
+              color = inSprocket(mu, mv) ? [...FOREST, 255] : inLens(mu, mv) ? [...TERRACOTTA, 255] : [...CREAM, 255]
             } else {
               color = [...FOREST, 255]
             }
@@ -138,7 +143,7 @@ function renderIcon(size) {
         }
       }
       const i = (y * size + x) * 4
-      const a = inSquare((x + 0.5) / size, (y + 0.5) / size) ? 255 : 0
+      const a = maskable || inSquare((x + 0.5) / size, (y + 0.5) / size) ? 255 : 0
       pixels[i] = Math.round(fr / count)
       pixels[i + 1] = Math.round(fg / count)
       pixels[i + 2] = Math.round(fb / count)
@@ -180,9 +185,15 @@ const manifest = {
   ],
 }
 
-writeFileSync(join(outDir, 'favicon.svg'), svg)
-writeFileSync(join(outDir, 'favicon-32.png'), renderIcon(32))
-writeFileSync(join(outDir, 'favicon-192.png'), renderIcon(192))
-writeFileSync(join(outDir, 'apple-touch-180.png'), renderIcon(180))
-writeFileSync(join(root, 'public', 'manifest.webmanifest'), JSON.stringify(manifest, null, 2))
-console.log('Icons + manifest written to public/icons and public/manifest.webmanifest')
+writeFileSync(join(outDir, 'icon-192.png'), renderIcon(192))
+writeFileSync(join(outDir, 'icon-512.png'), renderIcon(512))
+writeFileSync(join(outDir, 'icon-maskable-192.png'), renderIcon(192, { maskable: true }))
+writeFileSync(join(outDir, 'icon-maskable-512.png'), renderIcon(512, { maskable: true }))
+if (!pwaOnly) {
+  writeFileSync(join(outDir, 'favicon.svg'), svg)
+  writeFileSync(join(outDir, 'favicon-32.png'), renderIcon(32))
+  writeFileSync(join(outDir, 'favicon-192.png'), renderIcon(192))
+  writeFileSync(join(outDir, 'apple-touch-180.png'), renderIcon(180))
+  writeFileSync(join(root, 'public', 'manifest.webmanifest'), JSON.stringify(manifest, null, 2))
+}
+console.log('PWA icons written to public/icons')

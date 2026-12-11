@@ -1,25 +1,29 @@
-/* ForgeStudio Companion — Warm Oat Light & Midnight Graphite Dark tokens */
+/* ForgeStudio Companion — Warm Oat Cream + Obsidian Espresso + Deep Forest Top Chrome */
 :root {
-  --bg: #f8f6ee;
+  --topbar-bg: #14281d;
+  --topbar-fg: #faf7f1;
+  --bg: #faf7f1;
   --surface: #ffffff;
-  --surface-hover: #efeadd;
-  --fg: #1b211c;
-  --muted: #566158;
-  --border: #ddd6c5;
-  --accent: #c96f4f;
-  --accent-fg: #ffffff;
-  --success: #2b7a4b;
+  --surface-hover: #f5efe6;
+  --fg: #26201a;
+  --muted: #6e6356;
+  --border: #e6ddd0;
+  --accent: #c7401a;
+  --accent-fg: #fff8f4;
+  --success: #137845;
 }
 
 html.dark {
-  --bg: #111318;
-  --surface: #181b22;
-  --surface-hover: #222731;
-  --fg: #f1f0ec;
-  --muted: #9da4af;
-  --border: #2a2f3a;
-  --accent: #e47c55;
-  --accent-fg: #111318;
+  --topbar-bg: #0f1f17;
+  --topbar-fg: #f3ede4;
+  --bg: #171310;
+  --surface: #231e19;
+  --surface-hover: #2e2720;
+  --fg: #f3ede4;
+  --muted: #a79c8c;
+  --border: #38312a;
+  --accent: #ff6b3d;
+  --accent-fg: #171310;
   --success: #4ade80;
 }
 
@@ -50,6 +54,21 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--topbar-bg);
+  color: var(--topbar-fg);
+}
+.topbar .badge {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #86c896;
+}
+.topbar .icon-btn,
+.topbar .link-btn {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--topbar-fg);
 }
 
 .brand {

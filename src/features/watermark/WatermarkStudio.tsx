@@ -33,12 +33,12 @@ import { ENCODE_TARGETS, type VideoEncodeTarget } from '@/engine/capabilities'
 import { getAssetBlob } from '@/engine/projects/io'
 import { getSourceBitmap, decodeVideoPreviewFrame } from '@/engine/media/bitmap-cache'
 import { makeClip, totalDuration } from '@/engine/video/timeline-model'
-import { VideoExportDialog } from '@/features/video-editor/VideoStudio'
+import { VideoExportDialog } from '@/features/video-editor/VideoExportDialog'
 import { StarCornerLoupe, drawStarContourOverlay, SyncedVideoComparePlayer } from './StarCornerLoupe'
 import { useImportFiles } from '@/features/import/use-import'
 import type { InpaintMethod } from '@/engine/watermark/types'
 import { uid, clamp, formatBytes, downloadBlob, safeFilename, baseName, CancelledError } from '@/shared/utils'
-import { Button, Tooltip, Slider, Switch, Field, Dialog, Progress, ConfirmDialog, Select, ForgeSocialCallout } from '@/design-system/components'
+import { Button, Tooltip, Slider, Switch, Field, Dialog, Progress, ConfirmDialog, Select, ForgeSocialCallout, MobileBottomSheet } from '@/design-system/components'
 import {
   Eraser,
   Upload,
@@ -58,6 +58,7 @@ import {
   SlidersHorizontal,
   Crosshair,
   RotateCcw,
+  X,
 } from 'lucide-react'
 
 export function WatermarkStudio() {
@@ -78,6 +79,7 @@ export function WatermarkStudio() {
   const [videoTime, setVideoTime] = useState(0)
   const [mobileRamDismissed, setMobileRamDismissed] = useState(false)
   const [showLoupe, setShowLoupe] = useState(false)
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false)
   const [previewTick, setPreviewTick] = useState(0)
   const [starCorner, setStarCorner] = useState<'bottom-right' | 'bottom-left'>('bottom-right')
   const [scanTrigger, setScanTrigger] = useState(0)
@@ -705,6 +707,17 @@ export function WatermarkStudio() {
     return generated
   }, [activeProject, doc, mediaAssets, mutate])
 
+  const drawPreviewToResult = useCallback((canvas: HTMLCanvasElement | OffscreenCanvas) => {
+    const dst = resultCanvasRef.current
+    if (!dst) return
+    if (dst.width !== canvas.width || dst.height !== canvas.height) {
+      dst.width = canvas.width
+      dst.height = canvas.height
+    }
+    const rctx = dst.getContext('2d')
+    if (rctx) rctx.drawImage(canvas, 0, 0)
+  }, [])
+
   const runLiveVideoClean = useCallback(async () => {
     const vDoc = ensureVideoDocForExport()
     const liveProj = useProjectStore.getState().project
@@ -752,16 +765,7 @@ export function WatermarkStudio() {
         onProgress: (p) => {
           setLiveVideo((cur) => (cur ? { ...cur, progress: p.ratio, phase: p.detail ?? p.phase } : cur))
         },
-        onPreviewFrame: (canvas) => {
-          const dst = resultCanvasRef.current
-          if (!dst) return
-          if (dst.width !== canvas.width || dst.height !== canvas.height) {
-            dst.width = canvas.width
-            dst.height = canvas.height
-          }
-          const rctx = dst.getContext('2d')
-          if (rctx) rctx.drawImage(canvas, 0, 0)
-        },
+        onPreviewFrame: drawPreviewToResult,
       })
       if (!res.blob) {
         clearLiveVideo()
@@ -788,7 +792,7 @@ export function WatermarkStudio() {
         toast('error', err instanceof ExportError ? err.message : err instanceof Error ? err.message : 'Video cleaning failed.')
       }
     }
-  }, [activeStarMask, capabilities, clearLiveVideo, compareMode, ensureVideoDocForExport, firstAssetId, starStrength, activeStarFinish, toast])
+  }, [activeStarMask, capabilities, clearLiveVideo, compareMode, drawPreviewToResult, ensureVideoDocForExport, firstAssetId, starStrength, activeStarFinish, toast])
 
   const startCleanupAction = () => {
     if (!doc) return
@@ -818,6 +822,384 @@ export function WatermarkStudio() {
     liveVideo?.status !== 'encoding' &&
     (activeStarMask !== null || (detectionMode === 'manual' && doc.regions.length > 0))
 
+  const inspectorBody = doc ? (
+    <>
+      <p className="section-title mb-2">Detection & cleanup mode</p>
+      <div
+        className="mb-3 grid grid-cols-3 rounded-lg border p-0.5"
+        style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+        role="group"
+        aria-label="Watermark detection mode"
+      >
+        {(
+          [
+            ['auto', 'Auto Detect'],
+            ['guided', 'Guided'],
+            ['manual', 'Manual'],
+          ] as const
+        ).map(([mode, label]) => {
+          const active = detectionMode === mode
+          return (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={active}
+              onClick={() =>
+                editDoc(
+                  (d) => {
+                    d.detectionMode = mode
+                    if (!d.starAdjustment) d.starAdjustment = { dx: 0, dy: 0, scale: 1, strength: 1 }
+                  },
+                  `Switch detection mode to ${label}`,
+                )
+              }
+              className="rounded-md px-2 py-1 text-[11px] font-medium transition-colors"
+              style={{
+                background: active ? 'var(--surface)' : 'transparent',
+                color: active ? 'var(--foreground)' : 'var(--muted-foreground)',
+                boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+              }}
+            >
+              {label}
+            </button>
+          )
+        })}
+      </div>
+
+      {detectionMode !== 'manual' ? (
+        <div className="panel mb-4 flex flex-col gap-2.5 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+              {detectionMode === 'guided' ? <SlidersHorizontal size={13} aria-hidden /> : <Crosshair size={13} aria-hidden />}
+              {activeStarMask ? 'Corner sparkle locked' : isDetectingStar ? 'Scanning corners…' : 'Auto star detector'}
+            </span>
+            <Button
+              variant="outline"
+              small
+              disabled={isDetectingStar}
+              onClick={() => setScanTrigger((n) => n + 1)}
+            >
+              Re-scan
+            </Button>
+          </div>
+          {activeStarMask ? (
+            <p className="hint m-0">Reverse optical alpha keeps pixels outside the star intact.</p>
+          ) : (
+            <p className="hint m-0">For custom marks (timestamps, banners), switch to <strong>Manual</strong>.</p>
+          )}
+
+          {/* Cleanup Finish selector — exposed in both Auto Detect and Guided */}
+          <div className="flex flex-col gap-1.5 border-t pt-2" style={{ borderColor: 'var(--border)' }}>
+            <span className="text-[11px] font-medium" style={{ color: 'var(--foreground)' }}>
+              Cleanup Finish
+            </span>
+            <div
+              className="grid grid-cols-2 gap-1 rounded-lg border p-0.5"
+              style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+              role="group"
+              aria-label="Cleanup Finish"
+            >
+              {(
+                [
+                  ['balanced', 'Balanced'],
+                  ['optical', 'Optical'],
+                  ['textured', 'Textured'],
+                  ['smooth', 'Smooth'],
+                ] as const
+              ).map(([mode, label]) => {
+                const active = activeStarFinish === mode
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      editDoc(
+                        (d) => {
+                          d.starFinish = mode
+                        },
+                        `Change cleanup finish to ${label}`,
+                      )
+                    }
+                    className="rounded-md px-2 py-1 text-[11px] font-medium transition-colors"
+                    style={{
+                      background: active ? 'var(--surface)' : 'transparent',
+                      color: active ? 'var(--foreground)' : 'var(--muted-foreground)',
+                      boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+                    }}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="hint m-0">
+              {({
+                balanced: 'Video default: reverse alpha + 2px rim polish.',
+                optical: 'Image default: pure reverse alpha (0 outside delta).',
+                textured: 'Reverse alpha + 3×3 patch blend on rim.',
+                smooth: 'Reverse alpha + biharmonic blend for soft backgrounds.',
+              } as const)[activeStarFinish]}
+            </p>
+          </div>
+
+          {detectionMode === 'guided' ? (
+            <div className="flex flex-col gap-1 border-t pt-2" style={{ borderColor: 'var(--border)' }}>
+              <Field label="Target corner">
+                <Select<'bottom-right' | 'bottom-left'>
+                  value={starCorner}
+                  onValueChange={setStarCorner}
+                  ariaLabel="Target sparkle corner"
+                  options={[
+                    { value: 'bottom-right', label: 'Bottom-right corner' },
+                    { value: 'bottom-left', label: 'Bottom-left corner' },
+                  ]}
+                />
+              </Field>
+              {(
+                [
+                  [`Strength (α) ${Math.round(starStrength * 100)}%`, starStrength, 0.5, 1.4, 0.02, 'Star strength', 'strength', 'Adjust star strength'],
+                  [`Size ${(starAdjustment.scale ?? 1).toFixed(2)}×`, starAdjustment.scale ?? 1, 0.75, 1.35, 0.02, 'Star scale', 'scale', 'Adjust star size'],
+                  [`Nudge X ${starAdjustment.dx ?? 0} px`, starAdjustment.dx ?? 0, -8, 8, 0.5, 'Nudge star X', 'dx', 'Nudge star X'],
+                  [`Nudge Y ${starAdjustment.dy ?? 0} px`, starAdjustment.dy ?? 0, -8, 8, 0.5, 'Nudge star Y', 'dy', 'Nudge star Y'],
+                ] as const
+              ).map(([label, value, min, max, step, aria, key, msg]) => (
+                <Field key={key} label={label}>
+                  <Slider
+                    value={value}
+                    min={min}
+                    max={max}
+                    step={step}
+                    ariaLabel={aria}
+                    onValueChange={(v) =>
+                      editDoc((d) => {
+                        d.starAdjustment = { dx: 0, dy: 0, scale: 1, strength: 1, ...(d.starAdjustment ?? {}), [key]: v }
+                      }, msg)
+                    }
+                  />
+                </Field>
+              ))}
+              <Button
+                variant="ghost"
+                small
+                onClick={() =>
+                  editDoc((d) => {
+                    d.starAdjustment = { dx: 0, dy: 0, scale: 1, strength: 1 }
+                  }, 'Reset guided star adjustments')
+                }
+              >
+                <RotateCcw size={12} aria-hidden /> Reset adjustments
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {detectionMode === 'manual' ? (
+        <>
+          <p className="section-title mb-2">Regions ({doc.regions.length}/16)</p>
+          {doc.regions.length === 0 ? (
+            <p className="hint mb-3">
+              Add a preset for common Gemini / Veo mark positions, or a manual region, then drag it over the mark.
+            </p>
+          ) : null}
+          <ul className="mb-4 flex flex-col gap-1.5">
+            {doc.regions.map((r, i) => (
+              <li key={r.id} className="panel p-2" data-selected={r.id === selectedRegionId}>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    className="min-w-0 flex-1 text-left"
+                    onClick={() => setSelectedRegionId(r.id)}
+                    style={{ color: r.id === selectedRegionId ? 'var(--foreground)' : 'var(--muted-foreground)', fontWeight: r.id === selectedRegionId ? 600 : 400 }}
+                  >
+                    Region {i + 1} · {r.preset === 'manual' ? 'manual' : r.preset}
+                  </button>
+                  <Tooltip label="Duplicate">
+                    <Button variant="ghost" iconOnly small aria-label="Duplicate region" onClick={() => duplicateRegion(r.id)}>
+                      <Copy size={12} />
+                    </Button>
+                  </Tooltip>
+                  <Tooltip label="Remove">
+                    <Button variant="ghost" iconOnly small aria-label="Remove region" onClick={() => removeRegion(r.id)}>
+                      <Trash2 size={12} />
+                    </Button>
+                  </Tooltip>
+                </div>
+                {r.id === selectedRegionId ? (
+                  <div className="mt-1">
+                    {(
+                      [
+                        [`X ${(r.x * 100).toFixed(1)}%`, r.x, 0, 1 - r.w, 0.002, 'Region X', 'x', 'Move region'],
+                        [`Y ${(r.y * 100).toFixed(1)}%`, r.y, 0, 1 - r.h, 0.002, 'Region Y', 'y', 'Move region'],
+                        [`Width ${(r.w * 100).toFixed(1)}%`, r.w, 0.005, 1 - r.x, 0.002, 'Region width', 'w', 'Resize region'],
+                        [`Height ${(r.h * 100).toFixed(1)}%`, r.h, 0.005, 1 - r.y, 0.002, 'Region height', 'h', 'Resize region'],
+                        [`Edge feather ${(r.feather * 100).toFixed(2)}%`, r.feather, 0, 0.05, 0.001, 'Region feather', 'feather', 'Feather region'],
+                      ] as const
+                    ).map(([label, value, min, max, step, aria, key, msg]) => (
+                      <Field key={key} label={label}>
+                        <Slider
+                          value={value}
+                          min={min}
+                          max={max}
+                          step={step}
+                          ariaLabel={aria}
+                          onValueChange={(v) => updateRegion(r.id, key === 'feather' ? { feather: v } : { [key]: v, preset: 'manual' }, msg)}
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+
+          <p className="section-title mb-2">Method</p>
+          <Field label="Reconstruction" hint="Diffusion smooths surroundings; patch copies matching texture blocks.">
+            <Select<InpaintMethod>
+              value={doc.method}
+              onValueChange={(m) => editDoc((d) => void (d.method = m), 'Change method')}
+              ariaLabel="Reconstruction method"
+              options={[
+                { value: 'diffusion', label: 'Diffusion — smooth' },
+                { value: 'patch', label: 'Patch match — textured' },
+              ]}
+            />
+          </Field>
+
+          {doc.mode === 'video' ? (
+            <div className="mt-3">
+              <p className="section-title mb-2">Video options</p>
+              <div className="inspector-row">
+                <label>Temporal smoothing</label>
+                <Switch
+                  checked={doc.temporalSmoothing}
+                  onCheckedChange={(v) =>
+                    editDoc(
+                      (d) => void (d.temporalSmoothing = v),
+                      'Toggle temporal smoothing',
+                    )
+                  }
+                  ariaLabel="Temporal smoothing"
+                />
+              </div>
+              <p className="hint mt-1">Blends regions toward the previous frame to reduce flicker.</p>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      <div className="mt-4">
+        <p className="section-title mb-2">Media in this project ({doc.assetIds.length})</p>
+        <ul className="flex flex-col gap-1">
+          {doc.assetIds.map((id) => {
+            const a = activeProject?.assets.find((x) => x.id === id)
+            return (
+              <li key={id} className="flex items-center gap-1.5 text-xs">
+                {a?.kind === 'video' ? <Film size={12} aria-hidden /> : <ImageIcon size={12} aria-hidden />}
+                <span className="min-w-0 flex-1 truncate">{a?.name ?? id}</span>
+                <Button
+                  variant="ghost"
+                  iconOnly
+                  small
+                  aria-label={`Remove ${a?.name ?? id}`}
+                  onClick={() => {
+                    clearLiveVideo()
+                    mutate(
+                      (d) => {
+                        if (!d.watermarkDoc) return
+                        const mode = d.watermarkDoc.mode
+                        const next = d.watermarkDoc.assetIds.filter((x) => x !== id)
+                        if (next.length === 0) {
+                          d.watermarkDoc = undefined
+                          if (mode === 'video') d.videoDoc = undefined
+                        } else {
+                          d.watermarkDoc.assetIds = next
+                          if (mode === 'video' && d.videoDoc) {
+                            d.videoDoc.clips = d.videoDoc.clips.filter((c) => c.assetId !== id)
+                            if (d.videoDoc.clips.length === 0) {
+                              const fallback = d.assets.find((x) => x.id === next[0])
+                              if (fallback) d.videoDoc.clips.push(makeClip(fallback.id, fallback.duration ?? 5))
+                            }
+                          }
+                        }
+                      },
+                      { label: 'Remove media' },
+                    )
+                  }}
+                >
+                  <Trash2 size={11} />
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+    </>
+  ) : null
+
+  const renderModeSwitch = (prominent = false) => (
+    <div
+      className={`flex items-center border ${prominent ? 'rounded-xl p-1 shadow-xs' : 'rounded-lg p-0.5'}`}
+      style={{ borderColor: 'var(--border)', background: prominent ? 'var(--surface)' : 'var(--surface-muted)' }}
+      role="group"
+      aria-label="Watermark mode"
+    >
+      {(
+        [
+          ['image', ImageIcon, 'Images'],
+          ['video', Film, 'Videos'],
+        ] as const
+      ).map(([mode, Icon, label]) => {
+        const active = effectiveMode === mode
+        return (
+          <button
+            key={mode}
+            type="button"
+            aria-pressed={active}
+            onClick={() => handleModeSwitch(mode)}
+            className={`inline-flex items-center gap-1.5 font-medium transition-colors ${prominent ? 'min-h-10 rounded-lg px-4 py-1.5 text-xs font-semibold' : 'rounded-md px-2.5 py-1 text-xs'}`}
+            style={{
+              background: active ? (prominent ? 'var(--primary)' : 'var(--surface)') : 'transparent',
+              color: active ? (prominent ? 'var(--primary-foreground)' : 'var(--foreground)') : 'var(--muted-foreground)',
+            }}
+          >
+            <Icon size={prominent ? 14 : 13} aria-hidden />
+            {label}
+          </button>
+        )
+      })}
+    </div>
+  )
+
+  const renderCompareSwitch = (mobile = false) => (
+    <div
+      className={`flex items-center rounded-lg border ${mobile ? 'p-0.5' : 'flex-wrap'}`}
+      style={{ borderColor: 'var(--border)', background: mobile ? 'var(--surface-muted)' : 'transparent' }}
+      role="group"
+      aria-label="Compare mode"
+    >
+      {(mobile
+        ? ([['split', 'Split'], ['original', 'Original'], ['result', 'Cleaned']] as const)
+        : ([['split', 'Split'], ['side-by-side', 'Before / after'], ['original', 'Original'], ['result', 'Result']] as const)
+      ).map(([mode, label]) => (
+        <button
+          key={mode}
+          type="button"
+          aria-pressed={compareMode === mode}
+          onClick={() => setCompareMode(mode)}
+          className={mobile ? 'rounded-md px-2.5 py-1 text-xs font-medium' : 'px-2 py-1 text-xs'}
+          style={{
+            background: compareMode === mode ? (mobile ? 'var(--surface)' : 'var(--surface-hover)') : 'transparent',
+            color: compareMode === mode ? 'var(--foreground)' : 'var(--muted-foreground)',
+            fontWeight: !mobile && compareMode === mode ? 600 : undefined,
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+
   return (
     <div
       className="flex min-h-0 flex-1 flex-col"
@@ -831,214 +1213,210 @@ export function WatermarkStudio() {
         void onImport(files)
       }}
     >
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b px-3 py-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-        <input
-          ref={importInputRef}
-          type="file"
-          multiple
-          accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,.png,.jpg,.jpeg,.webp,.mp4,.webm"
-          className="hidden"
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? [])
-            e.target.value = ''
-            if (files.length > 0) void onImport(files)
-          }}
-        />
+      <input
+        ref={importInputRef}
+        type="file"
+        multiple
+        accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,.png,.jpg,.jpeg,.webp,.mp4,.webm"
+        className="hidden"
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? [])
+          e.target.value = ''
+          if (files.length > 0) void onImport(files)
+        }}
+      />
+
+      {!hasMedia ? (
+        /* Zero-State Stage: Single centered card, no toolbar controls or empty inspector */
         <div
-          className="flex items-center rounded-lg border p-0.5"
-          style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
-          role="group"
-          aria-label="Watermark mode"
+          className="flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto p-4 sm:p-6"
+          style={{ background: 'var(--canvas-void)' }}
         >
-          {(
-            [
-              ['image', ImageIcon, 'Images'],
-              ['video', Film, 'Videos'],
-            ] as const
-          ).map(([mode, Icon, label]) => {
-            const active = effectiveMode === mode
-            return (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={active}
-                onClick={() => handleModeSwitch(mode)}
-                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-                style={{
-                  background: active ? 'var(--surface)' : 'transparent',
-                  color: active ? 'var(--foreground)' : 'var(--muted-foreground)',
-                  boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+          {renderModeSwitch(true)}
+
+          <div
+            data-testid="watermark-empty-card"
+            className="panel flex w-full max-w-md flex-col items-center gap-3 rounded-xl p-6 text-center shadow-sm sm:p-8"
+          >
+            <span
+              className="flex h-12 w-12 items-center justify-center rounded-xl"
+              style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+            >
+              <Eraser size={22} aria-hidden />
+            </span>
+            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl" style={{ color: 'var(--heading)' }}>
+              Remove visible marks <span className="font-serif-italic" style={{ color: 'var(--accent-strong)' }}>locally</span>
+            </h1>
+            <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+              {effectiveMode === 'video'
+                ? 'Import a video you have rights to clean — frames decode, clean, and re-encode 100% on your device.'
+                : 'Import images you have rights to clean — auto corner-sparkle detection preserves underlying text and detail.'}
+            </p>
+            <Button
+              variant="primary"
+              className="mt-1 min-h-12 w-full sm:w-auto sm:px-6"
+              disabled={importing}
+              onClick={() => importInputRef.current?.click()}
+            >
+              <Upload size={16} aria-hidden /> {effectiveMode === 'video' ? 'Import Video' : 'Import Images'}
+            </Button>
+            <p className="text-xs font-medium" style={{ color: 'var(--muted-foreground)' }}>
+              Zero uploads · 4× Loupe · Lossless PNG
+            </p>
+          </div>
+        </div>
+      ) : (
+        /* Active Workspace (Media Loaded) */
+        <>
+          {/* Mobile Slim Top Bar (<lg) */}
+          <div
+            className="flex items-center justify-between gap-2 border-b px-3 py-1.5 lg:hidden"
+            style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+          >
+            {renderCompareSwitch(true)}
+            <div className="flex items-center gap-1.5">
+              {activeStarMask && detectionMode !== 'manual' ? (
+                <span
+                  className="rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums"
+                  style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                >
+                  {Math.round(activeStarMask.confidence * 100)}%
+                </span>
+              ) : null}
+              <Button
+                variant="ghost"
+                iconOnly
+                small
+                aria-label="Reset watermark media"
+                onClick={() => {
+                  clearLiveVideo()
+                  mutate((d) => {
+                    d.watermarkDoc = undefined
+                    if (d.videoDoc) d.videoDoc = undefined
+                  }, { label: 'Reset media' })
                 }}
               >
-                <Icon size={13} aria-hidden />
-                {label}
-              </button>
-            )
-          })}
-        </div>
-        <Tooltip label="Import images or a video">
-          <Button variant="outline" disabled={importing} onClick={() => importInputRef.current?.click()}>
-            <Upload size={14} aria-hidden />
-            <span className="hidden sm:inline">Import media</span>
-          </Button>
-        </Tooltip>
-        <Tooltip label="Gemini image mark preset (bottom-right)">
-          <Button variant="outline" small disabled={!hasMedia || (doc?.regions.length ?? 0) >= 16} onClick={() => void addPreset('gemini-image')}>
-            <ScanSearch size={13} aria-hidden /> Gemini image mark
-          </Button>
-        </Tooltip>
-        <Tooltip label="Veo / Flow video mark preset (bottom-right)">
-          <Button variant="outline" small disabled={!hasMedia || (doc?.regions.length ?? 0) >= 16} onClick={() => void addPreset('gemini-video')}>
-            <ScanSearch size={13} aria-hidden /> Veo video mark
-          </Button>
-        </Tooltip>
-        <Tooltip label="Bottom-left corner mark preset">
-          <Button variant="outline" small disabled={!hasMedia || (doc?.regions.length ?? 0) >= 16} onClick={() => void addPreset('bottom-left')}>
-            <ScanSearch size={13} aria-hidden /> Bottom-left mark
-          </Button>
-        </Tooltip>
-        <Button variant="outline" small onClick={addManual} disabled={!hasMedia || (doc?.regions.length ?? 0) >= 16}>
-          <SquareDashedMousePointer size={13} aria-hidden /> Manual region
-        </Button>
-        <Button
-          variant={showLoupe ? 'secondary' : 'outline'}
-          small
-          disabled={!hasMedia}
-          aria-pressed={showLoupe}
-          onClick={() => setShowLoupe((v) => !v)}
-        >
-          <ZoomIn size={13} aria-hidden /> 4× Corner loupe
-        </Button>
-        <span className="mx-1 h-5 w-px" style={{ background: 'var(--border)' }} />
-        <div className="flex flex-wrap items-center rounded-lg border" style={{ borderColor: 'var(--border)' }} role="group" aria-label="Compare mode">
-          {(
-            [
-              ['split', 'Split'],
-              ['side-by-side', 'Before / after'],
-              ['original', 'Original'],
-              ['result', 'Result'],
-            ] as const
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              aria-pressed={compareMode === mode}
-              className="px-2 py-1 text-xs"
-              style={{
-                background: compareMode === mode ? 'var(--surface-hover)' : 'transparent',
-                color: compareMode === mode ? 'var(--foreground)' : 'var(--muted-foreground)',
-                fontWeight: compareMode === mode ? 600 : 400,
-              }}
-              onClick={() => setCompareMode(mode)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          {authorized ? (
-            <span className="badge status-success">
-              <ShieldCheck size={12} aria-hidden /> Authorized
-            </span>
-          ) : (
-            <span className="badge status-warning">
-              <ShieldAlert size={12} aria-hidden /> Authorization required
-            </span>
-          )}
-          <Button variant="primary" onClick={startCleanupAction} disabled={!canClean}>
-            <Sparkles size={14} aria-hidden /> Clean {effectiveMode === 'image' ? 'images' : 'video'}
-          </Button>
-        </div>
-      </div>
-
-      {/* Auto-detect optical telemetry pill */}
-      {hasMedia && detectionMode !== 'manual' ? (
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs"
-          style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
-        >
-          {isDetectingStar ? (
-            <span className="inline-flex items-center gap-2" style={{ color: 'var(--muted-foreground)' }}>
-              <span className="inline-block h-2 w-2 rounded-full motion-safe:animate-pulse" style={{ background: 'var(--accent)' }} />
-              Scanning {effectiveMode === 'video' ? 'video frames' : 'corners'} for Gemini / Veo sparkle…
-            </span>
-          ) : activeStarMask ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium" style={{ background: 'var(--accent-strong)', color: 'var(--accent-foreground)' }}>
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-current motion-safe:animate-pulse" aria-hidden />
-                Gemini / Veo Mark Detected · {Math.round(activeStarMask.confidence * 100)}%
-              </span>
-              <span className="font-mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                {activeStarMask.source === 'temporal-video' ? 'Multi-frame calibrated' : 'Boundary-gradient fit'} · ({Math.round(activeStarMask.cx)}, {Math.round(activeStarMask.cy)}) · r={Math.round(activeStarMask.radius)}px
-                {detectedStar.elapsedMs ? ` · ${Math.round(detectedStar.elapsedMs)} ms` : ''}
-              </span>
+                <X size={15} aria-hidden />
+              </Button>
             </div>
-          ) : (
-            <span style={{ color: 'var(--muted-foreground)' }}>
-              No corner sparkle detected{detectedStar.reason ? ` (${detectedStar.reason})` : ''} — select a preset or switch to Manual region for custom marks.
-            </span>
-          )}
-          {effectiveMode === 'video' && doc && !videoExportOpen && liveVideo?.status !== 'encoding' ? (
-            <Button
-              variant="ghost"
-              small
-              disabled={!hasMedia}
-              onClick={() => {
-                if (!authorized) {
-                  setConfirmAuthorize(true)
-                  return
-                }
-                if (ensureVideoDocForExport()) setVideoExportOpen(true)
-              }}
-            >
-              Export options…
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+          </div>
 
-      {/* Mobile Video RAM Advisory (<768px) */}
-      {effectiveMode === 'video' && !mobileRamDismissed ? (
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs md:hidden"
-          style={{ background: 'var(--warning-muted-bg)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-          role="note"
-        >
-          <span>
-            <strong>Mobile memory advisory:</strong> Video watermark export decodes and re-encodes frames in browser RAM. Long or high-res videos may exceed mobile tab memory.
-          </span>
-          <Button variant="outline" small onClick={() => setMobileRamDismissed(true)}>
-            Try anyway
-          </Button>
-        </div>
-      ) : null}
-
-      {/* Body */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-        {/* Canvas area */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-hidden">
-          {!hasMedia ? (
-            <div className="flex flex-1 items-center justify-center p-4" style={{ background: 'var(--canvas-void)' }}>
-              <div className="empty-state max-w-lg" style={{ background: 'var(--surface)' }}>
-                <Eraser size={24} aria-hidden style={{ color: 'var(--accent)' }} />
-                <p className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
-                  Watermark Studio
-                </p>
-                <p className="text-sm">Import the images or video you have rights to, then place regions over the visible marks.</p>
-                <Button variant="primary" disabled={importing} onClick={() => importInputRef.current?.click()}>
-                  <Upload size={14} aria-hidden /> Import media
+          {/* Desktop Toolbar (lg+) */}
+          <div className="hidden flex-wrap items-center gap-1.5 border-b px-3 py-2 lg:flex" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+            {renderModeSwitch()}
+            <Tooltip label="Import images or a video">
+              <Button variant="outline" disabled={importing} onClick={() => importInputRef.current?.click()}>
+                <Upload size={14} aria-hidden />
+                <span>Import media</span>
+              </Button>
+            </Tooltip>
+            {(
+              [
+                ['gemini-image', 'Gemini image mark preset (bottom-right)', 'Gemini image mark'],
+                ['gemini-video', 'Veo / Flow video mark preset (bottom-right)', 'Veo video mark'],
+                ['bottom-left', 'Bottom-left corner mark preset', 'Bottom-left mark'],
+              ] as const
+            ).map(([id, tip, label]) => (
+              <Tooltip key={id} label={tip}>
+                <Button variant="outline" small disabled={(doc?.regions.length ?? 0) >= 16} onClick={() => void addPreset(id)}>
+                  <ScanSearch size={13} aria-hidden /> {label}
                 </Button>
-                <p className="hint">
-                  {effectiveMode === 'video'
-                    ? 'Videos mode: drop an MP4 or WebM video to inspect frames and export cleaned video locally.'
-                    : 'Images mode: drop PNG, JPEG or WebP images — processed locally with Watermark Studio.'}
-                </p>
-              </div>
+              </Tooltip>
+            ))}
+            <Button variant="outline" small onClick={addManual} disabled={(doc?.regions.length ?? 0) >= 16}>
+              <SquareDashedMousePointer size={13} aria-hidden /> Manual region
+            </Button>
+            <Button
+              variant={showLoupe ? 'secondary' : 'outline'}
+              small
+              aria-pressed={showLoupe}
+              onClick={() => setShowLoupe((v) => !v)}
+            >
+              <ZoomIn size={13} aria-hidden /> 4× Corner loupe
+            </Button>
+            <span className="mx-1 h-5 w-px" style={{ background: 'var(--border)' }} />
+            {renderCompareSwitch(false)}
+            <div className="ml-auto flex items-center gap-2">
+              {authorized ? (
+                <span className="badge status-success">
+                  <ShieldCheck size={12} aria-hidden /> Authorized
+                </span>
+              ) : (
+                <span className="badge status-warning">
+                  <ShieldAlert size={12} aria-hidden /> Authorization required
+                </span>
+              )}
+              <Button variant="primary" onClick={startCleanupAction} disabled={!canClean}>
+                <Sparkles size={14} aria-hidden /> Clean {effectiveMode === 'image' ? 'images' : 'video'}
+              </Button>
             </div>
-          ) : (
-            <>
-              <div className="flex min-h-[220px] flex-1 flex-wrap items-center justify-center gap-4 overflow-auto p-4 lg:min-h-0" style={{ background: 'var(--canvas-void)' }}>
+          </div>
+
+          {/* Auto-detect optical telemetry pill */}
+          {detectionMode !== 'manual' ? (
+            <div
+              className="hidden flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs lg:flex"
+              style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+            >
+              {isDetectingStar ? (
+                <span className="inline-flex items-center gap-2" style={{ color: 'var(--muted-foreground)' }}>
+                  <span className="inline-block h-2 w-2 rounded-full motion-safe:animate-pulse" style={{ background: 'var(--accent)' }} />
+                  Scanning for Gemini / Veo sparkle…
+                </span>
+              ) : activeStarMask ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium" style={{ background: 'var(--accent-strong)', color: 'var(--accent-foreground)' }}>
+                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-current motion-safe:animate-pulse" aria-hidden />
+                    Gemini / Veo Mark Detected · <span className="tabular-nums">{Math.round(activeStarMask.confidence * 100)}%</span>
+                  </span>
+                  <span className="font-mono text-[11px] tabular-nums" style={{ color: 'var(--muted-foreground)' }}>
+                    {activeStarMask.source === 'temporal-video' ? 'Temporal fit' : 'Gradient fit'} · ({Math.round(activeStarMask.cx)}, {Math.round(activeStarMask.cy)}) · r={Math.round(activeStarMask.radius)}px
+                    {detectedStar.elapsedMs ? ` · ${Math.round(detectedStar.elapsedMs)} ms` : ''}
+                  </span>
+                </div>
+              ) : (
+                <span style={{ color: 'var(--muted-foreground)' }}>
+                  No sparkle detected{detectedStar.reason ? ` (${detectedStar.reason})` : ''} — try a preset or Manual mode.
+                </span>
+              )}
+              {effectiveMode === 'video' && doc && !videoExportOpen && liveVideo?.status !== 'encoding' ? (
+                <Button
+                  variant="ghost"
+                  small
+                  onClick={() => {
+                    if (!authorized) {
+                      setConfirmAuthorize(true)
+                      return
+                    }
+                    if (ensureVideoDocForExport()) setVideoExportOpen(true)
+                  }}
+                >
+                  Export options…
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Mobile Video RAM Advisory (<768px) */}
+          {effectiveMode === 'video' && !mobileRamDismissed ? (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs md:hidden"
+              style={{ background: 'var(--warning-muted-bg)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+              role="note"
+            >
+              <span>
+                <strong>Mobile memory advisory:</strong> Video watermark export runs in browser RAM.
+              </span>
+              <Button variant="outline" small onClick={() => setMobileRamDismissed(true)}>
+                Try anyway
+              </Button>
+            </div>
+          ) : null}
+
+          {/* Active Body */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-hidden">
+              <div className="flex min-h-56 flex-1 flex-wrap items-center justify-center gap-4 overflow-auto p-4 lg:min-h-0" style={{ background: 'var(--canvas-void)' }}>
                 {liveVideo?.status === 'done' && liveVideo.origUrl && liveVideo.cleanedUrl ? (
                   <div className="flex w-full max-w-5xl flex-col items-center gap-3">
                     <SyncedVideoComparePlayer
@@ -1176,11 +1554,11 @@ export function WatermarkStudio() {
                     {/* Original / mask editor */}
                     {compareMode !== 'result' ? (
                       <figure
-                        className={`m-0 flex flex-col items-center gap-1 ${compareMode === 'side-by-side' ? 'min-w-[240px] flex-1 sm:max-w-[48%]' : 'max-w-full'}`}
+                        className={`m-0 flex flex-col items-center gap-1 ${compareMode === 'side-by-side' ? 'min-w-60 flex-1 sm:max-w-1/2' : 'max-w-full'}`}
                       >
                         <canvas
                           ref={sourceCanvasRef}
-                          className={`${showLoupe ? 'max-h-[40vh]' : 'max-h-[48vh]'} max-w-full rounded-lg border-2 object-contain shadow-lg`}
+                          className="max-h-[48vh] max-w-full rounded-lg border-2 object-contain shadow-lg"
                           style={{ borderColor: 'var(--border)' }}
                           onPointerDown={onCanvasPointerDown}
                           onPointerMove={onCanvasPointerMove}
@@ -1200,11 +1578,11 @@ export function WatermarkStudio() {
                     {/* Result preview */}
                     {compareMode !== 'original' ? (
                       <figure
-                        className={`m-0 flex flex-col items-center gap-1 ${compareMode === 'side-by-side' ? 'min-w-[240px] flex-1 sm:max-w-[48%]' : 'max-w-full'}`}
+                        className={`m-0 flex flex-col items-center gap-1 ${compareMode === 'side-by-side' ? 'min-w-60 flex-1 sm:max-w-1/2' : 'max-w-full'}`}
                       >
                         <canvas
                           ref={resultCanvasRef}
-                          className={`${showLoupe ? 'max-h-[40vh]' : 'max-h-[48vh]'} max-w-full rounded-lg border-2 object-contain shadow-lg`}
+                          className="max-h-[48vh] max-w-full rounded-lg border-2 object-contain shadow-lg"
                           style={{ borderColor: 'var(--accent)' }}
                           aria-label="Cleaned result preview"
                         />
@@ -1232,7 +1610,7 @@ export function WatermarkStudio() {
                   <span className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>
                     {liveVideo.phase} ({Math.round(liveVideo.progress * 100)}%)
                   </span>
-                  <div className="min-w-[140px] flex-1">
+                  <div className="min-w-36 flex-1">
                     <Progress value={liveVideo.progress} ariaLabel="Live video cleaning progress" />
                   </div>
                   <Button
@@ -1282,8 +1660,6 @@ export function WatermarkStudio() {
                   </span>
                 </div>
               ) : null}
-            </>
-          )}
 
           {/* Batch results */}
           {results.length > 0 ? (
@@ -1314,377 +1690,65 @@ export function WatermarkStudio() {
             </div>
           ) : null}
 
-          {/* Info / limitations */}
-          <div className="shrink-0 border-t px-3 py-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+          {/* Info / limitations (desktop compact bar) */}
+          <div className="hidden shrink-0 border-t px-3 py-2 lg:block" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
             <p className="flex items-start gap-1.5 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
               <Info size={12} aria-hidden className="mt-0.5 shrink-0" />
-              <span>
-                Reconstruction is a deterministic estimate — quality depends on the surrounding content, and results on busy backgrounds may look soft.
-                This tool cannot remove invisible provenance signals (SynthID, C2PA); pixel edits do not clear them. Use only on media you have the rights to.
-              </span>
+              <span>Estimate only — removes visible corner marks; never removes invisible provenance signals (SynthID, C2PA).</span>
             </p>
           </div>
         </div>
 
-        {/* Inspector */}
-        <aside className="w-full shrink-0 border-t lg:h-full lg:w-80 lg:overflow-y-auto lg:border-l lg:border-t-0" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-          <div className="p-3">
-            {!doc ? (
-              <div className="empty-state">
-                <Eraser size={20} aria-hidden />
-                <p className="text-sm">Import {effectiveMode === 'video' ? 'a video' : 'images'} to configure regions and reconstruction.</p>
-                <p className="hint">Presets cover Gemini image marks, Veo / Flow video marks, and bottom-left marks.</p>
-              </div>
-            ) : (
-              <>
-                <p className="section-title mb-2">Detection & cleanup mode</p>
-                <div
-                  className="mb-3 grid grid-cols-3 rounded-lg border p-0.5"
-                  style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
-                  role="group"
-                  aria-label="Watermark detection mode"
-                >
+        {/* Desktop Inspector Sidebar (lg+ only, hidden when !hasMedia) */}
+        <aside className="hidden h-full w-80 shrink-0 overflow-y-auto border-l lg:block" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+          <div className="p-3">{inspectorBody}</div>
+        </aside>
+          </div>
+
+          {/* Mobile Action Dock & Sticky Clean CTA (<lg) */}
+          <div className="glass-dock flex shrink-0 flex-col gap-2 border-t p-2.5 lg:hidden" style={{ borderColor: 'var(--border)' }}>
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <Button variant="outline" small onClick={() => setMobileSheetOpen(true)}>
+                <SlidersHorizontal size={13} aria-hidden /> Presets &amp; Finish
+              </Button>
+              <Button variant={showLoupe ? 'secondary' : 'outline'} small aria-pressed={showLoupe} onClick={() => setShowLoupe((v) => !v)}>
+                <ZoomIn size={13} aria-hidden /> 4× Loupe
+              </Button>
+              <Button variant="outline" small disabled={importing} onClick={() => importInputRef.current?.click()}>
+                <Upload size={13} aria-hidden /> Replace
+              </Button>
+            </div>
+            <Button variant="primary" className="min-h-12 w-full" onClick={startCleanupAction} disabled={!canClean}>
+              <Sparkles size={15} aria-hidden /> Clean &amp; Export Locally
+            </Button>
+          </div>
+
+          {/* Mobile Presets, Finish & Inspector Bottom Sheet (<lg) */}
+          <MobileBottomSheet open={mobileSheetOpen} onOpenChange={setMobileSheetOpen} title="Presets & Cleanup Finish">
+            {doc ? (
+              <div className="flex flex-col gap-3">
+                <div className="grid grid-cols-2 gap-1.5">
                   {(
                     [
-                      ['auto', 'Auto Detect'],
-                      ['guided', 'Guided'],
-                      ['manual', 'Manual'],
+                      ['gemini-image', 'Gemini image'],
+                      ['gemini-video', 'Veo video'],
+                      ['bottom-left', 'Bottom-left'],
                     ] as const
-                  ).map(([mode, label]) => {
-                    const active = detectionMode === mode
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() =>
-                          editDoc(
-                            (d) => {
-                              d.detectionMode = mode
-                              if (!d.starAdjustment) d.starAdjustment = { dx: 0, dy: 0, scale: 1, strength: 1 }
-                            },
-                            `Switch detection mode to ${label}`,
-                          )
-                        }
-                        className="rounded-md px-2 py-1 text-[11px] font-medium transition-colors"
-                        style={{
-                          background: active ? 'var(--surface)' : 'transparent',
-                          color: active ? 'var(--foreground)' : 'var(--muted-foreground)',
-                          boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
-                        }}
-                      >
-                        {label}
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {detectionMode !== 'manual' ? (
-                  <div className="panel mb-4 flex flex-col gap-2.5 p-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-medium">
-                        {detectionMode === 'guided' ? <SlidersHorizontal size={13} aria-hidden /> : <Crosshair size={13} aria-hidden />}
-                        {activeStarMask ? 'Corner sparkle locked' : isDetectingStar ? 'Scanning corners…' : 'Auto star detector'}
-                      </span>
-                      <Button
-                        variant="outline"
-                        small
-                        disabled={isDetectingStar}
-                        onClick={() => setScanTrigger((n) => n + 1)}
-                      >
-                        Re-scan
-                      </Button>
-                    </div>
-                    {activeStarMask ? (
-                      <p className="hint m-0">
-                        Reverse optical alpha preserves surrounding textures & underlying text 100% intact outside the star boundary.
-                      </p>
-                    ) : (
-                      <p className="hint m-0">
-                        If the mark is custom or non-star (e.g. a timestamp or banner), switch to <strong>Manual</strong> or click a preset above.
-                      </p>
-                    )}
-
-                    {/* Cleanup Finish selector — exposed in both Auto Detect and Guided */}
-                    <div className="flex flex-col gap-1.5 border-t pt-2" style={{ borderColor: 'var(--border)' }}>
-                      <span className="text-[11px] font-medium" style={{ color: 'var(--foreground)' }}>
-                        Cleanup Finish
-                      </span>
-                      <div
-                        className="grid grid-cols-2 gap-1 rounded-lg border p-0.5"
-                        style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
-                        role="group"
-                        aria-label="Cleanup Finish"
-                      >
-                        {(
-                          [
-                            ['balanced', 'Balanced'],
-                            ['optical', 'Optical'],
-                            ['textured', 'Textured'],
-                            ['smooth', 'Smooth'],
-                          ] as const
-                        ).map(([mode, label]) => {
-                          const active = activeStarFinish === mode
-                          return (
-                            <button
-                              key={mode}
-                              type="button"
-                              aria-pressed={active}
-                              onClick={() =>
-                                editDoc(
-                                  (d) => {
-                                    d.starFinish = mode
-                                  },
-                                  `Change cleanup finish to ${label}`,
-                                )
-                              }
-                              className="rounded-md px-2 py-1 text-[11px] font-medium transition-colors"
-                              style={{
-                                background: active ? 'var(--surface)' : 'transparent',
-                                color: active ? 'var(--foreground)' : 'var(--muted-foreground)',
-                                boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
-                              }}
-                            >
-                              {label}
-                            </button>
-                          )
-                        })}
-                      </div>
-                      <p className="hint m-0">
-                        {activeStarFinish === 'balanced'
-                          ? 'Default for Video: reverse alpha + 2px rim polish to suppress H.264 tip ringing without blurring waves.'
-                          : activeStarFinish === 'optical'
-                            ? 'Default for Images: pure reverse alpha (0 outside delta) for crisp backside text.'
-                            : activeStarFinish === 'textured'
-                              ? 'Reverse alpha + 3×3 texture patch blending on core & 2px rim (waves, foliage, grain).'
-                              : 'Reverse alpha + smooth biharmonic blend on core & 2px rim (skies, walls, soft bokeh).'}
-                      </p>
-                    </div>
-
-                    {detectionMode === 'guided' ? (
-                      <div className="flex flex-col gap-1 border-t pt-2" style={{ borderColor: 'var(--border)' }}>
-                        <Field label="Target corner">
-                          <Select<'bottom-right' | 'bottom-left'>
-                            value={starCorner}
-                            onValueChange={setStarCorner}
-                            ariaLabel="Target sparkle corner"
-                            options={[
-                              { value: 'bottom-right', label: 'Bottom-right corner' },
-                              { value: 'bottom-left', label: 'Bottom-left corner' },
-                            ]}
-                          />
-                        </Field>
-                        <Field label={`Strength (α) ${Math.round(starStrength * 100)}%`}>
-                          <Slider
-                            value={starStrength}
-                            min={0.5}
-                            max={1.4}
-                            step={0.02}
-                            ariaLabel="Star strength"
-                            onValueChange={(v) =>
-                              editDoc((d) => {
-                                d.starAdjustment = { dx: 0, dy: 0, scale: 1, ...(d.starAdjustment ?? {}), strength: v }
-                              }, 'Adjust star strength')
-                            }
-                          />
-                        </Field>
-                        <Field label={`Size ${(starAdjustment.scale ?? 1).toFixed(2)}×`}>
-                          <Slider
-                            value={starAdjustment.scale ?? 1}
-                            min={0.75}
-                            max={1.35}
-                            step={0.02}
-                            ariaLabel="Star scale"
-                            onValueChange={(v) =>
-                              editDoc((d) => {
-                                d.starAdjustment = { dx: 0, dy: 0, strength: 1, ...(d.starAdjustment ?? {}), scale: v }
-                              }, 'Adjust star size')
-                            }
-                          />
-                        </Field>
-                        <Field label={`Nudge X ${starAdjustment.dx ?? 0} px`}>
-                          <Slider
-                            value={starAdjustment.dx ?? 0}
-                            min={-8}
-                            max={8}
-                            step={0.5}
-                            ariaLabel="Nudge star X"
-                            onValueChange={(v) =>
-                              editDoc((d) => {
-                                d.starAdjustment = { dy: 0, scale: 1, strength: 1, ...(d.starAdjustment ?? {}), dx: v }
-                              }, 'Nudge star X')
-                            }
-                          />
-                        </Field>
-                        <Field label={`Nudge Y ${starAdjustment.dy ?? 0} px`}>
-                          <Slider
-                            value={starAdjustment.dy ?? 0}
-                            min={-8}
-                            max={8}
-                            step={0.5}
-                            ariaLabel="Nudge star Y"
-                            onValueChange={(v) =>
-                              editDoc((d) => {
-                                d.starAdjustment = { dx: 0, scale: 1, strength: 1, ...(d.starAdjustment ?? {}), dy: v }
-                              }, 'Nudge star Y')
-                            }
-                          />
-                        </Field>
-                        <Button
-                          variant="ghost"
-                          small
-                          onClick={() =>
-                            editDoc((d) => {
-                              d.starAdjustment = { dx: 0, dy: 0, scale: 1, strength: 1 }
-                            }, 'Reset guided star adjustments')
-                          }
-                        >
-                          <RotateCcw size={12} aria-hidden /> Reset adjustments
-                        </Button>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {detectionMode === 'manual' ? (
-                  <>
-                    <p className="section-title mb-2">Regions ({doc.regions.length}/16)</p>
-                    {doc.regions.length === 0 ? (
-                      <p className="hint mb-3">
-                        Add a preset for common Gemini / Veo mark positions, or a manual region, then drag it over the mark.
-                      </p>
-                    ) : null}
-                <ul className="mb-4 flex flex-col gap-1.5">
-                  {doc.regions.map((r, i) => (
-                    <li key={r.id} className="panel p-2" data-selected={r.id === selectedRegionId}>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          className="min-w-0 flex-1 text-left"
-                          onClick={() => setSelectedRegionId(r.id)}
-                          style={{ color: r.id === selectedRegionId ? 'var(--foreground)' : 'var(--muted-foreground)', fontWeight: r.id === selectedRegionId ? 600 : 400 }}
-                        >
-                          Region {i + 1} · {r.preset === 'manual' ? 'manual' : r.preset}
-                        </button>
-                        <Tooltip label="Duplicate">
-                          <Button variant="ghost" iconOnly small aria-label="Duplicate region" onClick={() => duplicateRegion(r.id)}>
-                            <Copy size={12} />
-                          </Button>
-                        </Tooltip>
-                        <Tooltip label="Remove">
-                          <Button variant="ghost" iconOnly small aria-label="Remove region" onClick={() => removeRegion(r.id)}>
-                            <Trash2 size={12} />
-                          </Button>
-                        </Tooltip>
-                      </div>
-                      {r.id === selectedRegionId ? (
-                        <div className="mt-1">
-                          <Field label={`X ${(r.x * 100).toFixed(1)}%`}>
-                            <Slider value={r.x} min={0} max={1 - r.w} step={0.002} ariaLabel="Region X" onValueChange={(v) => updateRegion(r.id, { x: v, preset: 'manual' }, 'Move region')} />
-                          </Field>
-                          <Field label={`Y ${(r.y * 100).toFixed(1)}%`}>
-                            <Slider value={r.y} min={0} max={1 - r.h} step={0.002} ariaLabel="Region Y" onValueChange={(v) => updateRegion(r.id, { y: v, preset: 'manual' }, 'Move region')} />
-                          </Field>
-                          <Field label={`Width ${(r.w * 100).toFixed(1)}%`}>
-                            <Slider value={r.w} min={0.005} max={1 - r.x} step={0.002} ariaLabel="Region width" onValueChange={(v) => updateRegion(r.id, { w: v, preset: 'manual' }, 'Resize region')} />
-                          </Field>
-                          <Field label={`Height ${(r.h * 100).toFixed(1)}%`}>
-                            <Slider value={r.h} min={0.005} max={1 - r.y} step={0.002} ariaLabel="Region height" onValueChange={(v) => updateRegion(r.id, { h: v, preset: 'manual' }, 'Resize region')} />
-                          </Field>
-                          <Field label={`Edge feather ${(r.feather * 100).toFixed(2)}%`}>
-                            <Slider value={r.feather} min={0} max={0.05} step={0.001} ariaLabel="Region feather" onValueChange={(v) => updateRegion(r.id, { feather: v }, 'Feather region')} />
-                          </Field>
-                        </div>
-                      ) : null}
-                    </li>
+                  ).map(([id, label]) => (
+                    <Button key={id} variant="outline" small disabled={(doc.regions.length ?? 0) >= 16} onClick={() => void addPreset(id)}>
+                      <ScanSearch size={12} aria-hidden /> {label}
+                    </Button>
                   ))}
-                </ul>
-
-                <p className="section-title mb-2">Method</p>
-                <Field label="Reconstruction" hint="Diffusion blends the surroundings smoothly; patch copies matching texture blocks (sharper, slightly slower).">
-                  <Select<InpaintMethod>
-                    value={doc.method}
-                    onValueChange={(m) => editDoc((d) => void (d.method = m), 'Change method')}
-                    ariaLabel="Reconstruction method"
-                    options={[
-                      { value: 'diffusion', label: 'Diffusion — smooth' },
-                      { value: 'patch', label: 'Patch match — textured' },
-                    ]}
-                  />
-                </Field>
-
-                {doc.mode === 'video' ? (
-                  <div className="mt-3">
-                    <p className="section-title mb-2">Video options</p>
-                    <div className="inspector-row">
-                      <label>Temporal smoothing</label>
-                      <Switch
-                        checked={doc.temporalSmoothing}
-                        onCheckedChange={(v) =>
-                          editDoc(
-                            (d) => void (d.temporalSmoothing = v),
-                            'Toggle temporal smoothing',
-                          )
-                        }
-                        ariaLabel="Temporal smoothing"
-                      />
-                    </div>
-                    <p className="hint mt-1">Blends each region toward the previous frame to suppress flicker when exporting video.</p>
-                  </div>
-                ) : null}
-                  </>
-                ) : null}
-
-                <div className="mt-4">
-                  <p className="section-title mb-2">Media in this project ({doc.assetIds.length})</p>
-                  <ul className="flex flex-col gap-1">
-                    {doc.assetIds.map((id) => {
-                      const a = activeProject?.assets.find((x) => x.id === id)
-                      return (
-                        <li key={id} className="flex items-center gap-1.5 text-xs">
-                          {a?.kind === 'video' ? <Film size={12} aria-hidden /> : <ImageIcon size={12} aria-hidden />}
-                          <span className="min-w-0 flex-1 truncate">{a?.name ?? id}</span>
-                          <Button
-                            variant="ghost"
-                            iconOnly
-                            small
-                            aria-label={`Remove ${a?.name ?? id}`}
-                            onClick={() => {
-                              clearLiveVideo()
-                              mutate(
-                                (d) => {
-                                  if (!d.watermarkDoc) return
-                                  const mode = d.watermarkDoc.mode
-                                  const next = d.watermarkDoc.assetIds.filter((x) => x !== id)
-                                  if (next.length === 0) {
-                                    d.watermarkDoc = undefined
-                                    if (mode === 'video') d.videoDoc = undefined
-                                  } else {
-                                    d.watermarkDoc.assetIds = next
-                                    if (mode === 'video' && d.videoDoc) {
-                                      d.videoDoc.clips = d.videoDoc.clips.filter((c) => c.assetId !== id)
-                                      if (d.videoDoc.clips.length === 0) {
-                                        const fallback = d.assets.find((x) => x.id === next[0])
-                                        if (fallback) d.videoDoc.clips.push(makeClip(fallback.id, fallback.duration ?? 5))
-                                      }
-                                    }
-                                  }
-                                },
-                                { label: 'Remove media' },
-                              )
-                            }}
-                          >
-                            <Trash2 size={11} />
-                          </Button>
-                        </li>
-                      )
-                    })}
-                  </ul>
+                  <Button variant="outline" small disabled={(doc.regions.length ?? 0) >= 16} onClick={addManual}>
+                    <SquareDashedMousePointer size={12} aria-hidden /> Manual region
+                  </Button>
                 </div>
-              </>
-            )}
-          </div>
-        </aside>
-      </div>
+                {inspectorBody}
+              </div>
+            ) : null}
+          </MobileBottomSheet>
+        </>
+      )}
 
       {/* Busy overlay */}
       {busy ? (
@@ -1725,16 +1789,7 @@ export function WatermarkStudio() {
           starMask={detectionMode !== 'manual' ? activeStarMask : null}
           starStrength={starStrength}
           starFinish={activeStarFinish}
-          onPreviewFrame={(canvas) => {
-            const dst = resultCanvasRef.current
-            if (!dst) return
-            if (dst.width !== canvas.width || dst.height !== canvas.height) {
-              dst.width = canvas.width
-              dst.height = canvas.height
-            }
-            const rctx = dst.getContext('2d')
-            if (rctx) rctx.drawImage(canvas, 0, 0)
-          }}
+          onPreviewFrame={drawPreviewToResult}
           onClose={() => setVideoExportOpen(false)}
         />
       ) : null}
@@ -1746,7 +1801,7 @@ export function WatermarkStudio() {
           if (!open) setConfirmModeSwitch(null)
         }}
         title={confirmModeSwitch === 'video' ? 'Switch to Videos mode?' : 'Switch to Images mode?'}
-        message="Switching modes clears the currently loaded media and mark regions from this view. Continue?"
+        message="Switching modes clears loaded media and regions from this view. Continue?"
         confirmLabel="Switch mode"
         danger
         onConfirm={() => {
@@ -1773,7 +1828,7 @@ export function WatermarkStudio() {
         open={confirmAuthorize}
         onOpenChange={setConfirmAuthorize}
         title="Confirm your rights to this media"
-        message="I confirm I own this media or have the right to edit it, including removing visible marks. I understand reconstruction is an estimate and that invisible provenance signals (SynthID, C2PA) are not removed."
+        message="I confirm I own or have rights to edit this media. Reconstruction is an estimate and invisible provenance signals (SynthID, C2PA) are not removed."
         confirmLabel="I have the rights — continue"
         onConfirm={() => {
           editDoc(

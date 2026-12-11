@@ -22,14 +22,14 @@ test('hub renders with brand and starter workflows', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'by ForgeGrow AI' })).toBeVisible()
   await expect(page.getByText('Local & private').first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Start a workflow' })).toBeVisible()
-  // 6 balanced starter workflows (3x2 grid)
+  // 4 quick workflow starters
   const starters = page.locator('section[aria-labelledby="starters-heading"] button')
-  await expect(starters).toHaveCount(6)
+  await expect(starters).toHaveCount(4)
 })
 
 test('creates an image project and reaches the Image Studio', async ({ page }) => {
   await page.getByRole('button', { name: /Screenshot Annotation/i }).first().click()
-  await expect(page.getByText('Import', { exact: false }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: /Choose image/i }).first()).toBeVisible()
   // Save indicator appears in the studio header
   await expect(page.locator('header').first()).toContainText(/Saved|Saving|Unsaved/i)
 })
@@ -56,7 +56,7 @@ test('no external network requests during a session (privacy guard)', async ({ p
   await page.goto('/')
   await page.getByRole('button', { name: /Screenshot Annotation/i }).first().click()
   await page.waitForTimeout(800)
-  await page.getByRole('button', { name: 'ForgeStudio home' }).click()
+  await page.getByRole('button', { name: 'Back to project hub' }).click()
   await page.waitForTimeout(300)
   await expectNoExternalRequests(requests)
 })
@@ -154,10 +154,10 @@ test('responsive 360px: gif maker + watermark studio', async ({ page }) => {
   await page.getByRole('button', { name: /GIF Maker/i }).first().click()
   await expect(page.getByText(/GIF Maker|frames/i).first()).toBeVisible()
   expect(await overflowNow(page)).toBeLessThanOrEqual(1)
-  await page.getByRole('button', { name: 'ForgeStudio home' }).click()
+  await page.getByRole('button', { name: 'Back to project hub' }).click()
   await expect(page.getByRole('heading', { name: 'Start a workflow' })).toBeVisible()
   await page.getByRole('button', { name: /Watermark Studio/i }).first().click()
-  await expect(page.getByText(/rights to the media|place regions/i).first()).toBeVisible()
+  await expect(page.getByText(/rights to clean/i).first()).toBeVisible()
   expect(await overflowNow(page)).toBeLessThanOrEqual(1)
 })
 

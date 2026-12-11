@@ -10,10 +10,12 @@ import { detectCapabilities, ENCODE_TARGETS, type MediaCapabilities } from '@/en
 import { wipeAllData } from '@/engine/storage/db'
 import { clearBitmapCache } from '@/engine/media/bitmap-cache'
 import { clearHeartbeat, listProjects } from '@/engine/projects/io'
-import { releasePreviewMedia } from '@/features/video-editor/VideoStudio'
+import { releasePreviewMedia } from '@/features/video-editor/preview-media'
+import { usePwaInstall } from '@/app/pwa'
+import { getActiveRenderBackend } from '@/engine/render/backend'
 import { formatBytes } from '@/shared/utils'
 import { Button, ConfirmDialog, Progress } from '@/design-system/components'
-import { ShieldCheck, Cpu, HardDrive, Trash2, RefreshCw, Check, X, Info, Scale, ExternalLink } from 'lucide-react'
+import { ShieldCheck, Cpu, HardDrive, Trash2, RefreshCw, Check, X, Info, Scale, ExternalLink, Smartphone } from 'lucide-react'
 
 export function SettingsView() {
   const toast = useAppStore((s) => s.toast)
@@ -26,6 +28,8 @@ export function SettingsView() {
   const [projectCount, setProjectCount] = useState<number | null>(null)
   const [confirmWipe, setConfirmWipe] = useState(false)
   const [rechecking, setRechecking] = useState(false)
+  const pwa = usePwaInstall()
+  const activeRenderer = getActiveRenderBackend()
 
   const refresh = useCallback(async (opts: { silent?: boolean } = {}) => {
     await Promise.resolve()
@@ -123,6 +127,31 @@ export function SettingsView() {
             </ul>
           </section>
 
+          {/* Install ForgeStudio App (PWA) */}
+          <section className="panel p-4 lg:col-span-2" aria-labelledby="pwa-heading">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 id="pwa-heading" className="mb-1 flex items-center gap-2 text-sm font-semibold">
+                  <Smartphone size={15} aria-hidden /> Install ForgeStudio App
+                </h2>
+                <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                  {pwa.installed
+                    ? 'ForgeStudio is running in standalone app mode.'
+                    : pwa.isIosSafari
+                      ? 'In Safari, tap Share then "Add to Home Screen" for offline launch.'
+                      : 'Install as a standalone desktop or mobile app for offline launch and quick shortcuts.'}
+                </p>
+              </div>
+              {pwa.canInstall ? (
+                <Button variant="primary" small onClick={() => void pwa.promptInstall()}>
+                  Install ForgeStudio App
+                </Button>
+              ) : pwa.installed ? (
+                <span className="badge status-success">Installed</span>
+              ) : null}
+            </div>
+          </section>
+
           {/* Storage */}
           <section className="panel p-4" aria-labelledby="storage-heading">
             <h2 id="storage-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold">
@@ -135,7 +164,7 @@ export function SettingsView() {
             ) : (
               <>
                 <Progress value={usage.quota > 0 ? usage.usage / usage.quota : 0} ariaLabel="Storage usage" />
-                <p className="mt-2 text-sm">
+                <p className="mt-2 text-sm tabular-nums">
                   {formatBytes(usage.usage)} used
                   {usage.quota > 0 ? ` of ~${formatBytes(usage.quota)} available` : ' (quota reported by browser)'}
                   {projectCount !== null ? ` · ${projectCount} project${projectCount === 1 ? '' : 's'}` : ''}
@@ -182,20 +211,21 @@ export function SettingsView() {
             ) : (
               <>
                 <ul className="grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                  {(
+                    [
+                      [caps.webCodecs, 'WebCodecs'],
+                      [caps.offscreenCanvas, 'OffscreenCanvas'],
+                      [caps.webWorker, 'Web Workers'],
+                      [caps.indexedDB, 'IndexedDB'],
+                      [caps.opfs, 'Origin Private File System'],
+                    ] as const
+                  ).map(([ok, label]) => (
+                    <li key={label} className="flex items-center gap-1.5">
+                      {ok ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} {label}
+                    </li>
+                  ))}
                   <li className="flex items-center gap-1.5">
-                    {caps.webCodecs ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} WebCodecs
-                  </li>
-                  <li className="flex items-center gap-1.5">
-                    {caps.offscreenCanvas ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} OffscreenCanvas
-                  </li>
-                  <li className="flex items-center gap-1.5">
-                    {caps.webWorker ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} Web Workers
-                  </li>
-                  <li className="flex items-center gap-1.5">
-                    {caps.indexedDB ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} IndexedDB
-                  </li>
-                  <li className="flex items-center gap-1.5">
-                    {caps.opfs ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} Origin Private File System
+                    <Check size={13} className="status-success" /> Active renderer: <span className="font-mono uppercase">{activeRenderer}</span>
                   </li>
                   <li className="flex items-center gap-1.5">
                     {caps.showSaveFilePicker ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />} Save-file picker (disk-streamed export){caps.showSaveFilePicker ? '' : ' — exports stay in memory, capped at 512 MB'}
