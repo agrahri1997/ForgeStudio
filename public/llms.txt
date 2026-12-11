@@ -1,0 +1,32 @@
+# ForgeStudio
+
+> 100% local-first, MIT open-source browser media workspace by ForgeGrow AI (`https://studio.forgegrowai.com`). Clean visible Gemini and Veo corner marks, edit timeline video with WebCodecs, normalize audio to ITU-R BS.1770 loudness, transform images, and create GIFs privately in your browser — zero uploads, zero accounts, zero external network requests.
+
+## What ForgeStudio Does
+
+- **Watermark Studio (Images & Videos):** Optical reverse alpha-blending star-mask engine (`star-alpha.ts`) plus `Balanced`, `Optical`, `Textured`, and `Smooth` cleanup finishes, a `4× Corner Loupe`, and synchronized side-by-side Original vs. Cleaned playback for visible Gemini and Veo corner marks on media you own.
+- **Video Studio:** Client-side WebCodecs MP4/WebM export, multi-track Timeline v2, Spring Zoom keyframes, RMS silence trimming, ITU-R BS.1770 integrated loudness normalization (`-14`, `-16`, `-23` LUFS) with a 4×-oversampled `-1.0 dBTP` true-peak limiter, and a Pre-Export Media Quality Gate (`frozen-frame-scan`, dimension/aspect checks, re-decode verification).
+- **Image Studio & GIF Maker:** Layered text/shape/image annotations, crop and transforms, transparent canvas export, frame-strip ordering, per-frame delay tuning, and local animated GIF encoding off the main thread.
+- **Declarative Workflows:** Open JSON schemas (`.fstemplate.json`, `.fsrecipe.json`, `.fsprofile.json`, `.fsreport.json`) with a local batch runner and `Cmd/Ctrl+K` command palette.
+- **Installable PWA & Chrome Extension:** Native standalone mobile/desktop PWA (`manifest.webmanifest` + same-origin offline app-shell service worker) and an isolated 23.6 KB Manifest V3 Chrome/Edge extension sharing the local watermark cleanup engine.
+
+## Verifiable Privacy & Architecture
+
+- **0 uploads:** Every image decode, frame render, alpha solve, audio DSP pass, and MP4/WebM/PNG/GIF encode stays on your device using WebCodecs, WebGL2/Canvas2D, IndexedDB, and Web Workers.
+- **0 accounts & 0 tracking:** No sign-in wall, no cookies, no analytics, and `0` third-party network requests enforced by strict Content Security Policy (`default-src 'self'`).
+- **Auditable MIT Source:** Full source, unit tests, Playwright E2E suite, contrast audit (`74/74` WCAG 2.2 AA pairs), and build size budgets are public on GitHub.
+
+## Honest Scope & Provenance Disclosure
+
+- ForgeStudio is an independent open-source project by **ForgeGrow AI** (`https://www.forgegrowai.com/`) and is not affiliated with Google.
+- Watermark Studio is intended solely for authorized cleanup of **visible** corner marks on media you own or have permission to edit.
+- Visible pixel cleanup **never** removes, bypasses, or alters invisible cryptographic or imperceptible provenance signals such as **SynthID** or **C2PA**.
+
+## Links
+
+- Live Workspace: https://studio.forgegrowai.com/
+- GitHub Repository: https://github.com/agrahri1997/ForgeStudio
+- Releases (Source & Chrome Extension): https://github.com/agrahri1997/ForgeStudio/releases
+- Product Comparisons: https://github.com/agrahri1997/ForgeStudio/blob/main/COMPARISONS.md
+- MIT License: https://github.com/agrahri1997/ForgeStudio/blob/main/LICENSE
+- ForgeGrow AI: https://www.forgegrowai.com/

@@ -239,3 +239,39 @@ test('video studio right inspector scrolls vertically with zero horizontal overf
   expect(clipBox).not.toBeNull()
   expect(clipBox!.y + clipBox!.height).toBeLessThanOrEqual(768)
 })
+
+test('seo metadata, structured json-ld, robots.txt, sitemap.xml and llms.txt load with zero csp or console errors', async ({ page, request }) => {
+  const consoleErrors: string[] = []
+  const pageErrors: string[] = []
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text())
+  })
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+
+  await page.goto('/')
+  await expect(page).toHaveTitle('ForgeStudio — Free Gemini Watermark Remover & Local Video Editor')
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://studio.forgegrowai.com/')
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /index,\s*follow/)
+
+  const ldText = await page.locator('script[type="application/ld+json"]').textContent()
+  expect(ldText).toBeTruthy()
+  const ld = JSON.parse(ldText!) as { '@graph': Array<{ '@type': string; mainEntity?: unknown[] }> }
+  expect(ld['@graph'].some((n) => n['@type'] === 'SoftwareApplication')).toBe(true)
+  const faq = ld['@graph'].find((n) => n['@type'] === 'FAQPage')
+  expect(faq?.mainEntity).toHaveLength(4)
+
+  const robotsRes = await request.get('/robots.txt')
+  expect(robotsRes.status()).toBe(200)
+  expect(await robotsRes.text()).toContain('Sitemap: https://studio.forgegrowai.com/sitemap.xml')
+
+  const sitemapRes = await request.get('/sitemap.xml')
+  expect(sitemapRes.status()).toBe(200)
+  expect(await sitemapRes.text()).toContain('<loc>https://studio.forgegrowai.com/</loc>')
+
+  const llmsRes = await request.get('/llms.txt')
+  expect(llmsRes.status()).toBe(200)
+  expect(await llmsRes.text()).toContain('# ForgeStudio')
+
+  expect(consoleErrors).toEqual([])
+  expect(pageErrors).toEqual([])
+})
