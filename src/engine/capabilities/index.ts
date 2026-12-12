@@ -3,7 +3,7 @@
  * Detects real codec/container support via actual configuration checks —
  * never assumes that a browser name proves codec support.
  */
-import { canEncodeVideo, canEncodeAudio, canDecode } from 'mediabunny'
+import { loadMediaEngine } from '@/engine/media/media-engine'
 
 export interface MediaCapabilities {
   webCodecs: boolean
@@ -12,6 +12,8 @@ export interface MediaCapabilities {
   opfs: boolean
   indexedDB: boolean
   webWorker: boolean
+  /** True once full mediabunny codec matrix has been probed lazily. */
+  codecProbed?: boolean
   videoEncoders: Record<VideoEncodeTarget, boolean>
   audioEncoders: Record<'aac' | 'opus', boolean>
   decoders: {
@@ -40,8 +42,52 @@ export const ENCODE_TARGETS: { id: VideoEncodeTarget; label: string; container: 
 
 let cached: MediaCapabilities | null = null
 
+/** Lightweight zero-mediabunny runtime probe for initial Home boot. */
+export async function detectBasicCapabilities(): Promise<MediaCapabilities> {
+  if (cached) return cached
+  let quota: number | null
+  try {
+    const est = await navigator.storage?.estimate?.()
+    quota = est?.quota ?? null
+  } catch {
+    quota = null
+  }
+  const hasWebCodecs = typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined'
+  const probeWebCodecs = async (codec: string): Promise<boolean> => {
+    if (!hasWebCodecs || typeof VideoEncoder.isConfigSupported !== 'function') return false
+    try {
+      const res = await VideoEncoder.isConfigSupported({ codec, width: 1280, height: 720, framerate: 30 })
+      return !!res.supported
+    } catch {
+      return false
+    }
+  }
+  return {
+    webCodecs: hasWebCodecs,
+    offscreenCanvas: typeof OffscreenCanvas !== 'undefined',
+    showSaveFilePicker: typeof window !== 'undefined' && 'showSaveFilePicker' in window,
+    opfs: typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory,
+    indexedDB: typeof indexedDB !== 'undefined',
+    webWorker: typeof Worker !== 'undefined',
+    codecProbed: false,
+    videoEncoders: {
+      'mp4-avc': await probeWebCodecs('avc1.42001f'),
+      'webm-vp9': await probeWebCodecs('vp09.00.10.08'),
+      'webm-vp8': await probeWebCodecs('vp8'),
+      'webm-av1': false,
+      'mp4-hevc': false,
+    },
+    audioEncoders: { aac: false, opus: false },
+    decoders: { avc: false, hevc: false, vp9: false, vp8: false, av1: false, aac: false, opus: false, mp3: false },
+    storageQuota: quota,
+    hardwareConcurrency: navigator.hardwareConcurrency || 4,
+    deviceMemoryGB: (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? null,
+  }
+}
+
 export async function detectCapabilities(force = false): Promise<MediaCapabilities> {
   if (cached && !force) return cached
+  const { canEncodeVideo, canEncodeAudio, canDecode } = await loadMediaEngine()
   const enc = async (codec: Parameters<typeof canEncodeVideo>[0], w = 1280, h = 720) => {
     try {
       return await canEncodeVideo(codec, { width: w, height: h, frameRate: 30 })
@@ -79,6 +125,7 @@ export async function detectCapabilities(force = false): Promise<MediaCapabiliti
     opfs: typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory,
     indexedDB: typeof indexedDB !== 'undefined',
     webWorker: typeof Worker !== 'undefined',
+    codecProbed: true,
     videoEncoders: {
       'mp4-avc': await enc('avc'),
       'webm-vp9': await enc('vp9'),

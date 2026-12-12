@@ -3,7 +3,7 @@
  */
 import { create } from 'zustand'
 import type { ProjectKind } from '@/engine/projects/schema'
-import { detectCapabilities, type MediaCapabilities } from '@/engine/capabilities'
+import { detectBasicCapabilities, detectCapabilities, type MediaCapabilities } from '@/engine/capabilities'
 import { uid } from '@/shared/utils'
 
 export type Route =
@@ -38,6 +38,7 @@ interface AppState {
   setTheme: (theme: ThemeMode) => void
   initTheme: () => void
   initCapabilities: () => Promise<void>
+  initFullCapabilities: (force?: boolean) => Promise<MediaCapabilities>
   toast: (kind: Toast['kind'], message: string, detail?: string) => void
   dismissToast: (id: string) => void
   setBusy: (message: string | null) => void
@@ -84,8 +85,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   initCapabilities: async () => {
-    const caps = await detectCapabilities()
+    const caps = await detectBasicCapabilities()
+    set((s) => (s.capabilities?.codecProbed ? {} : { capabilities: caps }))
+  },
+
+  initFullCapabilities: async (force = false) => {
+    const caps = await detectCapabilities(force)
     set({ capabilities: caps })
+    return caps
   },
 
   toast: (kind, message, detail) => {

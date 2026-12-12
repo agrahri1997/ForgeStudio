@@ -132,6 +132,7 @@ export function WatermarkStudio() {
   }, [])
 
   useEffect(() => {
+    void useAppStore.getState().initFullCapabilities().catch(() => undefined)
     return () => {
       if (liveUrlsRef.current.origUrl) URL.revokeObjectURL(liveUrlsRef.current.origUrl)
       if (liveUrlsRef.current.cleanedUrl) URL.revokeObjectURL(liveUrlsRef.current.cleanedUrl)

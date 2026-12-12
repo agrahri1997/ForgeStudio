@@ -21,3 +21,7 @@ coverage
 *.zip
 *.zip.sha256
 *.zip.manifest.json
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+/.ignore

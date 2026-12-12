@@ -1,5 +1,5 @@
 /** Deterministic 100% local sample generators (0 network calls). */
-import { BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality, WebMOutputFormat, canEncodeVideo } from 'mediabunny'
+import { loadMediaEngine } from '@/engine/media/media-engine'
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 const rect = (ctx: Ctx, fill: string, x: number, y: number, w: number, h: number) => { ctx.fillStyle = fill; ctx.fillRect(x, y, w, h) }
@@ -59,6 +59,7 @@ export async function createSampleScreenshotFile(): Promise<File> {
 
 async function encodeClip(filename: string, sparkle: boolean, sec: number): Promise<File> {
   if (typeof VideoEncoder === 'undefined' || typeof OffscreenCanvas === 'undefined') throw new Error('WebCodecs required for sample video.')
+  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality, WebMOutputFormat, canEncodeVideo } = await loadMediaEngine()
   const W = 480, H = 270, fps = 24, n = Math.round(sec * fps)
   const opts = [['avc', 'mp4', 'video/mp4', 'mp4'], ['vp9', 'webm', 'video/webm', 'webm'], ['vp8', 'webm', 'video/webm', 'webm']] as const
   let enc: (typeof opts)[number] | null = null

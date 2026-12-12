@@ -7,10 +7,6 @@ import { useAppStore, routeForKind } from './app-store'
 import { useProjectStore } from './project-store'
 import { TooltipRoot } from '@/design-system/components'
 import { ProjectHub } from '@/features/project-hub/ProjectHub'
-import { SettingsView } from '@/features/settings/SettingsView'
-import { TemplateGalleryModal } from '@/features/workflows/TemplateGallery'
-import { RecipeRunnerModal } from '@/features/workflows/RecipeRunnerPanel'
-import { CommandPaletteModal } from '@/features/workflows/CommandPalette'
 import { StudioHeader } from './StudioHeader'
 import { ErrorBoundary } from './ErrorBoundary'
 import { TelemetryPill } from './TelemetryPill'
@@ -27,6 +23,18 @@ const LazyWatermarkStudio = lazy(() =>
 )
 const LazyGifMaker = lazy(() =>
   import('@/features/gif-maker/GifMaker').then((m) => ({ default: m.GifMaker })),
+)
+const LazySettingsView = lazy(() =>
+  import('@/features/settings/SettingsView').then((m) => ({ default: m.SettingsView })),
+)
+const LazyTemplateGalleryModal = lazy(() =>
+  import('@/features/workflows/TemplateGallery').then((m) => ({ default: m.TemplateGalleryModal })),
+)
+const LazyRecipeRunnerModal = lazy(() =>
+  import('@/features/workflows/RecipeRunnerPanel').then((m) => ({ default: m.RecipeRunnerModal })),
+)
+const LazyCommandPaletteModal = lazy(() =>
+  import('@/features/workflows/CommandPalette').then((m) => ({ default: m.CommandPaletteModal })),
 )
 
 export function App() {
@@ -282,7 +290,7 @@ export function App() {
                 {route.view === 'video' ? <LazyVideoStudio /> : null}
                 {route.view === 'watermark' ? <LazyWatermarkStudio /> : null}
                 {route.view === 'gif' ? <LazyGifMaker /> : null}
-                {route.view === 'settings' ? <SettingsView /> : null}
+                {route.view === 'settings' ? <LazySettingsView /> : null}
               </Suspense>
             </ErrorBoundary>
           </main>
@@ -353,9 +361,11 @@ export function App() {
           ))}
         </div>
 
-        {templatesOpen ? <TemplateGalleryModal /> : null}
-        {batchRunnerOpen ? <RecipeRunnerModal /> : null}
-        {paletteOpen ? <CommandPaletteModal /> : null}
+        <Suspense fallback={null}>
+          {templatesOpen ? <LazyTemplateGalleryModal /> : null}
+          {batchRunnerOpen ? <LazyRecipeRunnerModal /> : null}
+          {paletteOpen ? <LazyCommandPaletteModal /> : null}
+        </Suspense>
       </div>
     </TooltipRoot>
   )

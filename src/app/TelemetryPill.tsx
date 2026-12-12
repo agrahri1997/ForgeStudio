@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { ShieldCheck, HardDrive, Cpu } from 'lucide-react'
 import { Button, Dialog } from '@/design-system/components'
 import { mediaResourceManager, type QuotaStatus, type ResourceSnapshot } from '@/engine/resources/manager'
-import { getActiveRenderBackend, subscribeRenderBackend, type RenderBackendKind } from '@/engine/render/backend'
+import { getActiveRenderBackend, subscribeRenderBackend, type RenderBackendKind } from '@/engine/render/backend-state'
 import { useAppStore } from './app-store'
 
 function fmtMb(bytes: number): string {
