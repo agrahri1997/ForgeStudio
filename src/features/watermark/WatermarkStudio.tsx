@@ -49,12 +49,10 @@ import {
   Copy,
   Download,
   Sparkles,
-  ScanSearch,
   Info,
   Crop,
   Image as ImageIcon,
   Film,
-  GripVertical,
   ZoomIn,
   SlidersHorizontal,
   RotateCcw,
@@ -866,7 +864,7 @@ export function WatermarkStudio() {
         <div className="panel mb-4 flex flex-col gap-2.5 p-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-medium">
-              {detectionMode === 'guided' ? <SlidersHorizontal size={13} aria-hidden /> : <ScanSearch size={13} aria-hidden />}
+              {detectionMode === 'guided' ? <SlidersHorizontal size={13} aria-hidden /> : <Sparkles size={13} aria-hidden />}
               {activeStarMask ? 'Corner sparkle locked' : isDetectingStar ? 'Scanning corners…' : 'Auto star detector'}
             </span>
             <Button
@@ -1118,8 +1116,7 @@ export function WatermarkStudio() {
 
   const renderModeSwitch = (prominent = false) => (
     <div
-      className={`flex items-center border ${prominent ? 'rounded-xl p-1 shadow-xs' : 'rounded-lg p-0.5'}`}
-      style={{ borderColor: 'var(--border)', background: prominent ? 'var(--surface)' : 'var(--surface-muted)' }}
+      className={`border-edge flex items-center border ${prominent ? 'surface-bar rounded-xl p-1 shadow-xs' : 'surface-muted-bar rounded-lg p-0.5'}`}
       role="group"
       aria-label="Watermark mode"
     >
@@ -1152,8 +1149,7 @@ export function WatermarkStudio() {
 
   const renderCompareSwitch = (mobile = false) => (
     <div
-      className={`flex items-center rounded-lg border ${mobile ? 'p-0.5' : 'flex-wrap'}`}
-      style={{ borderColor: 'var(--border)', background: mobile ? 'var(--surface-muted)' : 'transparent' }}
+      className={`border-edge flex items-center rounded-lg border ${mobile ? 'surface-muted-bar p-0.5' : 'flex-wrap'}`}
       role="group"
       aria-label="Compare mode"
     >
@@ -1285,7 +1281,7 @@ export function WatermarkStudio() {
             {WM_PRESETS.map(([id, label, tip]) => (
               <Tooltip key={id} label={tip}>
                 <Button variant="outline" small disabled={(doc?.regions.length ?? 0) >= 16} onClick={() => void addPreset(id)}>
-                  <ScanSearch size={13} aria-hidden /> {label}
+                  <Sparkles size={13} aria-hidden /> {label}
                 </Button>
               </Tooltip>
             ))}
@@ -1345,7 +1341,7 @@ export function WatermarkStudio() {
                   </span>
                 </div>
               ) : (
-                <span style={{ color: 'var(--muted-foreground)' }}>
+                <span className="text-muted">
                   No sparkle detected{detectedStar.reason ? ` (${detectedStar.reason})` : ''} — try a preset or Manual mode.
                 </span>
               )}
@@ -1370,8 +1366,8 @@ export function WatermarkStudio() {
           {/* Mobile Video RAM Advisory (<768px) */}
           {effectiveMode === 'video' && !mobileRamDismissed ? (
             <div
-              className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs md:hidden"
-              style={{ background: 'var(--warning-muted-bg)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+              className="border-edge text-fg flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs md:hidden"
+              style={{ background: 'var(--warning-muted-bg)' }}
               role="note"
             >
               <span>
@@ -1440,8 +1436,8 @@ export function WatermarkStudio() {
                       />
                       <canvas
                         ref={sourceCanvasRef}
-                        className="absolute inset-0 block h-full w-full rounded-lg border-2"
-                        style={{ borderColor: 'var(--border)', clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
+                        className="border-edge absolute inset-0 block h-full w-full rounded-lg border-2"
+                        style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
                         onPointerDown={onCanvasPointerDown}
                         onPointerMove={onCanvasPointerMove}
                         onPointerUp={onCanvasPointerUp}
@@ -1472,11 +1468,10 @@ export function WatermarkStudio() {
                         }}
                       >
                         <span
-                          className="absolute left-1/2 top-1/2 flex h-7 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border shadow"
-                          style={{ background: 'var(--surface)', borderColor: 'var(--accent)', color: 'var(--foreground)' }}
+                          className="text-fg surface-bar border-accent absolute left-1/2 top-1/2 flex h-7 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border text-[10px] font-bold shadow"
                           aria-hidden
                         >
-                          <GripVertical size={12} />
+                          ||
                         </span>
                       </div>
                       <span className="split-badge left-2 shadow-sm">Original</span>
@@ -1686,7 +1681,7 @@ export function WatermarkStudio() {
                 <div className="grid grid-cols-2 gap-1.5">
                   {WM_PRESETS.map(([id, label]) => (
                     <Button key={id} variant="outline" small disabled={(doc.regions.length ?? 0) >= 16} onClick={() => void addPreset(id)}>
-                      <ScanSearch size={12} aria-hidden /> {label}
+                      <Sparkles size={12} aria-hidden /> {label}
                     </Button>
                   ))}
                   <Button variant="outline" small disabled={(doc.regions.length ?? 0) >= 16} onClick={addManual}>

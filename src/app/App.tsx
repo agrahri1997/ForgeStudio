@@ -340,7 +340,7 @@ export function App() {
                 color: 'var(--foreground)',
               }}
             >
-              <span className="font-medium capitalize" style={{ marginRight: 8 }}>
+              <span className="mr-2 font-medium capitalize">
                 {t.kind === 'error' ? 'Error' : t.kind === 'success' ? 'Done' : t.kind === 'warning' ? 'Note' : 'Info'}
               </span>
               {t.message}

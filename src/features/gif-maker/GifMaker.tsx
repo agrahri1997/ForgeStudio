@@ -25,7 +25,6 @@ import {
   Image as ImageIcon,
   Sparkles,
   RotateCcw,
-  Timer,
   SlidersHorizontal,
 } from 'lucide-react'
 
@@ -417,7 +416,7 @@ export function GifMaker() {
         <span className="bg-edge mx-1 hidden h-5 w-px sm:inline-block" />
         <div className="inspector-row">
           <label className="text-muted flex items-center gap-1.5 text-xs">
-            <Timer size={12} aria-hidden /> Loop
+            <RotateCcw size={12} aria-hidden /> Loop
           </label>
           <Switch checked={doc.loop} onCheckedChange={(v) => editDoc((d) => void (d.loop = v), 'Toggle loop')} ariaLabel="Loop GIF" />
         </div>
@@ -505,7 +504,7 @@ export function GifMaker() {
                 <ArrowRight size={14} aria-hidden /> Move Right
               </Button>
               <Button variant="outline" small className="min-h-11 lg:hidden" onClick={() => setMobileSheetOpen(true)}>
-                <Timer size={14} aria-hidden /> Duration
+                <SlidersHorizontal size={14} aria-hidden /> Duration
               </Button>
               <Button
                 variant="danger"

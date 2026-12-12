@@ -501,7 +501,7 @@ export function ProjectHub() {
         <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Environment status">
           <div className="panel p-4">
             <div className="mb-1 flex items-center gap-2 text-sm font-medium">
-              <ShieldCheck size={14} aria-hidden style={{ color: 'var(--success)' }} /> Privacy
+              <ShieldCheck size={14} aria-hidden className="status-success" /> Privacy
             </div>
             <p className="text-xs text-muted">
               100% local processing. No accounts, no uploads, no analytics.{' '}
@@ -524,7 +524,7 @@ export function ProjectHub() {
           </div>
           <div className="panel p-4">
             <div className="mb-1 flex items-center gap-2 text-sm font-medium">
-              <Scale size={14} aria-hidden style={{ color: 'var(--accent-strong)' }} /> MIT Open Source
+              <Scale size={14} aria-hidden className="text-accent-strong" /> MIT Open Source
             </div>
             <p className="text-muted text-xs">
               Free &amp; open source by ForgeGrow AI. Inspect the code on{' '}
@@ -550,7 +550,7 @@ export function ProjectHub() {
           </div>
           <div className="panel p-4">
             <div className="mb-1 flex items-center gap-2 text-sm font-medium">
-              <HardDrive size={14} aria-hidden style={{ color: 'var(--warning)' }} /> Local storage
+              <HardDrive size={14} aria-hidden className="status-warning" /> Local storage
             </div>
             <p className="text-muted text-xs tabular-nums">
               {storage === null

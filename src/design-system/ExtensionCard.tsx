@@ -17,7 +17,7 @@ export function ExtensionCard({ compact = false }: { compact?: boolean }) {
     <section className="panel flex flex-col gap-2.5 p-4" aria-labelledby="ext-card-heading" data-testid="extension-download-card">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5">
-          <img src="/icons/brand-mark-64.png" width={32} height={32} alt="" aria-hidden="true" className="h-8 w-8 shrink-0 rounded-lg" />
+          <img src="/icons/brand-mark-64.png?v=2" width={32} height={32} alt="" aria-hidden="true" className="h-8 w-8 shrink-0 rounded-lg" />
           <div>
             <div className="flex flex-wrap items-center gap-1.5">
               <h2 id="ext-card-heading" className="text-heading text-sm font-semibold">ForgeStudio Chrome Extension</h2>

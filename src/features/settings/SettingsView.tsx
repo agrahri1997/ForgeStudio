@@ -243,7 +243,7 @@ export function SettingsView() {
                 <div className="mt-3 overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr style={{ color: 'var(--muted-foreground)' }}>
+                      <tr className="text-muted">
                         <th scope="col" className="py-1 pr-3 font-medium">Codec</th>
                         <th scope="col" className="py-1 font-medium">Available</th>
                       </tr>

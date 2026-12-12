@@ -53,8 +53,6 @@ import {
   Download,
   Volume2,
   VolumeX,
-  ChevronLeft,
-  ChevronRight,
   X,
   Plus,
   ZoomIn,
@@ -629,7 +627,7 @@ export function VideoStudio() {
             title={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'}
             onClick={() => setInspectorOpen((v) => !v)}
           >
-            {inspectorOpen ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+            {inspectorOpen ? <ArrowRight size={15} /> : <ArrowLeft size={15} />}
           </Button>
           <Button variant="ghost" small disabled={clips.length === 0} aria-label="Reset video workspace" onClick={() => {
             setPlaying(false)
@@ -700,13 +698,13 @@ export function VideoStudio() {
               <SkipBack size={15} />
             </Button>
             <Button variant="outline" iconOnly aria-label="Previous frame" onClick={() => stepFrame(-1)} disabled={!doc || duration === 0}>
-              <ChevronLeft size={15} />
+              <ArrowLeft size={15} />
             </Button>
             <Button variant="primary" iconOnly aria-label={playing ? 'Pause' : 'Play'} onClick={() => setPlaying((p) => !p)} disabled={duration === 0}>
               {playing ? <Pause size={15} /> : <Play size={15} />}
             </Button>
             <Button variant="outline" iconOnly aria-label="Next frame" onClick={() => stepFrame(1)} disabled={!doc || duration === 0}>
-              <ChevronRight size={15} />
+              <ArrowRight size={15} />
             </Button>
             <Button variant="ghost" iconOnly aria-label="Next clip boundary" onClick={() => jumpBoundary(1)} disabled={!doc || duration === 0}>
               <SkipForward size={15} />
@@ -1207,7 +1205,7 @@ function TextInspector({
                   }, 'Nudge overlay')
                 }}
               >
-                <ChevronRight size={12} />
+                <ArrowRight size={12} />
               </Button>
               <Button
                 variant="ghost"
