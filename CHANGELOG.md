@@ -4,6 +4,20 @@ All notable changes to ForgeStudio are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-12
+
+### Performance & Architecture
+- **Lazy `mediabunny` Isolation off Home Boot (`src/engine/media/media-engine.ts`, `src/engine/capabilities/index.ts`, `src/engine/render/backend-state.ts`, `src/app/app-store.ts`, `src/app/App.tsx`, `src/features/video-editor/VideoStudio.tsx`):** Replaced static `mediabunny` and `video-frame.ts` coupling on `/` with `loadMediaEngine()`, lightweight `detectBasicCapabilities()`, and lazy-loaded `SettingsView`, `TemplateGallery`, `RecipeRunnerPanel`, `CommandPalette`, and `VideoExportDialog`. Static Home boot dropped from `1,298.52 KB` raw (`372.33 KB` gz) to `625.0 KB` raw (`192.6 KB` gz, **`-673.5 KB` raw / `-51.9%`**) with `0` `mediabunny` bytes loaded on `/`, while Video Studio renders immediately with `Loading media engine…` / retry states.
+- **3-Tier Bundle Budget Gate (`scripts/check-size.js`, `tests/unit/check-size.test.ts`):** Enforces independent raw-byte budgets with gzip logging: Tier 1 (`Home App JS + CSS + HTML <= 450 KB`), Tier 1b (`Full Static Home Boot Graph <= 680 KB`, `0 mediabunny`), Tier 2 (`vendor-media` lazy chunk `<= 800 KB`), and Tier 3 (`dist/` JS + CSS + HTML `<= 2500 KB`).
+
+### Added
+- **Honest `4 ACTIVE · 4 UPCOMING` Product Hub (`src/features/project-hub/ProjectHub.tsx`):** Added the `4 ACTIVE · 4 UPCOMING` header pill, active studio indicators, and four non-interactive `COMING SOON` roadmap cards (`v1.4`–`v2.0`) with zero fake Launch buttons and a single `Follow on GitHub` link.
+- **Video Studio Keyboard Shortcuts Help (`src/app/StudioHeader.tsx`, PR #17):** Safely cherry-picked `VideoShortcutHelp` (`Keyboard` icon button + accessible focus-restoring dialog documenting `Space`, `J`, `K`, `L`, `S`, `Delete/Backspace`, `Ctrl/Cmd+K`, `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z / Y`) verified against active handlers in `VideoStudio.tsx` and `App.tsx`.
+
+### Fixed
+- Excluded local `graft/` graph cache and `.ignore` cleanly in `scripts/package-source.js`, `.gitignore`, and `tests/unit/package-source.test.ts`.
+- Bumped `package.json`, `extensions/chrome/manifest.json`, `public/sw.js` (`forgestudio-shell-1.3.2`), `index.html`, and `public/THIRD_PARTY_NOTICES.txt` to `1.3.2`.
+
 ## [1.3.1] - 2026-12-11
 
 ### Added

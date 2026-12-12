@@ -7,7 +7,7 @@ Thank you for helping improve ForgeStudio. All original ForgeStudio code is auth
 Every contribution must preserve ForgeStudio's non-negotiable architectural invariants:
 
 1. **Local-first & zero network egress:** Do not add analytics, telemetry, SaaS APIs, external fonts/CDNs, backend dependencies, or account requirements. Keep `npm run test:e2e` privacy tests green.
-2. **Same-origin network-first app shell:** ForgeStudio uses a lightweight production-only `public/sw.js` (`forgestudio-shell-1.3.1`) strictly for same-origin offline shell launch — never cache third-party origins or bypass version eviction against newer IndexedDB schemas.
+2. **Same-origin network-first app shell:** ForgeStudio uses a lightweight production-only `public/sw.js` (`forgestudio-shell-1.3.2`) strictly for same-origin offline shell launch — never cache third-party origins or bypass version eviction against newer IndexedDB schemas.
 3. **Single shared compositor:** All preview and export paths render solely through `drawVideoFrame()` (`src/engine/video/video-frame.ts`) and `renderImageDoc()` (`src/engine/image/render.ts`). Do not introduce a parallel renderer.
 4. **Honest limits & verified exports:** Enforce `LIMITS` uniformly at boundaries (do not bypass `verifyOutput` or `verifyImageBlob`, and never parse untrusted archives outside `src/engine/zip/hardened.ts`).
 5. **Deterministic media pipelines:** Avoid `Math.random()` or `Date.now()` in render, encode, hash, and inpaint code paths.
@@ -30,7 +30,7 @@ Run all relevant quality gates before submitting a pull request:
 npm run typecheck      # Strict TypeScript check (0 errors)
 npm run lint           # ESLint (0 errors, 0 warnings)
 npm run contrast       # WCAG 2.2 AA contrast verification
-npm run test:size      # Production bundle raw-byte budgets
+npm run test:size      # 3-tier production bundle raw-byte budgets (450 / 680 / 800 / 2500 KB)
 npm run test:unit      # Vitest suite (auto-generates ffmpeg fixtures)
 npm run test:package   # Deterministic source archive & manifest checks
 npm run test:e2e       # Playwright E2E suite (Chromium & Firefox)

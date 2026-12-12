@@ -1,7 +1,7 @@
 # ForgeStudio — Agent Handoff
 
 You are working on **ForgeStudio**, the local-first creative workspace for
-developers, businesses and creators. Version 1.3.1, MIT licensed, by ForgeGrow AI.
+developers, businesses and creators. Version 1.3.2, MIT licensed, by ForgeGrow AI.
 This file is the always-on contract between the project and any agent (human or
 AI) working on it. The domain rules under `.agents/rules/` load automatically
 when you touch files matching their `globs`. Read both.
@@ -105,9 +105,9 @@ vite.config.ts. Do not change that to classic workers.
 - Before starting work, run `npm ci && npm run typecheck && npm run test:unit`
   and note the result; report the same gates in your PR or reply.
 - The bars to keep green: typecheck 0 errors; lint 0 errors 0 warnings; unit
-  187/187; package 7/7; e2e 112/112 (56 Chromium + 56 Firefox); size 7/7 budgets
-  (app core 400 KB, react 350, ui 250, media 800, misc 200, workers 40, total
-  1500 — raw bytes, not gzip); contrast 74/74 pairs.
+  194/194; package 7/7; e2e 112/112 (56 Chromium + 56 Firefox); 3-tier size
+  budgets (`Tier 1 <= 450 KB`, `Tier 1b <= 680 KB`, `Tier 2 <= 800 KB`,
+  `Tier 3 <= 2500 KB` raw); contrast 74/74 pairs.
 - E2E specs run the real workflows: 21-step video pipeline, 13 workflow specs,
   privacy, responsive, a11y. If your change alters behavior those specs pin
   down, update the spec alongside the change, in the same commit.
@@ -150,7 +150,7 @@ vite.config.ts. Do not change that to classic workers.
 - The watermark studio is for **authorized cleanup of visible marks on media
   you own**. It does not remove invisible provenance (SynthID / C2PA); the UI
   says so, and it must keep saying so.
-- Version discipline: 1.3.1 is the current release. `npm run package:zip`
+- Version discipline: 1.3.2 is the current release. `npm run package:zip`
   rebuilds the archive; the version in package.json is the source of truth.
 
 ## Working agreements for agents

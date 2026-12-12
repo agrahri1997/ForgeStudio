@@ -55,7 +55,7 @@ export function ExtensionCard({ compact = false }: { compact?: boolean }) {
       <details open={!compact} className="text-muted text-xs">
         <summary className="cursor-pointer font-medium select-none">How to install (unpacked on desktop)</summary>
         <ol className="m-0 mt-1.5 list-decimal space-y-0.5 pl-4">
-          <li>Download and unzip <code>ForgeStudio-Chrome-Extension-1.3.1.zip</code> from GitHub Releases.</li>
+          <li>Download and unzip <code>ForgeStudio-Chrome-Extension-1.3.2.zip</code> from GitHub Releases.</li>
           <li>Open a new tab on desktop and paste <code>chrome://extensions</code> (or <code>edge://extensions</code>).</li>
           <li>Turn on <strong>Developer mode</strong> (top right).</li>
           <li>Click <strong>Load unpacked</strong> and select the unzipped folder.</li>

@@ -6,7 +6,8 @@ ForgeStudio is a local-first creative workspace owned and maintained by **ForgeG
 
 | Version | Supported |
 | --- | --- |
-| `1.0.x` (`main`) | Yes |
+| `1.3.x` (`main`) | Yes |
+| `1.0.x – 1.2.x` | Security fixes only (`upgrade to 1.3.x recommended`) |
 | `< 1.0.0` | No |
 
 ## Reporting a Vulnerability
