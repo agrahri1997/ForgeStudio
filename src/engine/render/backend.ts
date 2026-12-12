@@ -7,8 +7,23 @@
 import type { VideoClip, VideoDoc } from '@/engine/projects/schema'
 import { mediaResourceManager } from '@/engine/resources/manager'
 import { drawVideoFrame, type DrawFrameOptions, type FrameSource } from '@/engine/video/video-frame'
+import {
+  getActiveRenderBackend,
+  setActiveRenderBackend,
+  subscribeRenderBackend,
+  resetActiveRenderBackendForTest,
+  hasExplicitRenderBackend,
+  probeWebGl2Sync,
+  type RenderBackendKind,
+} from './backend-state'
 
-export type RenderBackendKind = 'webgl2' | 'canvas2d'
+export {
+  getActiveRenderBackend,
+  setActiveRenderBackend,
+  subscribeRenderBackend,
+  resetActiveRenderBackendForTest,
+  type RenderBackendKind,
+}
 
 export interface BackendCapability {
   kind: RenderBackendKind
@@ -22,53 +37,10 @@ export interface CompositorProbe {
 
 const BACKEND_CHAIN: readonly RenderBackendKind[] = ['webgl2', 'canvas2d']
 
-let currentActiveBackend: RenderBackendKind | null = null
-const backendListeners = new Set<(kind: RenderBackendKind) => void>()
-
-function probeWebGl2Sync(probe?: CompositorProbe): boolean {
-  try {
-    if (probe?.hasWebGl2) return probe.hasWebGl2()
-    if (typeof document !== 'undefined') {
-      const c = document.createElement('canvas')
-      return !!c.getContext('webgl2')
-    }
-  } catch {
-    /* ignore */
-  }
-  return false
-}
-
-export function getActiveRenderBackend(): RenderBackendKind {
-  if (currentActiveBackend !== null) return currentActiveBackend
-  const lost = mediaResourceManager.snapshot().gpuDeviceLostCount > 0
-  currentActiveBackend = !lost && probeWebGl2Sync() ? 'webgl2' : 'canvas2d'
-  return currentActiveBackend
-}
-
-export function setActiveRenderBackend(kind: RenderBackendKind): void {
-  if (currentActiveBackend !== kind) {
-    currentActiveBackend = kind
-    for (const cb of backendListeners) cb(kind)
-  }
-}
-
-export function subscribeRenderBackend(cb: (kind: RenderBackendKind) => void): () => void {
-  backendListeners.add(cb)
-  return () => backendListeners.delete(cb)
-}
-
-export function resetActiveRenderBackendForTest(): void {
-  currentActiveBackend = null
-}
-
-mediaResourceManager.subscribeDeviceLost(() => {
-  if (currentActiveBackend === 'webgl2') setActiveRenderBackend('canvas2d')
-})
-
 export async function detectRenderBackend(probe?: CompositorProbe): Promise<BackendCapability> {
-  const webgl2 = probeWebGl2Sync(probe)
+  const webgl2 = probeWebGl2Sync(probe?.hasWebGl2)
   const kind: RenderBackendKind = webgl2 ? 'webgl2' : 'canvas2d'
-  if (!probe && currentActiveBackend === null) {
+  if (!probe && !hasExplicitRenderBackend()) {
     setActiveRenderBackend(mediaResourceManager.snapshot().gpuDeviceLostCount > 0 ? 'canvas2d' : kind)
   }
   return { kind, webgl2, canvas2d: true }

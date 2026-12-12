@@ -28,9 +28,9 @@ const sha256 = (buf: Buffer) => createHash('sha256').update(buf).digest('hex')
  * if the packager's walk and this walk disagree, the archive is wrong. */
 const EXCLUDE_DIRS = new Set([
   'node_modules', 'dist', 'dist-extension', '.git', 'playwright-report', 'test-results',
-  '.tmp', 'coverage', '.vite', '.cache', '.tmp-packager-test', '.vercel', '.planning', 'artifacts',
+  '.tmp', 'coverage', '.vite', '.cache', '.tmp-packager-test', '.vercel', '.planning', 'artifacts', 'graft',
 ])
-const EXCLUDE_FILES = new Set(['.DS_Store', 'Thumbs.db', 'tsconfig.tsbuildinfo', '.env', '.env.local'])
+const EXCLUDE_FILES = new Set(['.DS_Store', 'Thumbs.db', 'tsconfig.tsbuildinfo', '.env', '.env.local', '.ignore'])
 const EXCLUDE_PREFIXES = ['tests/fixtures/']
 
 function isExcludedFile(name: string): boolean {

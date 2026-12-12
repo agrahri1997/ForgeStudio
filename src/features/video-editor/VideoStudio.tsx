@@ -3,11 +3,12 @@
  * transforms, fades, overlays, captions and verified export.
  * Preview and export share drawVideoFrame() so they match by construction.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useProjectStore } from '@/app/project-store'
 import { useAppStore } from '@/app/app-store'
 import { ensureStudioProject } from '@/app/ensure-project'
 import type { VideoClip, VideoDoc, Overlay, Caption } from '@/engine/projects/schema'
+import { getMediaEngineSnapshot, loadMediaEngine, subscribeMediaEngine } from '@/engine/media/media-engine'
 import {
   totalDuration,
   clipDuration,
@@ -29,8 +30,11 @@ import { SceneCompositor, detectRenderBackend } from '@/engine/render/backend'
 import { detectSilenceIntervals, buildNonSilentClips, computeWaveformPeaks } from '@/engine/audio/dsp'
 import { getAssetBlob } from '@/engine/projects/io'
 import { getVideoEl, getAudioEl, seekVideo, releasePreviewMedia, previewVideoEntries } from './preview-media'
-import { VideoExportDialog } from './VideoExportDialog'
 import { useImportFiles } from '@/features/import/use-import'
+
+const LazyVideoExportDialog = lazy(() =>
+  import('./VideoExportDialog').then((m) => ({ default: m.VideoExportDialog })),
+)
 import { createSampleVideoFile } from '@/features/import/sample-media'
 import { uid, clamp, formatDuration } from '@/shared/utils'
 import { Button, Tooltip, Select, Slider, Switch, Field, ConfirmDialog, MobileBottomSheet } from '@/design-system/components'
@@ -82,6 +86,21 @@ export function VideoStudio() {
   const [exportOpen, setExportOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [, setFrameReady] = useState(0)
+  const [mediaEngineState, setMediaEngineState] = useState(() => getMediaEngineSnapshot())
+
+  const ensureVideoMediaEngine = useCallback(() => {
+    void loadMediaEngine()
+      .then(() => useAppStore.getState().initFullCapabilities())
+      .catch(() => undefined)
+  }, [])
+
+  useEffect(() => {
+    const unsub = subscribeMediaEngine(() => setMediaEngineState(getMediaEngineSnapshot()))
+    ensureVideoMediaEngine()
+    return () => {
+      unsub()
+    }
+  }, [ensureVideoMediaEngine])
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -609,6 +628,13 @@ export function VideoStudio() {
           Safe areas
         </label>
         <div className="ml-auto flex items-center gap-1.5">
+          {mediaEngineState.status === 'loading' ? (
+            <span className="badge text-muted" role="status">Loading media engine…</span>
+          ) : mediaEngineState.status === 'error' ? (
+            <Button variant="outline" small onClick={ensureVideoMediaEngine}>
+              <RotateCcw size={12} aria-hidden /> Retry media engine
+            </Button>
+          ) : null}
           {validationError ? <span className="badge status-danger">{validationError}</span> : null}
           <Button
             variant="outline"
@@ -951,7 +977,17 @@ export function VideoStudio() {
         onConfirm={handleDeleteClip}
       />
 
-      {exportOpen && activeProject && doc ? <VideoExportDialog project={activeProject} doc={doc} capabilities={capabilities} onClose={() => setExportOpen(false)} duration={duration} /> : null}
+      {exportOpen && activeProject && doc ? (
+        <Suspense fallback={null}>
+          <LazyVideoExportDialog
+            project={activeProject}
+            doc={doc}
+            capabilities={capabilities}
+            onClose={() => setExportOpen(false)}
+            duration={duration}
+          />
+        </Suspense>
+      ) : null}
     </div>
   )
 }

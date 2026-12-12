@@ -43,6 +43,8 @@ import {
   Sparkles,
   Scale,
   ExternalLink,
+  Mic,
+  Terminal,
 } from 'lucide-react'
 
 type StarterId = (typeof starterWorkflowSchema)['options'][number]
@@ -52,6 +54,43 @@ const STUDIOS: { id: string; starter: StarterId; kind: ProjectKind; title: strin
   { id: 'video-studio', starter: 'product-demo', kind: 'video', title: 'Video Studio', subtitle: 'Timeline v2, Audio DSP & WebCodecs', icon: Clapperboard },
   { id: 'image-studio', starter: 'screenshot-annotation', kind: 'image', title: 'Image Studio', subtitle: 'Color, crop, blur & annotations', icon: ImageIcon },
   { id: 'gif-maker', starter: 'readme-gif', kind: 'gif', title: 'GIF Maker', subtitle: 'Frames or clips to crisp GIFs', icon: Film },
+]
+
+const UPCOMING_ROADMAP: {
+  id: string
+  version: string
+  title: string
+  description: string
+  icon: typeof ImageIcon
+}[] = [
+  {
+    id: 'roadmap-recipes-cli',
+    version: 'v1.4',
+    title: 'Workflow Recipes & Native CLI',
+    description: 'Reusable .fsrecipe.json pipelines, native npx forgestudio execution, and independently verifiable .fsreport.json QA evidence.',
+    icon: FileJson,
+  },
+  {
+    id: 'roadmap-whisper-captions',
+    version: 'v1.5',
+    title: 'Local Whisper Captions',
+    description: 'On-device transcription, silence detection, and a SHA-256 verified model registry.',
+    icon: Mic,
+  },
+  {
+    id: 'roadmap-webgpu-byok',
+    version: 'v1.6',
+    title: 'WebGPU Enhance & BYOK Vault',
+    description: 'Tiled local image/video enhancement, optional encrypted BYOK worker, and user-owned Google Drive sync.',
+    icon: Sparkles,
+  },
+  {
+    id: 'roadmap-local-mcp',
+    version: 'v2.0',
+    title: 'Hardened Local MCP',
+    description: 'Recipe-first local MCP server exposing 10 permission-scoped tools to approved AI agents with workspace sandboxing.',
+    icon: Terminal,
+  },
 ]
 
 const QUICK_WORKFLOWS: { id: string; starter?: StarterId; kind?: ProjectKind; action?: 'templates' | 'batch'; title: string; description: string; icon: typeof ImageIcon }[] = [
@@ -302,6 +341,16 @@ export function ProjectHub() {
 
         {/* Studio Launcher Grid (2x2 mobile, 4-col desktop) */}
         <section aria-label="Studios launcher" className="mb-6">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="section-title">Studios</h2>
+            <span
+              data-testid="hub-status-pill"
+              className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wider uppercase"
+              style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
+            >
+              4 ACTIVE · 4 UPCOMING
+            </span>
+          </div>
           <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
             {STUDIOS.map((s) => (
               <button
@@ -312,16 +361,80 @@ export function ProjectHub() {
                   navigate({ view: s.kind })
                 }}
               >
-                <span
-                  className="chip-accent flex h-9 w-9 items-center justify-center rounded-lg"
-                >
-                  <s.icon size={17} aria-hidden />
-                </span>
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span
+                    className="chip-accent flex h-9 w-9 items-center justify-center rounded-lg"
+                  >
+                    <s.icon size={17} aria-hidden />
+                  </span>
+                  <span
+                    className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase"
+                    style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
+                  >
+                    Active
+                  </span>
+                </div>
                 <span className="min-w-0">
                   <span className="text-heading block text-sm font-semibold">{s.title}</span>
                   <span className="text-muted mt-0.5 block text-xs">{s.subtitle}</span>
                 </span>
               </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Honest 4 Upcoming Roadmap Modules */}
+        <section aria-labelledby="roadmap-heading" className="mb-6">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <h2 id="roadmap-heading" className="section-title">
+              Upcoming roadmap
+            </h2>
+            <a
+              href="https://github.com/agrahri1997/ForgeStudio"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-medium underline-offset-2 hover:underline"
+              style={{ color: 'var(--accent-ink)' }}
+            >
+              Follow on GitHub <ExternalLink size={12} aria-hidden />
+            </a>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 lg:gap-3">
+            {UPCOMING_ROADMAP.map((item) => (
+              <article
+                key={item.id}
+                data-testid={item.id}
+                className="panel flex flex-col gap-2 rounded-xl p-3.5"
+                style={{ background: 'var(--surface-muted)', borderStyle: 'dashed', borderColor: 'var(--border-strong)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="flex h-8 w-8 items-center justify-center rounded-lg"
+                    style={{ background: 'var(--surface)', color: 'var(--muted-foreground)' }}
+                    aria-hidden
+                  >
+                    <item.icon size={15} />
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                      style={{ background: 'var(--surface)', color: 'var(--foreground)' }}
+                    >
+                      {item.version}
+                    </span>
+                    <span
+                      className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase"
+                      style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                    >
+                      COMING SOON
+                    </span>
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-heading text-sm font-semibold">{item.title}</h3>
+                  <p className="text-muted mt-0.5 text-xs leading-relaxed">{item.description}</p>
+                </div>
+              </article>
             ))}
           </div>
         </section>

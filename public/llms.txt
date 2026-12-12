@@ -8,7 +8,7 @@
 - **Video Studio:** Client-side WebCodecs MP4/WebM export, multi-track Timeline v2, Spring Zoom keyframes, RMS silence trimming, ITU-R BS.1770 integrated loudness normalization (`-14`, `-16`, `-23` LUFS) with a 4×-oversampled `-1.0 dBTP` true-peak limiter, and a Pre-Export Media Quality Gate (`frozen-frame-scan`, dimension/aspect checks, re-decode verification).
 - **Image Studio & GIF Maker:** Layered text/shape/image annotations, crop and transforms, transparent canvas export, frame-strip ordering, per-frame delay tuning, and local animated GIF encoding off the main thread.
 - **Declarative Workflows:** Open JSON schemas (`.fstemplate.json`, `.fsrecipe.json`, `.fsprofile.json`, `.fsreport.json`) with a local batch runner and `Cmd/Ctrl+K` command palette.
-- **Installable PWA & Chrome Extension:** Native standalone mobile/desktop PWA (`manifest.webmanifest` + same-origin offline app-shell service worker) and an isolated 23.6 KB Manifest V3 Chrome/Edge extension sharing the local watermark cleanup engine.
+- **Installable PWA & Chrome Extension:** Native standalone mobile/desktop PWA (`manifest.webmanifest` + same-origin offline app-shell service worker) and an isolated 51.2 KB Manifest V3 Chrome/Edge extension sharing the local watermark cleanup engine.
 
 ## Verifiable Privacy & Architecture
 
