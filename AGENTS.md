@@ -1,7 +1,7 @@
 # ForgeStudio — Agent Handoff
 
 You are working on **ForgeStudio**, the local-first creative workspace for
-developers, businesses and creators. Version 1.0.1, MIT licensed, by ForgeGrow AI.
+developers, businesses and creators. Version 1.3.1, MIT licensed, by ForgeGrow AI.
 This file is the always-on contract between the project and any agent (human or
 AI) working on it. The domain rules under `.agents/rules/` load automatically
 when you touch files matching their `globs`. Read both.
@@ -11,10 +11,10 @@ when you touch files matching their `globs`. Read both.
 A browser-only media workspace: import, editing, encoding and export all run
 client-side. There is no backend, no account system and no telemetry — the
 privacy e2e specs assert zero external requests, and any new network code will
-fail those specs. It is installable (webmanifest present) but deliberately NOT
-an offline PWA: no service worker exists and none may be added, because a stale
-cache could serve an old editor against a new schema. When run via `npm run
-dev` it is a Vite dev server; production is a static `dist/` build.
+fail those specs. It is an installable standalone PWA (`public/manifest.webmanifest` + production-only
+same-origin network-first `public/sw.js` that falls back offline while never
+caching cross-origin calls). When run via `npm run dev` it is a Vite dev server;
+production is a static `dist/` build.
 
 ## Commands (npm)
 
@@ -27,9 +27,10 @@ dev` it is a Vite dev server; production is a static `dist/` build.
 | Unit tests (generates fixtures first) | `npm run test:unit` |
 | E2E (builds, then Playwright Chromium+Firefox) | `npm run test:e2e` |
 | Size budget | `npm run test:size` |
-| Contrast (WCAG 2.2 AA, 60 pairs) | `npm run contrast` |
+| Contrast (WCAG 2.2 AA, 74 pairs) | `npm run contrast` |
 | Generate test fixtures only | `npm run fixtures` |
 | Regenerate brand icons | `npm run icons` |
+| Build Chrome Extension (MV3) | `npm run build:extension` |
 | Release archive | `npm run package:zip` |
 
 E2E requires `ffmpeg` on PATH to synthesize media fixtures, and
@@ -49,8 +50,9 @@ src/features/          UI studios (image, video, gif, watermark, hub, settings)
 src/design-system/     tokens + Radix wrappers (earthy minimal, light/dark)
 src/app/               App shell, global stores
 src/workers/           gif encoder + watermark inpainting (off-main-thread)
-tests/unit/            12 files — engine correctness, security, packaging, store
-tests/e2e/             4 spec files — workflows, roundtrip, video, shell
+extensions/chrome/     isolated MV3 Chrome Extension Companion (`npm run build:extension`)
+tests/unit/            engine correctness, security, packaging, store, extension unit tests
+tests/e2e/             Playwright E2E specs (workflows, roundtrip, video, shell, mobile PWA, extension)
 tests/fixtures/        GENERATED (gitignored) — `npm run fixtures` rebuilds
 scripts/               fixtures, icons, size budget, contrast, packaging
 docs/                  architecture, audit, review, remediation, research, release
@@ -103,9 +105,9 @@ vite.config.ts. Do not change that to classic workers.
 - Before starting work, run `npm ci && npm run typecheck && npm run test:unit`
   and note the result; report the same gates in your PR or reply.
 - The bars to keep green: typecheck 0 errors; lint 0 errors 0 warnings; unit
-  154/154; package 7/7; e2e 82/82 (41 Chromium + 41 Firefox); size 7/7 budgets
+  187/187; package 7/7; e2e 112/112 (56 Chromium + 56 Firefox); size 7/7 budgets
   (app core 400 KB, react 350, ui 250, media 800, misc 200, workers 40, total
-  1500 — raw bytes, not gzip); contrast 62/62 pairs.
+  1500 — raw bytes, not gzip); contrast 74/74 pairs.
 - E2E specs run the real workflows: 21-step video pipeline, 13 workflow specs,
   privacy, responsive, a11y. If your change alters behavior those specs pin
   down, update the spec alongside the change, in the same commit.
@@ -136,8 +138,8 @@ vite.config.ts. Do not change that to classic workers.
 
 ## Product notes
 
-- Design language: earthy minimal, light/dark themes, Radix primitives,
-  WCAG 2.2 AA contrast (62 pairs checked). All user-visible strings are in
+- Design language: ForgeGrow Deep Forest + Warm Oat / Obsidian Espresso themes, Radix primitives,
+  WCAG 2.2 AA contrast (74 pairs checked). All user-visible strings are in
   English by convention; keep new copy in that voice.
 - Video export requires WebCodecs (Chromium/Firefox verified; WebKit 27.2
   smoke-verified for hub/Image/GIF with `WebCodecs=false` cleanly gated). The app probes real codec support via mediabunny configuration
@@ -148,7 +150,7 @@ vite.config.ts. Do not change that to classic workers.
 - The watermark studio is for **authorized cleanup of visible marks on media
   you own**. It does not remove invisible provenance (SynthID / C2PA); the UI
   says so, and it must keep saying so.
-- Version discipline: 1.0.1 is the shipped source. `npm run package:zip`
+- Version discipline: 1.3.1 is the current release. `npm run package:zip`
   rebuilds the archive; the version in package.json is the source of truth.
 
 ## Working agreements for agents

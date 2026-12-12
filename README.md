@@ -37,7 +37,7 @@
 
 - **Zero uploads, zero accounts, zero paywalls:** Every decode, corner-mark solve, loudness normalization, and MP4/WebM/PNG/GIF encode executes locally inside your browser — verified by strict CSP (`default-src 'self'`) and Playwright zero-egress tests.
 - **Exact optical mark cleanup (not blurry boxes):** Visible Gemini and Veo corner marks are isolated pixel-by-pixel via algebraic reverse alpha-blending ([`star-alpha.ts`](src/engine/watermark/star-alpha.ts)) + `Balanced` 2px H.264 rim polish + **`4× Corner Loupe`**, leaving surrounding textures and backside text crisp.
-- **Programmable & extensible:** Built on a Zod-validated `CommandBus`, unified scene graph, declarative `.fstemplate.json` / `.fsrecipe.json` workflows, and an isolated 23.6 KB Manifest V3 Chrome extension.
+- **Programmable & extensible:** Built on a Zod-validated `CommandBus`, unified scene graph, declarative `.fstemplate.json` / `.fsrecipe.json` workflows, and an isolated 51.2 KB Manifest V3 Chrome extension.
 
 *(See [COMPARISONS.md](COMPARISONS.md) for an honest side-by-side matrix against CapCut Web, Canva, Descript, Remotion, OpenCut, and web watermark tools.)*
 
@@ -103,12 +103,12 @@
 
 ## Chrome Extension Companion
 
-`ForgeStudio Companion` (`extensions/chrome/`, Manifest V3) is built independently (`npm run build:extension` → `dist-extension/` &amp; `ForgeStudio-Chrome-Extension-1.3.1.zip`, `23.6 KB`) and adds `0 KB` to the web bundle:
+`ForgeStudio Companion` (`extensions/chrome/`, Manifest V3) is built independently (`npm run build:extension` → `dist-extension/` &amp; `ForgeStudio-Chrome-Extension-1.3.1.zip`, `51.2 KB`) and adds `0 KB` to the web bundle:
 
-- Directly shares [`src/engine/watermark/star-alpha.ts`](src/engine/watermark/star-alpha.ts) with the web app (`Balanced` / `Optical` / `Textured` / `Smooth` + `Cleaned / Original / Split` view).
+- Directly shares [`src/engine/watermark/star-alpha.ts`](src/engine/watermark/star-alpha.ts) with the web app (`Balanced` / `Optical` / `Textured` / `Smooth` + `Cleaned / Original / Split` view) and reuses pre-decode header/pixel-cap validation (`<= 40 MP`) before bitmap decode.
 - Instant local PNG ↔ WebP ↔ JPEG conversion and max-width resizing.
-- **Zero `<all_urls>` host permissions** and `0` external network requests.
-- Available via [GitHub Releases](https://github.com/agrahri1997/ForgeStudio/releases) for local unpacked Chrome/Edge loading (`chrome://extensions` → Load unpacked `dist-extension/`). *(Chrome Web Store submission checklist tracked in [CHROME-WEB-STORE-READINESS.md](docs/growth/2026-12/CHROME-WEB-STORE-READINESS.md)).*
+- **Zero `<all_urls>` host permissions**, no `activeTab`, least-privilege `contextMenus`, `downloads`, `storage` only, and `0` external network requests ([Privacy Policy](public/privacy.html)).
+- Available via [GitHub Releases](https://github.com/agrahri1997/ForgeStudio/releases) for local unpacked Chrome/Edge loading (`chrome://extensions` → Load unpacked `dist-extension/`). *(Preview: [chrome-extension-popup.png](docs/media/chrome-extension-popup.png); Chrome Web Store checklist tracked in [CHROME-WEB-STORE-READINESS.md](docs/growth/2026-12/CHROME-WEB-STORE-READINESS.md)).*
 
 ---
 

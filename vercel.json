@@ -6,7 +6,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!assets/|icons/|manifest\\.webmanifest$|sw\\.js$|THIRD_PARTY_NOTICES\\.txt$|robots\\.txt$|sitemap\\.xml$|llms\\.txt$).*)",
+      "source": "/((?!assets/|icons/|manifest\\.webmanifest$|sw\\.js$|THIRD_PARTY_NOTICES\\.txt$|robots\\.txt$|sitemap\\.xml$|llms\\.txt$|privacy\\.html$).*)",
       "destination": "/index.html"
     }
   ],
@@ -135,6 +135,19 @@
         {
           "key": "Content-Type",
           "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/privacy.html",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/html; charset=utf-8"
         },
         {
           "key": "Cache-Control",

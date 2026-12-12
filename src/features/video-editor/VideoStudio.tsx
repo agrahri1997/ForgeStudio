@@ -31,6 +31,7 @@ import { getAssetBlob } from '@/engine/projects/io'
 import { getVideoEl, getAudioEl, seekVideo, releasePreviewMedia, previewVideoEntries } from './preview-media'
 import { VideoExportDialog } from './VideoExportDialog'
 import { useImportFiles } from '@/features/import/use-import'
+import { createSampleVideoFile } from '@/features/import/sample-media'
 import { uid, clamp, formatDuration } from '@/shared/utils'
 import { Button, Tooltip, Select, Slider, Switch, Field, ConfirmDialog, MobileBottomSheet } from '@/design-system/components'
 import {
@@ -52,14 +53,12 @@ import {
   Download,
   Volume2,
   VolumeX,
-  ChevronLeft,
-  ChevronRight,
   X,
   Plus,
-  PanelRightClose,
-  PanelRightOpen,
   ZoomIn,
   SlidersHorizontal,
+  RotateCcw,
+  Sparkles,
 } from 'lucide-react'
 
 /* Video decode cache moved to ./preview-media.ts */
@@ -529,8 +528,7 @@ export function VideoStudio() {
     >
       {/* Toolbar */}
       <div
-        className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-2"
-        style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+        className="surface-bar flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-2"
       >
         <input
           ref={importInputRef}
@@ -550,7 +548,7 @@ export function VideoStudio() {
             <span className="hidden sm:inline">Import</span>
           </Button>
         </Tooltip>
-        <span className="mx-1 h-5 w-px" style={{ background: 'var(--border)' }} />
+        <span className="bg-edge mx-1 h-5 w-px" />
         <Tooltip label="Split at playhead">
           <Button variant="outline" iconOnly onClick={handleSplit} aria-label="Split clip at playhead" disabled={!doc || clips.length === 0}>
             <Scissors size={14} />
@@ -605,8 +603,8 @@ export function VideoStudio() {
             </Button>
           </Tooltip>
         ))}
-        <span className="mx-1 hidden h-5 w-px sm:inline-block" style={{ background: 'var(--border)' }} />
-        <label className="hidden cursor-pointer items-center gap-1.5 text-xs sm:flex" style={{ color: 'var(--muted-foreground)' }}>
+        <span className="bg-edge mx-1 hidden h-5 w-px sm:inline-block" />
+        <label className="text-muted hidden cursor-pointer items-center gap-1.5 text-xs sm:flex">
           <Switch checked={showSafeAreas} onCheckedChange={setShowSafeAreas} ariaLabel="Show safe areas" disabled={!doc} />
           Safe areas
         </label>
@@ -629,7 +627,21 @@ export function VideoStudio() {
             title={inspectorOpen ? 'Collapse inspector' : 'Expand inspector'}
             onClick={() => setInspectorOpen((v) => !v)}
           >
-            {inspectorOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
+            {inspectorOpen ? <ArrowRight size={15} /> : <ArrowLeft size={15} />}
+          </Button>
+          <Button variant="ghost" small disabled={clips.length === 0} aria-label="Reset video workspace" onClick={() => {
+            setPlaying(false)
+            setPlayhead(0)
+            releasePreviewMedia()
+            editDoc((d) => {
+              d.clips = []
+              d.audioClips = []
+              d.overlays = []
+              d.captions = []
+              d.springZoomKeyframes = []
+            }, 'Reset video workspace')
+          }}>
+            <RotateCcw size={13} aria-hidden /> Reset
           </Button>
           <Button variant="primary" onClick={() => setExportOpen(true)} disabled={clips.length === 0 || !!validationError}>
             <Download size={14} aria-hidden /> Export video
@@ -643,23 +655,27 @@ export function VideoStudio() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-hidden">
           <div
             ref={viewportRef}
-            className="flex min-h-56 flex-1 items-center justify-center overflow-hidden p-3 lg:min-h-0 lg:p-4"
-            style={{ background: 'var(--canvas-void)' }}
+            className="bg-canvas flex min-h-56 flex-1 items-center justify-center overflow-hidden p-3 lg:min-h-0 lg:p-4"
           >
             {clips.length === 0 ? (
-              <div className="panel flex w-full max-w-md flex-col items-center gap-3 rounded-xl p-6 text-center shadow-sm sm:p-8">
-                <span className="flex h-12 w-12 items-center justify-center rounded-xl" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
+              <div className="panel empty-card shadow-sm sm:p-8">
+                <span className="empty-icon">
                   <Clapperboard size={24} aria-hidden />
                 </span>
-                <p className="text-lg font-semibold" style={{ color: 'var(--heading)' }}>
-                  Start your <span className="font-serif-italic" style={{ color: 'var(--accent-strong)' }}>video project</span>
+                <p className="text-heading text-lg font-semibold">
+                  Start your <span className="text-accent-strong font-serif-italic">video project</span>
                 </p>
-                <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                <p className="text-muted text-sm">
                   Import a video to preview, trim, edit and export
                 </p>
-                <Button variant="primary" className="min-h-11 w-full sm:w-auto sm:px-6" disabled={importing} onClick={() => importInputRef.current?.click()}>
-                  <Upload size={15} aria-hidden /> Import media
-                </Button>
+                <div className="flex w-full flex-col items-center justify-center gap-2 sm:w-auto sm:flex-row">
+                  <Button variant="primary" className="min-h-11 w-full sm:w-auto sm:px-6" disabled={importing} onClick={() => importInputRef.current?.click()}>
+                    <Upload size={15} aria-hidden /> Import media
+                  </Button>
+                  <Button variant="outline" className="min-h-11 w-full sm:w-auto sm:px-5" disabled={importing} onClick={() => void createSampleVideoFile().then((f) => onImport([f])).catch((e) => toast('error', e instanceof Error ? e.message : 'Sample generation failed'))}>
+                    <Sparkles size={15} aria-hidden /> Try Sample
+                  </Button>
+                </div>
                 <p className="hint">
                   MP4, WebM, MOV, MP3 or WAV — processed locally via WebCodecs.
                 </p>
@@ -677,32 +693,32 @@ export function VideoStudio() {
           </div>
 
           {/* Transport */}
-          <div className="flex shrink-0 items-center gap-2 border-t px-3 py-1.5" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+          <div className="surface-bar flex shrink-0 items-center gap-2 border-t px-3 py-1.5">
             <Button variant="ghost" iconOnly aria-label="Previous clip boundary" onClick={() => jumpBoundary(-1)} disabled={!doc || duration === 0}>
               <SkipBack size={15} />
             </Button>
             <Button variant="outline" iconOnly aria-label="Previous frame" onClick={() => stepFrame(-1)} disabled={!doc || duration === 0}>
-              <ChevronLeft size={15} />
+              <ArrowLeft size={15} />
             </Button>
             <Button variant="primary" iconOnly aria-label={playing ? 'Pause' : 'Play'} onClick={() => setPlaying((p) => !p)} disabled={duration === 0}>
               {playing ? <Pause size={15} /> : <Play size={15} />}
             </Button>
             <Button variant="outline" iconOnly aria-label="Next frame" onClick={() => stepFrame(1)} disabled={!doc || duration === 0}>
-              <ChevronRight size={15} />
+              <ArrowRight size={15} />
             </Button>
             <Button variant="ghost" iconOnly aria-label="Next clip boundary" onClick={() => jumpBoundary(1)} disabled={!doc || duration === 0}>
               <SkipForward size={15} />
             </Button>
-            <span className="ml-2 font-mono text-xs tabular-nums" style={{ color: 'var(--muted-foreground)' }}>
+            <span className="text-muted ml-2 font-mono text-xs tabular-nums">
               {formatDuration(playhead)} / {formatDuration(duration)}
             </span>
-            <span className="ml-auto hidden text-xs md:inline" style={{ color: 'var(--muted-foreground)' }}>
+            <span className="text-muted ml-auto hidden text-xs md:inline">
               {doc ? `${doc.width}×${doc.height} · ${doc.fps} fps · ${frameCount(duration, doc.fps)} frames` : '1280×720 · 30 fps'}
             </span>
           </div>
 
           {/* Timeline */}
-          <div className="shrink-0 max-h-44 lg:max-h-48 overflow-y-auto border-t" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+          <div className="surface-bar shrink-0 max-h-44 lg:max-h-48 overflow-y-auto border-t">
             <div className="timeline-ruler flex items-center justify-between px-3 py-1">
               <span className="section-title">Timeline</span>
               <span className="text-[11px]">
@@ -780,7 +796,7 @@ export function VideoStudio() {
                     )
                   })}
                   {clips.length === 0 ? (
-                    <span className="m-auto px-4 text-center text-xs whitespace-normal leading-snug" style={{ color: 'var(--muted-foreground)' }}>
+                    <span className="text-muted m-auto px-4 text-center text-xs whitespace-normal leading-snug">
                       Import a video to start the timeline
                     </span>
                   ) : null}
@@ -862,7 +878,7 @@ export function VideoStudio() {
                   className="pointer-events-none absolute top-0 z-10 h-full w-0.5"
                   style={{ left: playhead * PIXELS_PER_SECOND, background: 'var(--accent)' }}
                 >
-                  <span className="absolute -left-1.5 -top-1 h-3 w-3.5 rounded-sm" style={{ background: 'var(--accent)' }} />
+                  <span className="bg-accent absolute -left-1.5 -top-1 h-3 w-3.5 rounded-sm" />
                 </div>
                 {/* Scrub area */}
                 <div
@@ -904,10 +920,9 @@ export function VideoStudio() {
         {inspectorOpen ? (
           <aside
             aria-label="Video inspector"
-            className="hidden lg:flex lg:h-full lg:min-h-0 lg:w-80 lg:shrink-0 lg:flex-col lg:overflow-hidden lg:border-l"
-            style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+            className="surface-bar hidden lg:flex lg:h-full lg:min-h-0 lg:w-80 lg:shrink-0 lg:flex-col lg:overflow-hidden lg:border-l"
           >
-            <div className="flex shrink-0 gap-1 border-b p-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+            <div className="surface-bar flex shrink-0 gap-1 border-b p-2">
               {renderInspectorTabs(false)}
             </div>
 
@@ -920,7 +935,7 @@ export function VideoStudio() {
 
       {/* Mobile Inspector Bottom Sheet (<lg) */}
       <MobileBottomSheet open={mobileInspectorOpen} onOpenChange={setMobileInspectorOpen} title="Video & Audio DSP Inspector">
-        <div className="mb-3 flex gap-1 rounded-lg border p-1" style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}>
+        <div className="surface-muted-bar mb-3 flex gap-1 rounded-lg border p-1">
           {renderInspectorTabs(true)}
         </div>
         {inspectorContent}
@@ -1072,7 +1087,7 @@ function ClipInspector({
       {(doc.springZoomKeyframes ?? []).length > 0 ? (
         <ul className="mt-2 space-y-1">
           {doc.springZoomKeyframes!.map((z) => (
-            <li key={z.id} className="flex items-center justify-between rounded border px-2 py-1 text-xs" style={{ borderColor: 'var(--border)' }}>
+            <li key={z.id} className="border-edge flex items-center justify-between rounded border px-2 py-1 text-xs">
               <span>{z.start.toFixed(1)}s–{z.end.toFixed(1)}s · {z.scale.toFixed(1)}×</span>
               <Button
                 variant="ghost"
@@ -1173,7 +1188,7 @@ function TextInspector({
             <li key={o.id} className="panel flex items-center gap-2 p-2">
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-xs font-medium">{o.text}</span>
-                <span className="block text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
+                <span className="text-muted block text-[10px]">
                   {o.kind} · {formatDuration(o.start)}–{formatDuration(o.end)}
                 </span>
               </span>
@@ -1190,7 +1205,7 @@ function TextInspector({
                   }, 'Nudge overlay')
                 }}
               >
-                <ChevronRight size={12} />
+                <ArrowRight size={12} />
               </Button>
               <Button
                 variant="ghost"
@@ -1264,7 +1279,7 @@ function CaptionsInspector({
             <li key={c.id} className="panel flex items-center gap-2 p-2">
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-xs font-medium">{c.text}</span>
-                <span className="block text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
+                <span className="text-muted block text-[10px]">
                   {formatDuration(c.start)}–{formatDuration(c.end)} · playhead {formatDuration(playhead)}
                 </span>
               </span>
@@ -1347,7 +1362,7 @@ function AudioInspector({
   return (
     <div>
       {doc ? (
-        <div className="mb-4 rounded-lg border p-2.5" style={{ borderColor: 'var(--border)' }}>
+        <div className="border-edge mb-4 rounded-lg border p-2.5">
           <p className="section-title mb-2">Broadcast DSP (ITU-R BS.1770)</p>
           <Field label="Target loudness (-1.0 dBTP limiter)">
             <Select
@@ -1424,7 +1439,7 @@ function AudioInspector({
                     <X size={12} />
                   </Button>
                 </div>
-                <div className="mt-1 flex items-center gap-2 text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
+                <div className="text-muted mt-1 flex items-center gap-2 text-[10px]">
                   {a.muted ? <VolumeX size={11} aria-hidden /> : <Volume2 size={11} aria-hidden />}
                   <button
                     className="underline"

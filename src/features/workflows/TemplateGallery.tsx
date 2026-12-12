@@ -3,7 +3,7 @@
  * placeholder customization, Apply (undoable), Remix, Import & Export (.fstemplate.json).
  */
 import { useRef, useState } from 'react'
-import { Download, Layers, Sparkles, Upload, Wand2 } from 'lucide-react'
+import { Download, Layers, Sparkles, Upload } from 'lucide-react'
 import { Button, Dialog } from '@/design-system/components'
 import { useAppStore, routeForKind } from '@/app/app-store'
 import { useProjectStore } from '@/app/project-store'
@@ -158,7 +158,7 @@ export function TemplateGalleryModal() {
           </Button>
           {project ? (
             <Button variant="outline" small onClick={handleRemixCurrent}>
-              <Wand2 size={13} aria-hidden /> Remix current project
+              <Sparkles size={13} aria-hidden /> Remix current project
             </Button>
           ) : null}
           <Button
@@ -204,7 +204,7 @@ export function TemplateGalleryModal() {
                   <Layers size={10} aria-hidden /> {tpl.targetKind}
                 </span>
               </div>
-              <p className="mt-1 text-xs" style={{ color: 'var(--muted-foreground)' }}>
+              <p className="text-muted mt-1 text-xs">
                 {tpl.description}
               </p>
             </button>
@@ -213,7 +213,7 @@ export function TemplateGalleryModal() {
       </div>
 
       {activeTpl.placeholders.length > 0 ? (
-        <div className="mt-4 grid grid-cols-1 gap-2 rounded-lg border p-3 sm:grid-cols-2" style={{ borderColor: 'var(--border)' }}>
+        <div className="border-edge mt-4 grid grid-cols-1 gap-2 rounded-lg border p-3 sm:grid-cols-2">
           {activeTpl.placeholders.map((ph) => (
             <label key={ph.key} className="block text-xs">
               <span className="font-medium">{ph.label}</span>

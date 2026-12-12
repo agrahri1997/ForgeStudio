@@ -23,6 +23,7 @@ import { clearBitmapCache } from '@/engine/media/bitmap-cache'
 import { makeClip, makeAudioClip } from '@/engine/video/timeline-model'
 import { releasePreviewMedia } from '@/features/video-editor/preview-media'
 import { Button, Dialog, ConfirmDialog, Select } from '@/design-system/components'
+import { ExtensionCard } from '@/design-system/ExtensionCard'
 import { useImportFiles } from '@/features/import/use-import'
 import { downloadBlob, safeFilename, formatBytes, uid } from '@/shared/utils'
 import {
@@ -32,7 +33,6 @@ import {
   Eraser,
   Plus,
   Upload,
-  FolderOpen,
   Trash2,
   Download,
   HardDrive,
@@ -43,7 +43,6 @@ import {
   Sparkles,
   Scale,
   ExternalLink,
-  PenTool,
 } from 'lucide-react'
 
 type StarterId = (typeof starterWorkflowSchema)['options'][number]
@@ -56,7 +55,7 @@ const STUDIOS: { id: string; starter: StarterId; kind: ProjectKind; title: strin
 ]
 
 const QUICK_WORKFLOWS: { id: string; starter?: StarterId; kind?: ProjectKind; action?: 'templates' | 'batch'; title: string; description: string; icon: typeof ImageIcon }[] = [
-  { id: 'screenshot-annotation', starter: 'screenshot-annotation', kind: 'image', title: 'Screenshot Annotation', description: 'Import a screenshot, add arrows, text and blur, and export a clean PNG.', icon: PenTool },
+  { id: 'screenshot-annotation', starter: 'screenshot-annotation', kind: 'image', title: 'Screenshot Annotation', description: 'Import a screenshot, add arrows, text and blur, and export a clean PNG.', icon: ImageIcon },
   { id: 'social-reel', starter: 'social-reel', kind: 'video', title: 'Social-Ready Video', description: 'Pick a 9:16 or 1:1 aspect ratio, add captions, and export platform-ready files.', icon: Sparkles },
   { id: 'workflow-templates', action: 'templates', title: 'Starter Templates (.fstemplate.json)', description: 'Launch 9:16 Social Vertical, SaaS Spring Zoom, Kinetic Captions & Cards.', icon: Plus },
   { id: 'workflow-batch', action: 'batch', title: 'Batch Recipes (.fsrecipe.json)', description: 'Run local DAG image & watermark cleanup recipes across dropped files.', icon: FileJson },
@@ -227,7 +226,7 @@ export function ProjectHub() {
             <RotateCcw size={18} aria-hidden style={{ color: 'var(--warning)' }} />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">Recovery available</p>
-              <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+              <p className="text-muted text-sm">
                 The project “{recovery.name}” was open when the session ended. Its latest autosaved state is preserved.
               </p>
             </div>
@@ -258,10 +257,10 @@ export function ProjectHub() {
           >
             <ShieldCheck size={12} aria-hidden /> 100% On-Device · Zero Uploads
           </span>
-          <h1 className="mt-2.5 text-2xl font-semibold tracking-tight sm:text-3xl" style={{ color: 'var(--heading)' }}>
-            Your local-first <span className="font-serif-italic" style={{ color: 'var(--accent-strong)' }}>creative studio</span>
+          <h1 className="text-heading mt-2.5 text-2xl font-semibold tracking-tight sm:text-3xl">
+            Your local-first <span className="text-accent-strong font-serif-italic">creative studio</span>
           </h1>
-          <p className="mt-1.5 max-w-2xl text-sm" style={{ color: 'var(--muted-foreground)' }}>
+          <p className="text-muted mt-1.5 max-w-2xl text-sm">
             Remove visible marks, edit video timelines, transform images, and build GIFs in your browser. MIT open source.
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -282,7 +281,7 @@ export function ProjectHub() {
               <Plus size={14} aria-hidden /> New project
             </Button>
             <Button variant="outline" small onClick={() => projectInput.current?.click()}>
-              <FolderOpen size={14} aria-hidden /> Open file
+              <Upload size={14} aria-hidden /> Open file
             </Button>
             <Button variant="outline" small onClick={() => setTemplatesOpen(true)}>
               <Sparkles size={14} aria-hidden /> Templates
@@ -314,14 +313,13 @@ export function ProjectHub() {
                 }}
               >
                 <span
-                  className="flex h-9 w-9 items-center justify-center rounded-lg"
-                  style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                  className="chip-accent flex h-9 w-9 items-center justify-center rounded-lg"
                 >
                   <s.icon size={17} aria-hidden />
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold" style={{ color: 'var(--heading)' }}>{s.title}</span>
-                  <span className="mt-0.5 block text-xs" style={{ color: 'var(--muted-foreground)' }}>{s.subtitle}</span>
+                  <span className="text-heading block text-sm font-semibold">{s.title}</span>
+                  <span className="text-muted mt-0.5 block text-xs">{s.subtitle}</span>
                 </span>
               </button>
             ))}
@@ -334,11 +332,11 @@ export function ProjectHub() {
             Recent projects
           </h2>
           {projects === null ? (
-            <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+            <p className="text-muted text-sm">
               Loading…
             </p>
           ) : projects.length === 0 ? (
-            <div className="panel flex items-center gap-3 p-4 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+            <div className="text-muted panel flex items-center gap-3 p-4 text-sm">
               <Clapperboard size={18} aria-hidden />
               <span>No projects yet. Launch any studio above — your work autosaves locally.</span>
             </div>
@@ -355,7 +353,7 @@ export function ProjectHub() {
                   </span>
                   <button className="min-h-11 min-w-0 flex-1 text-left" onClick={() => void handleOpen(p)}>
                     <span className="block truncate text-sm font-medium">{p.name}</span>
-                    <span className="block text-xs tabular-nums" style={{ color: 'var(--muted-foreground)' }}>
+                    <span className="text-muted block text-xs tabular-nums">
                       {kindLabel(p.kind)} · {p.assets.length} asset{p.assets.length === 1 ? '' : 's'} · updated {new Date(p.updatedAt).toLocaleString()}
                     </span>
                   </button>
@@ -435,7 +433,7 @@ export function ProjectHub() {
                 </span>
                 <span className="min-w-0">
                   <span className="block text-sm font-medium">{s.title}</span>
-                  <span className="mt-0.5 block text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                  <span className="text-muted mt-0.5 block text-xs">
                     {s.description}
                   </span>
                 </span>
@@ -503,17 +501,20 @@ export function ProjectHub() {
         <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Environment status">
           <div className="panel p-4">
             <div className="mb-1 flex items-center gap-2 text-sm font-medium">
-              <ShieldCheck size={14} aria-hidden style={{ color: 'var(--success)' }} /> Privacy
+              <ShieldCheck size={14} aria-hidden className="status-success" /> Privacy
             </div>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-              100% local processing. No accounts, no uploads, no analytics.
+            <p className="text-xs text-muted">
+              100% local processing. No accounts, no uploads, no analytics.{' '}
+              <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="underline">
+                Privacy Policy
+              </a>
             </p>
           </div>
           <div className="panel p-4">
             <div className="mb-1 flex items-center gap-2 text-sm font-medium">
               <Cpu size={14} aria-hidden style={{ color: 'var(--info)' }} /> Browser capabilities
             </div>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+            <p className="text-muted text-xs">
               {capabilities
                 ? `WebCodecs: ${capabilities.webCodecs ? 'yes' : 'no'} · MP4/H.264 export: ${
                     capabilities.videoEncoders['mp4-avc'] ? 'yes' : 'no'
@@ -523,16 +524,15 @@ export function ProjectHub() {
           </div>
           <div className="panel p-4">
             <div className="mb-1 flex items-center gap-2 text-sm font-medium">
-              <Scale size={14} aria-hidden style={{ color: 'var(--accent-strong)' }} /> MIT Open Source
+              <Scale size={14} aria-hidden className="text-accent-strong" /> MIT Open Source
             </div>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+            <p className="text-muted text-xs">
               Free &amp; open source by ForgeGrow AI. Inspect the code on{' '}
               <a
                 href="https://github.com/agrahri1997/ForgeStudio"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="underline"
-                style={{ color: 'var(--accent-strong)' }}
+                className="text-accent-strong underline"
               >
                 GitHub
               </a>{' '}
@@ -541,8 +541,7 @@ export function ProjectHub() {
                 href="/THIRD_PARTY_NOTICES.txt"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="underline"
-                style={{ color: 'var(--accent-strong)' }}
+                className="text-accent-strong underline"
               >
                 third-party notices
               </a>
@@ -551,9 +550,9 @@ export function ProjectHub() {
           </div>
           <div className="panel p-4">
             <div className="mb-1 flex items-center gap-2 text-sm font-medium">
-              <HardDrive size={14} aria-hidden style={{ color: 'var(--warning)' }} /> Local storage
+              <HardDrive size={14} aria-hidden className="status-warning" /> Local storage
             </div>
-            <p className="text-xs tabular-nums" style={{ color: 'var(--muted-foreground)' }}>
+            <p className="text-muted text-xs tabular-nums">
               {storage === null
                 ? 'Checking…'
                 : storage === 'unavailable'
@@ -569,14 +568,16 @@ export function ProjectHub() {
               />
             </div>
             <button
-              className="mt-2 text-xs underline"
-              style={{ color: 'var(--danger)' }}
+              className="status-danger mt-2 text-xs underline"
               onClick={() => setWipeConfirm(true)}
             >
               Delete all local data
             </button>
           </div>
         </section>
+
+        {/* Chrome & Edge Extension (MV3) */}
+        <ExtensionCard />
       </div>
 
       {/* ------------------------- Dialogs ------------------------- */}

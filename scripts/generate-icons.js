@@ -14,8 +14,9 @@ import { deflateSync } from 'node:zlib'
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const outDir = join(root, 'public', 'icons')
 const pwaOnly = process.argv.includes('--pwa')
-if (!process.argv.includes('--force-procedural') && !pwaOnly) {
-  console.log('Custom ForgeStudio brand icons are checked into public/icons/. Pass --pwa to update PWA icons or --force-procedural to regenerate all.')
+const extOnly = process.argv.includes('--ext')
+if (!process.argv.includes('--force-procedural')) {
+  console.log('Official ForgeStudio brand icons are checked into public/icons/ and extensions/chrome/icons/. Pass --force-procedural to synthesize fallback placeholders.')
   process.exit(0)
 }
 mkdirSync(outDir, { recursive: true })
@@ -183,6 +184,16 @@ const manifest = {
     { src: '/icons/favicon-192.png', sizes: '192x192', type: 'image/png' },
     { src: '/icons/apple-touch-180.png', sizes: '180x180', type: 'image/png' },
   ],
+}
+
+if (extOnly) {
+  const extIconDir = join(root, 'extensions', 'chrome', 'icons')
+  mkdirSync(extIconDir, { recursive: true })
+  for (const s of [16, 32, 48, 128]) {
+    writeFileSync(join(extIconDir, `icon-${s}.png`), renderIcon(s))
+  }
+  console.log('Extension icons (16/32/48/128) written to extensions/chrome/icons')
+  process.exit(0)
 }
 
 writeFileSync(join(outDir, 'icon-192.png'), renderIcon(192))

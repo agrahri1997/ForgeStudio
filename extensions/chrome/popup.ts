@@ -10,6 +10,7 @@ import {
   type StarFinishMode,
 } from '../../src/engine/watermark/star-alpha'
 import type { RawImageData } from '../../src/engine/watermark/inpaint-core'
+import { preflightExtensionImage, EXT_MAX_IMAGE_PIXELS, EXT_MAX_IMAGE_SIDE } from './preflight'
 
 declare const chrome:
   | {
@@ -21,6 +22,7 @@ declare const chrome:
         }
       }
       downloads?: { download: (opts: { url: string; filename: string; saveAs?: boolean }) => void }
+      action?: { setBadgeText?: (details: { text: string }) => Promise<void> }
     }
   | undefined
 
@@ -34,6 +36,7 @@ const tabOptimize = $<HTMLButtonElement>('tabOptimize')
 const dropZone = $<HTMLElement>('dropZone')
 const fileInput = $<HTMLInputElement>('fileInput')
 const pickBtn = $<HTMLButtonElement>('pickBtn')
+const dropError = $<HTMLParagraphElement>('dropError')
 const workspace = $<HTMLElement>('workspace')
 const statusText = $<HTMLSpanElement>('statusText')
 const canvas = $<HTMLCanvasElement>('previewCanvas')
@@ -79,6 +82,7 @@ async function initState(): Promise<void> {
     const store = await chrome?.storage?.local?.get(['extTheme', 'pendingContextHint'])
     if (typeof store?.extTheme === 'string') savedTheme = store.extTheme
     if (store?.pendingContextHint) contextBanner.classList.remove('hidden')
+    void chrome?.action?.setBadgeText?.({ text: '' })
   } catch {
     /* standalone browser mode */
   }
@@ -136,9 +140,18 @@ function recomputeCleaned(): void {
   updateButtons()
 }
 
+function showError(msg: string): void {
+  dropError.textContent = msg
+  dropError.classList.remove('hidden')
+  statusText.textContent = msg
+}
+
 async function loadImageFile(file: File): Promise<void> {
-  if (!file.type.startsWith('image/') || file.size > 50 * 1024 * 1024) {
-    statusText.textContent = 'Unsupported or >50 MB file'
+  dropError.classList.add('hidden')
+  dropError.textContent = ''
+  const pre = await preflightExtensionImage(file)
+  if (!pre.ok) {
+    showError(pre.error)
     return
   }
   sourceName = file.name.replace(/\.[^.]+$/, '') || 'forgestudio'
@@ -147,12 +160,12 @@ async function loadImageFile(file: File): Promise<void> {
   try {
     bmp = await createImageBitmap(file)
   } catch {
-    statusText.textContent = 'Could not decode image file'
+    showError('Could not decode image file')
     return
   }
-  if (bmp.width * bmp.height > 40_000_000 || bmp.width > 8192 || bmp.height > 8192) {
+  if (bmp.width * bmp.height > EXT_MAX_IMAGE_PIXELS || bmp.width > EXT_MAX_IMAGE_SIDE || bmp.height > EXT_MAX_IMAGE_SIDE) {
     bmp.close()
-    statusText.textContent = 'Image exceeds 40 MP / 8192px limit'
+    showError('Image exceeds 40 MP / 8192px limit')
     return
   }
   const off = document.createElement('canvas')

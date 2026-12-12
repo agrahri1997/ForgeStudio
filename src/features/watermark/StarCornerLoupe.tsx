@@ -144,16 +144,15 @@ export function StarCornerLoupe({
 
   return (
     <div
-      className="flex shrink-0 flex-col gap-2 border-t px-3 py-2.5"
-      style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+      className="surface-bar flex shrink-0 flex-col gap-2 border-t px-3 py-2.5"
       aria-label="4× Corner magnifier loupe"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--foreground)' }}>
+        <span className="text-fg inline-flex items-center gap-1.5 text-xs font-medium">
           <ZoomIn size={13} aria-hidden style={{ color: 'var(--accent)' }} />
           4× Corner Loupe — <span style={{ color: 'var(--muted-foreground)' }}>{box.label}</span>
         </span>
-        <span className="font-mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+        <span className="text-muted font-mono text-[11px]">
           Crop {box.sw}×{box.sh}px @ ({box.sx}, {box.sy}) · Nearest-neighbor 1:4 pixel view
         </span>
       </div>
@@ -165,7 +164,7 @@ export function StarCornerLoupe({
             style={{ borderColor: 'var(--border)', imageRendering: 'pixelated' }}
             aria-label="Original 4× corner crop"
           />
-          <figcaption className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+          <figcaption className="text-muted text-[11px]">
             Original (4×)
           </figcaption>
         </figure>
@@ -176,7 +175,7 @@ export function StarCornerLoupe({
             style={{ borderColor: 'var(--accent)', imageRendering: 'pixelated' }}
             aria-label="Cleaned result 4× corner crop"
           />
-          <figcaption className="text-[11px] font-medium" style={{ color: 'var(--foreground)' }}>
+          <figcaption className="text-fg text-[11px] font-medium">
             Cleaned (4×)
           </figcaption>
         </figure>
@@ -278,8 +277,7 @@ export function SyncedVideoComparePlayer({
             src={cleanedUrl}
             muted={muted}
             playsInline
-            className="block max-h-[52vh] max-w-full rounded-lg border-2 shadow-lg"
-            style={{ borderColor: 'var(--accent)' }}
+            className="border-accent block max-h-[52vh] max-w-full rounded-lg border-2 shadow-lg"
             aria-label="Cleaned video output"
           />
           <video
@@ -312,18 +310,8 @@ export function SyncedVideoComparePlayer({
               splitDragRef.current = false
             }}
           />
-          <span
-            className="pointer-events-none absolute left-2 top-2 rounded px-1.5 py-0.5 text-[10px] font-medium shadow-sm"
-            style={{ background: 'var(--surface)', color: 'var(--foreground)', opacity: 0.92 }}
-          >
-            Original
-          </span>
-          <span
-            className="pointer-events-none absolute right-2 top-2 rounded px-1.5 py-0.5 text-[10px] font-medium shadow-sm"
-            style={{ background: 'var(--surface)', color: 'var(--foreground)', opacity: 0.92 }}
-          >
-            Processed
-          </span>
+          <span className="split-badge left-2 shadow-sm">Original</span>
+          <span className="split-badge right-2 shadow-sm">Processed</span>
         </div>
       ) : (
         <div className="flex w-full flex-wrap items-center justify-center gap-4">
@@ -334,11 +322,10 @@ export function SyncedVideoComparePlayer({
                 src={origUrl}
                 muted={compareMode === 'original' ? muted : true}
                 playsInline
-                className="max-h-[48vh] w-full rounded-lg border-2 object-contain shadow-lg"
-                style={{ borderColor: 'var(--border)' }}
+                className="border-edge max-h-[48vh] w-full rounded-lg border-2 object-contain shadow-lg"
                 aria-label="Original source video"
               />
-              <figcaption className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+              <figcaption className="text-muted text-xs">
                 Original
               </figcaption>
             </figure>
@@ -350,11 +337,10 @@ export function SyncedVideoComparePlayer({
                 src={cleanedUrl}
                 muted={muted}
                 playsInline
-                className="max-h-[48vh] w-full rounded-lg border-2 object-contain shadow-lg"
-                style={{ borderColor: 'var(--accent)' }}
+                className="border-accent max-h-[48vh] w-full rounded-lg border-2 object-contain shadow-lg"
                 aria-label="Processed cleaned video"
               />
-              <figcaption className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>
+              <figcaption className="text-fg text-xs font-medium">
                 Processed (Verified)
               </figcaption>
             </figure>
@@ -364,8 +350,7 @@ export function SyncedVideoComparePlayer({
 
       {/* Unified synced playback transport */}
       <div
-        className="flex w-full max-w-2xl items-center gap-2.5 rounded-lg border px-3 py-1.5"
-        style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+        className="surface-bar flex w-full max-w-2xl items-center gap-2.5 rounded-lg border px-3 py-1.5"
       >
         <Button variant="secondary" small onClick={() => void togglePlay()} aria-label={playing ? 'Pause synced videos' : 'Play synced videos'}>
           {playing ? <Pause size={13} aria-hidden /> : <Play size={13} aria-hidden />}
@@ -381,7 +366,7 @@ export function SyncedVideoComparePlayer({
             onValueChange={syncSeek}
           />
         </div>
-        <span className="shrink-0 font-mono text-[11px] tabular-nums" style={{ color: 'var(--muted-foreground)' }}>
+        <span className="text-muted shrink-0 font-mono text-[11px] tabular-nums">
           {formatDuration(currentTime)} / {formatDuration(videoDuration)}
         </span>
         <Button variant="ghost" iconOnly small onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute audio' : 'Mute audio'}>

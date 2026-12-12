@@ -18,6 +18,7 @@ import {
 import { getSourceBitmap } from '@/engine/media/bitmap-cache'
 import { ImageInspector, ImageExportDialog } from './image-parts'
 import { useImportFiles } from '@/features/import/use-import'
+import { createSampleScreenshotFile } from '@/features/import/sample-media'
 import { uid, clamp } from '@/shared/utils'
 import { Button, Dialog, Tooltip, Select, MobileBottomSheet } from '@/design-system/components'
 import {
@@ -39,12 +40,14 @@ import {
   ZoomIn,
   ZoomOut,
   Maximize,
-  ImageOff,
+  AlertTriangle,
   Upload,
   SplitSquareHorizontal,
   Download,
   SlidersHorizontal,
   Layers as LayersIcon,
+  RotateCcw,
+  Sparkles,
 } from 'lucide-react'
 
 export type ImageTool =
@@ -192,6 +195,31 @@ export function ImageStudio() {
   /* --------------------------- Crop overlay ---------------------------- */
   const [cropRect, setCropRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
   const [cropAspect, setCropAspect] = useState('free')
+
+  const handleTrySample = useCallback(async () => {
+    try {
+      await importAndSetBase([await createSampleScreenshotFile()])
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Failed to generate sample image')
+    }
+  }, [importAndSetBase, toast])
+
+  const resetImageWorkspace = useCallback(() => {
+    mutate(
+      (d) => {
+        if (!d.imageDoc) return
+        d.imageDoc.baseAssetId = 'none'
+        d.imageDoc.layers = []
+        d.imageDoc.adjustments = neutralAdjustments()
+        d.imageDoc.transform = { crop: null, rotate: 0, flipH: false, flipV: false, resize: null }
+      },
+      { label: 'Reset image workspace' },
+    )
+    selectLayer(null)
+    setLoadedSource({ assetId: '', bitmap: null })
+    setCropRect(null)
+    setShowOriginal(false)
+  }, [mutate, selectLayer])
 
   const activateTool = useCallback(
     (next: ImageTool) => {
@@ -553,7 +581,7 @@ export function ImageStudio() {
                 </button>
               </Tooltip>
             ))}
-            <div className="mt-1 border-t pt-1" style={{ borderColor: 'var(--border)' }}>
+            <div className="border-edge mt-1 border-t pt-1">
               {(
                 [
                   ['Rotate 90°', 'Rotate 90 degrees', RotateCw, () => mutate((d) => { const t = d.imageDoc!.transform; t.rotate = (((t.rotate + 90) % 360) as 0 | 90 | 180 | 270) })],
@@ -563,11 +591,11 @@ export function ImageStudio() {
               ).map(([tip, aria, Icon, onClick]) => (
                 <Tooltip key={tip} label={tip}>
                   <button
-                    className="flex h-9 w-9 items-center justify-center rounded-lg"
-                    aria-label={aria}
-                    style={{ color: 'var(--muted-foreground)' }}
-                    onClick={onClick}
-                  >
+ className="text-muted flex h-9 w-9 items-center justify-center rounded-lg"
+ aria-label={aria}
+ 
+ onClick={onClick}
+ >
                     <Icon size={16} aria-hidden />
                   </button>
                 </Tooltip>
@@ -581,8 +609,7 @@ export function ImageStudio() {
           {/* Canvas toolbar (shown only when image loaded) */}
           {hasSource ? (
             <div
-              className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1"
-              style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+              className="surface-bar flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1"
             >
               <Button variant="ghost" iconOnly aria-label="Undo" onClick={() => useProjectStore.getState().undo()}>
                 <Undo2 size={15} aria-hidden />
@@ -590,7 +617,7 @@ export function ImageStudio() {
               <Button variant="ghost" iconOnly aria-label="Redo" onClick={() => useProjectStore.getState().redo()}>
                 <Redo2 size={15} aria-hidden />
               </Button>
-              <div className="mx-1 h-5 w-px" style={{ background: 'var(--border)' }} />
+              <div className="bg-edge mx-1 h-5 w-px" />
               <Button
                 variant={showOriginal ? 'accent' : 'ghost'}
                 small
@@ -664,7 +691,7 @@ export function ImageStudio() {
                 >
                   <ZoomOut size={15} aria-hidden />
                 </Button>
-                <span className="hidden w-12 text-center text-xs tabular-nums sm:inline-block" style={{ color: 'var(--muted-foreground)' }}>
+                <span className="text-muted hidden w-12 text-center text-xs tabular-nums sm:inline-block">
                   {fitMode ? 'fit' : `${Math.round(zoom * 100)}%`}
                 </span>
                 <Button
@@ -680,6 +707,9 @@ export function ImageStudio() {
                 </Button>
                 <Button variant="ghost" iconOnly aria-label="Fit to screen" onClick={() => setFitMode(true)}>
                   <Maximize size={15} aria-hidden />
+                </Button>
+                <Button variant="ghost" small aria-label="Reset image workspace" onClick={resetImageWorkspace}>
+                  <RotateCcw size={13} aria-hidden /> Reset
                 </Button>
                 <Button variant="primary" small onClick={() => setExportOpen(true)}>
                   <Download size={13} aria-hidden /> Export
@@ -720,28 +750,38 @@ export function ImageStudio() {
             }}
           >
             {!hasSource ? (
-              <div className="panel flex w-full max-w-md flex-col items-center gap-3 rounded-xl p-6 text-center shadow-sm sm:p-8">
+              <div className="panel empty-card shadow-sm sm:p-8">
                 {loadingSource ? (
                   <p className="text-sm font-medium">Loading image…</p>
                 ) : baseAssetId ? (
                   <>
-                    <ImageOff size={24} aria-hidden style={{ color: 'var(--accent-ink)' }} />
+                    <AlertTriangle size={24} aria-hidden style={{ color: 'var(--accent-ink)' }} />
                     <p className="text-sm font-medium">The base image is missing from local storage</p>
-                    <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>It may have been deleted. Import a new image to continue.</p>
-                    <ImportButton onImport={importAndSetBase} />
+                    <p className="text-muted text-xs">It may have been deleted. Import a new image to continue.</p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <ImportButton onImport={importAndSetBase} />
+                      <Button variant="outline" onClick={() => void handleTrySample()}>
+                        <Sparkles size={14} aria-hidden /> Try Sample
+                      </Button>
+                    </div>
                   </>
                 ) : (
                   <>
-                    <span className="flex h-12 w-12 items-center justify-center rounded-xl" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
+                    <span className="empty-icon">
                       <Upload size={22} aria-hidden />
                     </span>
-                    <p className="text-lg font-semibold" style={{ color: 'var(--heading)' }}>
-                      Create something with your <span className="font-serif-italic" style={{ color: 'var(--accent-strong)' }}>image</span>
+                    <p className="text-heading text-lg font-semibold">
+                      Create something with your <span className="text-accent-strong font-serif-italic">image</span>
                     </p>
-                    <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                    <p className="text-muted text-xs">
                       Drag and drop a file here, or choose an image — PNG, JPEG or WebP up to 40 MP.
                     </p>
-                    <ImportButton onImport={importAndSetBase} />
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <ImportButton onImport={importAndSetBase} />
+                      <Button variant="outline" onClick={() => void handleTrySample()}>
+                        <Sparkles size={14} aria-hidden /> Try Sample
+                      </Button>
+                    </div>
                   </>
                 )}
               </div>
@@ -781,7 +821,7 @@ export function ImageStudio() {
 
           {/* Mobile Lightroom-style bottom tool dock (<lg, shown when image loaded) */}
           {hasSource ? (
-            <div className="glass-dock flex shrink-0 items-center justify-around gap-1 border-t px-2 py-1.5 lg:hidden" style={{ borderColor: 'var(--border)' }}>
+            <div className="border-edge glass-dock flex shrink-0 items-center justify-around gap-1 border-t px-2 py-1.5 lg:hidden">
               {(
                 [
                   ['Adjust', SlidersHorizontal, false, () => { setInspectorTab('adjust'); setMobileInspectorOpen(true) }],

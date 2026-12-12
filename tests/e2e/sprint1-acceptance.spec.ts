@@ -1,0 +1,124 @@
+import { test, expect } from '@playwright/test'
+import { trackNetwork, expectNoExternalRequests, confirmInDialog } from './helpers'
+
+test.describe('Sprint 1 adoption blockers & CWS readiness', () => {
+  test('lazy routes, privacy policy, and ExtensionCard render cleanly with zero external calls', async ({ page }) => {
+    const external = await trackNetwork(page)
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text())
+    })
+
+    // Direct static privacy.html route
+    const privRes = await page.request.get('/privacy.html')
+    expect(privRes.status()).toBe(200)
+    expect(privRes.headers()['content-type'] ?? '').toContain('text/html')
+    const privHtml = await privRes.text()
+    expect(privHtml).toContain('admin@forgegrowai.com')
+    expect(privHtml).toContain('contextMenus')
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/')
+    await expect(page.getByTestId('extension-download-card')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'ForgeStudio Chrome Extension' })).toBeVisible()
+    await page.getByRole('button', { name: /Copy chrome:\/\/extensions/i }).click()
+    await expect(page.getByRole('button', { name: 'Copied!' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+
+    // Verify every lazy studio route + Settings mounts cleanly
+    const nav = page.getByRole('navigation', { name: 'Studios' })
+    for (const label of ['Watermark', 'Video', 'Image', 'GIF']) {
+      await nav.getByRole('button', { name: label }).click()
+      await expect(page.locator('main')).toBeVisible()
+    }
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await expect(page.getByTestId('extension-download-card')).toBeVisible()
+    await expect(page.getByRole('link', { name: /Read full Privacy Policy/i })).toHaveAttribute('href', '/privacy.html')
+
+    // Mobile 390x844 zero-overflow check with ExtensionCard
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/')
+    await expect(page.getByTestId('extension-download-card')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+
+    await expectNoExternalRequests(external)
+    expect(errors).toEqual([])
+  })
+
+  test('Try Sample -> Edit -> Export -> Reset works end-to-end across Watermark, Image, and Video studios', async ({ page }) => {
+    const external = await trackNetwork(page)
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text())
+    })
+
+    await page.setViewportSize({ width: 1366, height: 768 })
+    await page.goto('/')
+    const nav = page.getByRole('navigation', { name: 'Studios' })
+
+    // 1. Watermark Studio sample flow (Sample -> Edit finish -> Export PNG -> Reset)
+    await nav.getByRole('button', { name: 'Watermark' }).click()
+    await page.getByRole('button', { name: 'Try Sample' }).click()
+    await expect(page.getByText(/Corner sparkle locked|Gemini \/ Veo Mark Detected/i).first()).toBeVisible({ timeout: 15_000 })
+    await page.getByRole('group', { name: 'Cleanup Finish' }).getByRole('button', { name: 'Balanced' }).click()
+    await page.getByRole('button', { name: /Clean images/i }).click()
+    await confirmInDialog(page, 'I have the rights — continue')
+    const wmSaveBtn = page.getByRole('main').getByRole('button', { name: 'Save', exact: true })
+    await expect(wmSaveBtn).toBeVisible({ timeout: 15_000 })
+    const [wmDl] = await Promise.all([
+      page.waitForEvent('download'),
+      wmSaveBtn.click(),
+    ])
+    expect(wmDl.suggestedFilename()).toMatch(/-cleaned\.png$/)
+    await page.getByRole('button', { name: 'Reset watermark media' }).first().click()
+    await expect(page.getByTestId('watermark-empty-card')).toBeVisible()
+
+    // 2. Image Studio sample flow (Sample -> Edit rotate -> Export PNG -> Reset)
+    await nav.getByRole('button', { name: 'Image' }).click()
+    await page.getByRole('button', { name: 'Try Sample' }).click()
+    await expect(page.locator('canvas[aria-label="Image preview"]')).toBeVisible({ timeout: 15_000 })
+    await page.getByRole('button', { name: 'Rotate 90 degrees' }).click()
+    await page.getByRole('button', { name: /^Export$/i }).click()
+    await confirmInDialog(page, 'Export')
+    await expect(page.getByRole('button', { name: /Download PNG/i })).toBeVisible({ timeout: 15_000 })
+    const [imgDl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /Download PNG/i }).click(),
+    ])
+    expect(imgDl.suggestedFilename()).toMatch(/\.png$/)
+    await page.getByRole('button', { name: 'Reset image workspace' }).click()
+    await expect(page.getByText(/Create something with your/i)).toBeVisible()
+
+    // 3. Video Studio sample flow (Sample -> Edit Spring Zoom -> Export WebCodecs file -> Reset)
+    await nav.getByRole('button', { name: 'Video' }).click()
+    await page.getByRole('button', { name: 'Try Sample' }).click()
+    await expect(page.locator('canvas[aria-label="Video preview"]')).toBeVisible({ timeout: 20_000 })
+    await page.locator('.clip-block').first().click()
+    await page.getByRole('button', { name: /Add spring zoom/i }).click()
+    await page.getByRole('button', { name: /Export video/i }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    const diskSwitch = dialog.getByRole('switch', { name: 'Save directly to file' })
+    if (await diskSwitch.isVisible().catch(() => false)) {
+      if ((await diskSwitch.getAttribute('aria-checked')) === 'true') await diskSwitch.click()
+    }
+    const startExportBtn = dialog.getByRole('button', { name: /Start export/i })
+    await expect(startExportBtn).toBeEnabled({ timeout: 10_000 })
+    await startExportBtn.click()
+    const saveBtn = dialog.getByRole('button', { name: /Save file/i })
+    await expect(saveBtn).toBeVisible({ timeout: 25_000 })
+    const [vidDl] = await Promise.all([
+      page.waitForEvent('download'),
+      saveBtn.click(),
+    ])
+    expect(vidDl.suggestedFilename()).toMatch(/\.(mp4|webm)$/)
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.getByRole('button', { name: 'Reset video workspace' }).click()
+    await expect(page.getByText(/Start your/i)).toBeVisible()
+
+    await expectNoExternalRequests(external)
+    expect(errors).toEqual([])
+  })
+})

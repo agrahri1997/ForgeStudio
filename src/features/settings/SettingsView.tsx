@@ -15,7 +15,8 @@ import { usePwaInstall } from '@/app/pwa'
 import { getActiveRenderBackend } from '@/engine/render/backend'
 import { formatBytes } from '@/shared/utils'
 import { Button, ConfirmDialog, Progress } from '@/design-system/components'
-import { ShieldCheck, Cpu, HardDrive, Trash2, RefreshCw, Check, X, Info, Scale, ExternalLink, Smartphone } from 'lucide-react'
+import { ExtensionCard } from '@/design-system/ExtensionCard'
+import { ShieldCheck, Cpu, HardDrive, Trash2, RotateCcw, Check, X, Info, Scale, ExternalLink, Smartphone } from 'lucide-react'
 
 export function SettingsView() {
   const toast = useAppStore((s) => s.toast)
@@ -89,7 +90,7 @@ export function SettingsView() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl p-4 sm:p-6">
         <h1 className="mb-1 text-lg font-semibold">Settings</h1>
-        <p className="mb-6 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+        <p className="text-muted mb-6 text-sm">
           Local environment, storage and privacy. Nothing here requires an account, and no data leaves this device.
         </p>
 
@@ -119,12 +120,21 @@ export function SettingsView() {
             <h2 id="privacy-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold">
               <ShieldCheck size={15} aria-hidden /> Privacy
             </h2>
-            <ul className="flex list-none flex-col gap-1.5 text-sm" style={{ margin: 0, padding: 0, color: 'var(--muted-foreground)' }}>
+            <ul className="text-muted flex list-none flex-col gap-1.5 text-sm" style={{ margin: 0, padding: 0 }}>
               <li>· All media processing (decoding, editing, encoding) runs in this browser tab.</li>
               <li>· Your media and projects are stored in this browser's IndexedDB and never uploaded.</li>
               <li>· The app makes no network requests for media, analytics or accounts — the e2e suite asserts this.</li>
               <li>· Exports are verified locally by re-decoding the produced file before delivery.</li>
             </ul>
+            <a
+              href="/privacy.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium underline"
+              style={{ color: 'var(--accent-ink)' }}
+            >
+              Read full Privacy Policy <ExternalLink size={11} aria-hidden />
+            </a>
           </section>
 
           {/* Install ForgeStudio App (PWA) */}
@@ -134,7 +144,7 @@ export function SettingsView() {
                 <h2 id="pwa-heading" className="mb-1 flex items-center gap-2 text-sm font-semibold">
                   <Smartphone size={15} aria-hidden /> Install ForgeStudio App
                 </h2>
-                <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                <p className="text-muted text-xs">
                   {pwa.installed
                     ? 'ForgeStudio is running in standalone app mode.'
                     : pwa.isIosSafari
@@ -158,7 +168,7 @@ export function SettingsView() {
               <HardDrive size={15} aria-hidden /> Local storage
             </h2>
             {usage === null ? (
-              <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+              <p className="text-muted text-sm">
                 Measuring…
               </p>
             ) : (
@@ -179,7 +189,7 @@ export function SettingsView() {
             <h2 id="license-heading" className="mb-2 flex items-center gap-2 text-sm font-semibold">
               <Scale size={15} aria-hidden /> License &amp; Open-Source Notices
             </h2>
-            <p className="mb-3 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+            <p className="text-muted mb-3 text-sm">
               ForgeStudio is open-source software licensed under the MIT License by ForgeGrow AI, bundling unmodified{' '}
               <code>mediabunny</code> (MPL-2.0) and permissive UI libraries.
             </p>
@@ -187,8 +197,7 @@ export function SettingsView() {
               href="/THIRD_PARTY_NOTICES.txt"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-sm font-medium underline"
-              style={{ color: 'var(--accent-strong)' }}
+              className="text-accent-strong inline-flex items-center gap-1.5 text-sm font-medium underline"
             >
               View Third-Party &amp; MPL-2.0 Source Notices <ExternalLink size={13} aria-hidden />
             </a>
@@ -201,11 +210,11 @@ export function SettingsView() {
                 <Cpu size={15} aria-hidden /> Media capabilities
               </h2>
               <Button variant="outline" small onClick={() => void refresh()} disabled={rechecking}>
-                <RefreshCw size={12} aria-hidden /> {rechecking ? 'Checking…' : 'Re-check'}
+                <RotateCcw size={12} aria-hidden /> {rechecking ? 'Checking…' : 'Re-check'}
               </Button>
             </div>
             {caps === null ? (
-              <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+              <p className="text-muted text-sm">
                 Detecting codecs…
               </p>
             ) : (
@@ -234,14 +243,14 @@ export function SettingsView() {
                 <div className="mt-3 overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr style={{ color: 'var(--muted-foreground)' }}>
+                      <tr className="text-muted">
                         <th scope="col" className="py-1 pr-3 font-medium">Codec</th>
                         <th scope="col" className="py-1 font-medium">Available</th>
                       </tr>
                     </thead>
                     <tbody>
                       {codecRows.map((r) => (
-                        <tr key={r.label} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                        <tr key={r.label} className="border-edge border-t">
                           <td className="py-1 pr-3">{r.label}</td>
                           <td className="py-1">{r.ok ? <Check size={13} className="status-success" /> : <X size={13} className="status-danger" />}</td>
                         </tr>
@@ -257,12 +266,16 @@ export function SettingsView() {
             )}
           </section>
 
+          <div className="lg:col-span-2">
+            <ExtensionCard compact />
+          </div>
+
           {/* Danger zone */}
           <section className="panel p-4 lg:col-span-2" aria-labelledby="danger-heading" style={{ borderColor: 'var(--danger-muted-bg)' }}>
-            <h2 id="danger-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--danger)' }}>
+            <h2 id="danger-heading" className="status-danger mb-3 flex items-center gap-2 text-sm font-semibold">
               <Trash2 size={15} aria-hidden /> Delete all local data
             </h2>
-            <p className="mb-3 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+            <p className="text-muted mb-3 text-sm">
               Permanently deletes every project, imported media file and thumbnail stored by ForgeStudio in this browser. Exported files already on disk are not affected.
             </p>
             <Button variant="danger" onClick={() => setConfirmWipe(true)}>

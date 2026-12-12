@@ -59,11 +59,11 @@ export function Dialog({
         >
           <div className="mb-3 flex items-start justify-between gap-4">
             <div>
-              <DialogPrimitive.Title className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
+              <DialogPrimitive.Title className="text-fg text-base font-semibold">
                 {title}
               </DialogPrimitive.Title>
               {description ? (
-                <DialogPrimitive.Description className="mt-1 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                <DialogPrimitive.Description className="text-muted mt-1 text-sm">
                   {description}
                 </DialogPrimitive.Description>
               ) : null}
@@ -121,8 +121,7 @@ export function Select<T extends string>({
               key={o.value}
               value={o.value}
               disabled={o.disabled}
-              className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 text-sm outline-none data-[highlighted]:bg-[var(--surface-hover)]"
-              style={{ color: 'var(--foreground)' }}
+              className="text-fg flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 text-sm outline-none data-[highlighted]:bg-[var(--surface-hover)]"
             >
               <SelectPrimitive.ItemText>{o.label}</SelectPrimitive.ItemText>
               <SelectPrimitive.ItemIndicator>
@@ -226,15 +225,13 @@ export function Tabs({
     <TabsPrimitive.Root value={value} onValueChange={onValueChange}>
       <TabsPrimitive.List
         aria-label={ariaLabel}
-        className="mb-3 flex gap-1 rounded-lg border p-1"
-        style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+        className="surface-muted-bar mb-3 flex gap-1 rounded-lg border p-1"
       >
         {items.map((t) => (
           <TabsPrimitive.Trigger
             key={t.value}
             value={t.value}
-            className="flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors data-[state=active]:shadow-sm"
-            style={{ color: 'var(--muted-foreground)' }}
+            className="text-muted flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors data-[state=active]:shadow-sm"
             data-state={value === t.value ? 'active' : 'inactive'}
             onClick={() => onValueChange(t.value)}
           >
@@ -347,7 +344,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <p className="text-sm" style={{ color: 'var(--foreground)' }}>
+      <p className="text-fg text-sm">
         {message}
       </p>
     </Dialog>
@@ -366,17 +363,17 @@ export function ForgeSocialCallout() {
       style={{ textDecoration: 'none' }}
     >
       <div className="min-w-0">
-        <p className="text-xs font-semibold" style={{ color: 'var(--foreground)' }}>
+        <p className="text-fg text-xs font-semibold">
           Ready to schedule &amp; publish?
         </p>
-        <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+        <p className="text-muted text-xs">
           Cross-post to Reels, Shorts, LinkedIn &amp; X with{' '}
-          <span className="font-semibold" style={{ color: 'var(--accent-strong)' }}>
+          <span className="text-accent-strong font-semibold">
             ForgeSocial
           </span>
         </p>
       </div>
-      <span className="shrink-0 text-xs font-semibold" style={{ color: 'var(--accent-strong)' }} aria-hidden>
+      <span className="text-accent-strong shrink-0 text-xs font-semibold" aria-hidden>
         →
       </span>
     </a>
@@ -401,14 +398,13 @@ export function MobileBottomSheet({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/45" />
         <DialogPrimitive.Content
-          className="glass-dock fixed inset-x-0 bottom-0 z-50 flex max-h-[75dvh] flex-col rounded-t-xl border-t shadow-lg outline-none"
-          style={{ borderColor: 'var(--border)' }}
+          className="border-edge glass-dock fixed inset-x-0 bottom-0 z-50 flex max-h-[75dvh] flex-col rounded-t-xl border-t shadow-lg outline-none"
         >
           <div className="flex justify-center pt-2.5 pb-1" aria-hidden>
             <span className="h-1 w-10 rounded-full" style={{ background: 'var(--border-strong)' }} />
           </div>
-          <div className="flex items-center justify-between border-b px-4 pb-2.5" style={{ borderColor: 'var(--border)' }}>
-            <DialogPrimitive.Title className="text-sm font-semibold" style={{ color: 'var(--heading)' }}>
+          <div className="border-edge flex items-center justify-between border-b px-4 pb-2.5">
+            <DialogPrimitive.Title className="text-heading text-sm font-semibold">
               {title}
             </DialogPrimitive.Title>
             <DialogPrimitive.Close asChild>

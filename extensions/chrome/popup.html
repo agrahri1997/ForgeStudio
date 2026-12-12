@@ -10,7 +10,7 @@
     <div id="app" class="shell">
       <header class="topbar">
         <div class="brand">
-          <img src="./icons/brand-mark-64.png" width="22" height="22" alt="" aria-hidden="true" class="logo" />
+          <img src="./icons/icon-32.png" width="22" height="22" alt="" aria-hidden="true" class="logo" />
           <span class="title">ForgeStudio</span>
           <span class="badge" title="100% local in Chrome — 0 external uploads">0 external</span>
         </div>
@@ -35,6 +35,7 @@
         <p id="dropTitle" class="drop-title">Drop, Ctrl+V paste, or choose an image</p>
         <p class="drop-sub">PNG, JPEG, WebP up to 50 MB · 100% offline MIT engine</p>
         <button id="pickBtn" type="button" class="btn btn-outline">Choose image</button>
+        <p id="dropError" role="alert" class="drop-error hidden"></p>
       </section>
 
       <section id="workspace" class="workspace hidden">
@@ -80,6 +81,7 @@
 
           <p class="notice">
             Visible pixel cleanup only — invisible provenance signals (SynthID / C2PA) are never removed.
+            <a href="https://studio.forgegrowai.com/privacy.html" target="_blank" rel="noopener noreferrer" class="ext-link">Privacy Policy</a>
           </p>
 
           <div class="download-row">

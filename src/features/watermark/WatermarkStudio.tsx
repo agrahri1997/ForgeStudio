@@ -36,30 +36,34 @@ import { makeClip, totalDuration } from '@/engine/video/timeline-model'
 import { VideoExportDialog } from '@/features/video-editor/VideoExportDialog'
 import { StarCornerLoupe, drawStarContourOverlay, SyncedVideoComparePlayer } from './StarCornerLoupe'
 import { useImportFiles } from '@/features/import/use-import'
+import { createSampleWatermarkImageFile, createSampleWatermarkVideoFile } from '@/features/import/sample-media'
 import type { InpaintMethod } from '@/engine/watermark/types'
 import { uid, clamp, formatBytes, downloadBlob, safeFilename, baseName, CancelledError } from '@/shared/utils'
 import { Button, Tooltip, Slider, Switch, Field, Dialog, Progress, ConfirmDialog, Select, ForgeSocialCallout, MobileBottomSheet } from '@/design-system/components'
 import {
   Eraser,
   Upload,
-  ShieldAlert,
+  AlertTriangle,
   ShieldCheck,
   Trash2,
   Copy,
   Download,
   Sparkles,
-  ScanSearch,
   Info,
-  SquareDashedMousePointer,
+  Crop,
   Image as ImageIcon,
   Film,
-  GripVertical,
   ZoomIn,
   SlidersHorizontal,
-  Crosshair,
   RotateCcw,
   X,
 } from 'lucide-react'
+
+const WM_PRESETS = [
+  ['gemini-image', 'Gemini image mark', 'Gemini image mark preset'],
+  ['gemini-video', 'Veo video mark', 'Veo / Flow video mark preset'],
+  ['bottom-left', 'Bottom-left mark', 'Bottom-left mark preset'],
+] as const
 
 export function WatermarkStudio() {
   const project = useProjectStore((s) => s.project)
@@ -219,6 +223,31 @@ export function WatermarkStudio() {
     },
     [importAndToast, mutate, toast, clearLiveVideo],
   )
+
+  const resetMedia = useCallback(() => {
+    clearLiveVideo()
+    setResults([])
+    setSelectedRegionId(null)
+    mutate(
+      (d) => {
+        d.watermarkDoc = undefined
+        if (d.videoDoc) d.videoDoc = undefined
+      },
+      { label: 'Reset media' },
+    )
+  }, [clearLiveVideo, mutate])
+
+  const handleTrySample = useCallback(async () => {
+    try {
+      const file =
+        effectiveMode === 'video'
+          ? await createSampleWatermarkVideoFile()
+          : await createSampleWatermarkImageFile()
+      await onImport([file])
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Failed to generate sample media')
+    }
+  }, [effectiveMode, onImport, toast])
 
   /* --------------------------- Region manipulation -------------------------- */
   const addPreset = useCallback(
@@ -390,58 +419,38 @@ export function WatermarkStudio() {
     const detToken = { cancelled: false, reason: 'Superseded by newer scan' }
     let cancelled = false
 
+    const applyDet = (res: { detected: boolean; mask: StarAlphaMask | null; reason?: string; elapsedMs?: number }) => {
+      if (!cancelled) {
+        setDetectedStar({
+          assetId: firstAssetId,
+          corner: effectiveCorner,
+          scanKey: scanTrigger,
+          mask: res.detected ? res.mask : null,
+          reason: res.reason,
+          elapsedMs: res.elapsedMs,
+        })
+      }
+    }
+    const onErr = (err: unknown) => {
+      if (!cancelled && !(err instanceof CancelledError)) {
+        applyDet({ detected: false, mask: null, reason: err instanceof Error ? err.message : 'Sparkle scan failed' })
+      }
+    }
     if (firstAsset.kind === 'video') {
       const videoCorner: 'bottom-right' | 'bottom-left' = effectiveCorner === 'bottom-left' ? 'bottom-left' : 'bottom-right'
       void getAssetBlob(firstAssetId).then(async (blob) => {
         if (!blob || cancelled) return
         try {
-          const w = firstAsset.width ?? 1280
-          const h = firstAsset.height ?? 720
-          const dur = firstAsset.duration ?? 5
-          const { detection } = await detectVideoSparkleOffscreen(blob, dur, w, h, detToken, videoCorner)
-          if (cancelled) return
-          setDetectedStar({
-            assetId: firstAssetId,
-            corner: effectiveCorner,
-            scanKey: scanTrigger,
-            mask: detection.detected ? detection.mask : null,
-            reason: detection.reason,
-            elapsedMs: detection.elapsedMs,
-          })
+          const { detection } = await detectVideoSparkleOffscreen(blob, firstAsset.duration ?? 5, firstAsset.width ?? 1280, firstAsset.height ?? 720, detToken, videoCorner)
+          applyDet(detection)
         } catch (err) {
-          if (cancelled || err instanceof CancelledError) return
-          setDetectedStar({
-            assetId: firstAssetId,
-            corner: effectiveCorner,
-            scanKey: scanTrigger,
-            mask: null,
-            reason: err instanceof Error ? err.message : 'Sparkle scan failed',
-          })
+          onErr(err)
         }
       })
     } else if (imgDetectBitmap) {
       void detectImageSparkleOffscreen(imgDetectBitmap, detToken, effectiveCorner)
-        .then(({ detection }) => {
-          if (cancelled) return
-          setDetectedStar({
-            assetId: firstAssetId,
-            corner: effectiveCorner,
-            scanKey: scanTrigger,
-            mask: detection.detected ? detection.mask : null,
-            reason: detection.reason,
-            elapsedMs: detection.elapsedMs,
-          })
-        })
-        .catch((err) => {
-          if (cancelled || err instanceof CancelledError) return
-          setDetectedStar({
-            assetId: firstAssetId,
-            corner: effectiveCorner,
-            scanKey: scanTrigger,
-            mask: null,
-            reason: err instanceof Error ? err.message : 'Sparkle scan failed',
-          })
-        })
+        .then(({ detection }) => applyDet(detection))
+        .catch(onErr)
     }
 
     return () => {
@@ -578,24 +587,25 @@ export function WatermarkStudio() {
     }
   }
 
+  const applyDrag = (r: WatermarkRegion, drag: NonNullable<typeof dragRef.current>, dx: number, dy: number) => {
+    if (drag.mode === 'move') {
+      r.x = clamp(drag.orig.x + dx, 0, 1 - drag.orig.w)
+      r.y = clamp(drag.orig.y + dy, 0, 1 - drag.orig.h)
+    } else {
+      r.w = clamp(drag.orig.w + dx, 0.005, 1 - drag.orig.x)
+      r.h = clamp(drag.orig.h + dy, 0.005, 1 - drag.orig.y)
+    }
+    r.preset = 'manual'
+  }
+
   const onCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const drag = dragRef.current
     if (!drag) return
     const pos = canvasPos(e)
-    const dx = pos.x - drag.startX
-    const dy = pos.y - drag.startY
     drag.moved = true
     mutateSilently((d) => {
       const r = d.watermarkDoc?.regions.find((x) => x.id === drag.id)
-      if (!r) return
-      if (drag.mode === 'move') {
-        r.x = clamp(drag.orig.x + dx, 0, 1 - drag.orig.w)
-        r.y = clamp(drag.orig.y + dy, 0, 1 - drag.orig.h)
-      } else {
-        r.w = clamp(drag.orig.w + dx, 0.005, 1 - drag.orig.x)
-        r.h = clamp(drag.orig.h + dy, 0.005, 1 - drag.orig.y)
-      }
-      r.preset = 'manual'
+      if (r) applyDrag(r, drag, pos.x - drag.startX, pos.y - drag.startY)
     })
   }
 
@@ -604,19 +614,9 @@ export function WatermarkStudio() {
     dragRef.current = null
     if (!drag || !drag.moved || !drag.beforeSnapshot) return
     const pos = canvasPos(e)
-    const dx = pos.x - drag.startX
-    const dy = pos.y - drag.startY
     commitSnapshot(drag.beforeSnapshot, (d) => {
       const r = d.watermarkDoc?.regions.find((x) => x.id === drag.id)
-      if (!r) return
-      if (drag.mode === 'move') {
-        r.x = clamp(drag.orig.x + dx, 0, 1 - drag.orig.w)
-        r.y = clamp(drag.orig.y + dy, 0, 1 - drag.orig.h)
-      } else {
-        r.w = clamp(drag.orig.w + dx, 0.005, 1 - drag.orig.x)
-        r.h = clamp(drag.orig.h + dy, 0.005, 1 - drag.orig.y)
-      }
-      r.preset = 'manual'
+      if (r) applyDrag(r, drag, pos.x - drag.startX, pos.y - drag.startY)
     })
   }
 
@@ -826,8 +826,7 @@ export function WatermarkStudio() {
     <>
       <p className="section-title mb-2">Detection & cleanup mode</p>
       <div
-        className="mb-3 grid grid-cols-3 rounded-lg border p-0.5"
-        style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+        className="surface-muted-bar mb-3 grid grid-cols-3 rounded-lg border p-0.5"
         role="group"
         aria-label="Watermark detection mode"
       >
@@ -840,28 +839,23 @@ export function WatermarkStudio() {
         ).map(([mode, label]) => {
           const active = detectionMode === mode
           return (
-            <button
-              key={mode}
-              type="button"
-              aria-pressed={active}
-              onClick={() =>
-                editDoc(
-                  (d) => {
-                    d.detectionMode = mode
-                    if (!d.starAdjustment) d.starAdjustment = { dx: 0, dy: 0, scale: 1, strength: 1 }
-                  },
-                  `Switch detection mode to ${label}`,
-                )
-              }
-              className="rounded-md px-2 py-1 text-[11px] font-medium transition-colors"
-              style={{
-                background: active ? 'var(--surface)' : 'transparent',
-                color: active ? 'var(--foreground)' : 'var(--muted-foreground)',
-                boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
-              }}
-            >
-              {label}
-            </button>
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() =>
+                    editDoc(
+                      (d) => {
+                        d.detectionMode = mode
+                        if (!d.starAdjustment) d.starAdjustment = { dx: 0, dy: 0, scale: 1, strength: 1 }
+                      },
+                      `Switch detection mode to ${label}`,
+                    )
+                  }
+                  className="seg-btn transition-colors"
+                >
+                  {label}
+                </button>
           )
         })}
       </div>
@@ -870,7 +864,7 @@ export function WatermarkStudio() {
         <div className="panel mb-4 flex flex-col gap-2.5 p-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-medium">
-              {detectionMode === 'guided' ? <SlidersHorizontal size={13} aria-hidden /> : <Crosshair size={13} aria-hidden />}
+              {detectionMode === 'guided' ? <SlidersHorizontal size={13} aria-hidden /> : <Sparkles size={13} aria-hidden />}
               {activeStarMask ? 'Corner sparkle locked' : isDetectingStar ? 'Scanning corners…' : 'Auto star detector'}
             </span>
             <Button
@@ -889,13 +883,12 @@ export function WatermarkStudio() {
           )}
 
           {/* Cleanup Finish selector — exposed in both Auto Detect and Guided */}
-          <div className="flex flex-col gap-1.5 border-t pt-2" style={{ borderColor: 'var(--border)' }}>
-            <span className="text-[11px] font-medium" style={{ color: 'var(--foreground)' }}>
+          <div className="border-edge flex flex-col gap-1.5 border-t pt-2">
+            <span className="text-fg text-[11px] font-medium">
               Cleanup Finish
             </span>
             <div
-              className="grid grid-cols-2 gap-1 rounded-lg border p-0.5"
-              style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+              className="surface-muted-bar grid grid-cols-2 gap-1 rounded-lg border p-0.5"
               role="group"
               aria-label="Cleanup Finish"
             >
@@ -921,12 +914,7 @@ export function WatermarkStudio() {
                         `Change cleanup finish to ${label}`,
                       )
                     }
-                    className="rounded-md px-2 py-1 text-[11px] font-medium transition-colors"
-                    style={{
-                      background: active ? 'var(--surface)' : 'transparent',
-                      color: active ? 'var(--foreground)' : 'var(--muted-foreground)',
-                      boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
-                    }}
+                    className="seg-btn transition-colors"
                   >
                     {label}
                   </button>
@@ -944,7 +932,7 @@ export function WatermarkStudio() {
           </div>
 
           {detectionMode === 'guided' ? (
-            <div className="flex flex-col gap-1 border-t pt-2" style={{ borderColor: 'var(--border)' }}>
+            <div className="border-edge flex flex-col gap-1 border-t pt-2">
               <Field label="Target corner">
                 <Select<'bottom-right' | 'bottom-left'>
                   value={starCorner}
@@ -956,29 +944,18 @@ export function WatermarkStudio() {
                   ]}
                 />
               </Field>
-              {(
-                [
-                  [`Strength (α) ${Math.round(starStrength * 100)}%`, starStrength, 0.5, 1.4, 0.02, 'Star strength', 'strength', 'Adjust star strength'],
-                  [`Size ${(starAdjustment.scale ?? 1).toFixed(2)}×`, starAdjustment.scale ?? 1, 0.75, 1.35, 0.02, 'Star scale', 'scale', 'Adjust star size'],
-                  [`Nudge X ${starAdjustment.dx ?? 0} px`, starAdjustment.dx ?? 0, -8, 8, 0.5, 'Nudge star X', 'dx', 'Nudge star X'],
-                  [`Nudge Y ${starAdjustment.dy ?? 0} px`, starAdjustment.dy ?? 0, -8, 8, 0.5, 'Nudge star Y', 'dy', 'Nudge star Y'],
-                ] as const
-              ).map(([label, value, min, max, step, aria, key, msg]) => (
-                <Field key={key} label={label}>
-                  <Slider
-                    value={value}
-                    min={min}
-                    max={max}
-                    step={step}
-                    ariaLabel={aria}
-                    onValueChange={(v) =>
-                      editDoc((d) => {
-                        d.starAdjustment = { dx: 0, dy: 0, scale: 1, strength: 1, ...(d.starAdjustment ?? {}), [key]: v }
-                      }, msg)
-                    }
-                  />
-                </Field>
-              ))}
+      {(
+        [
+          [`Strength (α) ${Math.round(starStrength * 100)}%`, starStrength, 0.5, 1.4, 0.02, 'Star strength', 'strength', 'Adjust star strength'],
+          [`Size ${(starAdjustment.scale ?? 1).toFixed(2)}×`, starAdjustment.scale ?? 1, 0.75, 1.35, 0.02, 'Star scale', 'scale', 'Adjust star size'],
+          [`Nudge X ${starAdjustment.dx ?? 0} px`, starAdjustment.dx ?? 0, -8, 8, 0.5, 'Nudge star X', 'dx', 'Nudge star X'],
+          [`Nudge Y ${starAdjustment.dy ?? 0} px`, starAdjustment.dy ?? 0, -8, 8, 0.5, 'Nudge star Y', 'dy', 'Nudge star Y'],
+        ] as const
+      ).map(([l, v, mn, mx, st, ar, k, msg]) => (
+        <Field key={k} label={l}>
+          <Slider value={v} min={mn} max={mx} step={st} ariaLabel={ar} onValueChange={(nv) => editDoc((d) => { d.starAdjustment = { dx: 0, dy: 0, scale: 1, strength: 1, ...(d.starAdjustment ?? {}), [k]: nv } }, msg)} />
+        </Field>
+      ))}
               <Button
                 variant="ghost"
                 small
@@ -1139,8 +1116,7 @@ export function WatermarkStudio() {
 
   const renderModeSwitch = (prominent = false) => (
     <div
-      className={`flex items-center border ${prominent ? 'rounded-xl p-1 shadow-xs' : 'rounded-lg p-0.5'}`}
-      style={{ borderColor: 'var(--border)', background: prominent ? 'var(--surface)' : 'var(--surface-muted)' }}
+      className={`border-edge flex items-center border ${prominent ? 'surface-bar rounded-xl p-1 shadow-xs' : 'surface-muted-bar rounded-lg p-0.5'}`}
       role="group"
       aria-label="Watermark mode"
     >
@@ -1173,8 +1149,7 @@ export function WatermarkStudio() {
 
   const renderCompareSwitch = (mobile = false) => (
     <div
-      className={`flex items-center rounded-lg border ${mobile ? 'p-0.5' : 'flex-wrap'}`}
-      style={{ borderColor: 'var(--border)', background: mobile ? 'var(--surface-muted)' : 'transparent' }}
+      className={`border-edge flex items-center rounded-lg border ${mobile ? 'surface-muted-bar p-0.5' : 'flex-wrap'}`}
       role="group"
       aria-label="Compare mode"
     >
@@ -1187,11 +1162,11 @@ export function WatermarkStudio() {
           type="button"
           aria-pressed={compareMode === mode}
           onClick={() => setCompareMode(mode)}
-          className={mobile ? 'rounded-md px-2.5 py-1 text-xs font-medium' : 'px-2 py-1 text-xs'}
-          style={{
-            background: compareMode === mode ? (mobile ? 'var(--surface)' : 'var(--surface-hover)') : 'transparent',
+          className={mobile ? 'seg-btn px-2.5' : 'px-2 py-1 text-xs'}
+          style={mobile ? undefined : {
+            background: compareMode === mode ? 'var(--surface-hover)' : 'transparent',
             color: compareMode === mode ? 'var(--foreground)' : 'var(--muted-foreground)',
-            fontWeight: !mobile && compareMode === mode ? 600 : undefined,
+            fontWeight: compareMode === mode ? 600 : undefined,
           }}
         >
           {label}
@@ -1229,38 +1204,41 @@ export function WatermarkStudio() {
       {!hasMedia ? (
         /* Zero-State Stage: Single centered card, no toolbar controls or empty inspector */
         <div
-          className="flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto p-4 sm:p-6"
-          style={{ background: 'var(--canvas-void)' }}
+          className="bg-canvas flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto p-4 sm:p-6"
         >
           {renderModeSwitch(true)}
 
-          <div
-            data-testid="watermark-empty-card"
-            className="panel flex w-full max-w-md flex-col items-center gap-3 rounded-xl p-6 text-center shadow-sm sm:p-8"
-          >
-            <span
-              className="flex h-12 w-12 items-center justify-center rounded-xl"
-              style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
-            >
+          <div data-testid="watermark-empty-card" className="panel empty-card shadow-sm sm:p-8">
+            <span className="empty-icon">
               <Eraser size={22} aria-hidden />
             </span>
-            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl" style={{ color: 'var(--heading)' }}>
-              Remove visible marks <span className="font-serif-italic" style={{ color: 'var(--accent-strong)' }}>locally</span>
+            <h1 className="text-heading text-xl font-semibold tracking-tight sm:text-2xl">
+              Remove visible marks <span className="text-accent-strong font-serif-italic">locally</span>
             </h1>
-            <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+            <p className="text-sm text-muted">
               {effectiveMode === 'video'
                 ? 'Import a video you have rights to clean — frames decode, clean, and re-encode 100% on your device.'
                 : 'Import images you have rights to clean — auto corner-sparkle detection preserves underlying text and detail.'}
             </p>
-            <Button
-              variant="primary"
-              className="mt-1 min-h-12 w-full sm:w-auto sm:px-6"
-              disabled={importing}
-              onClick={() => importInputRef.current?.click()}
-            >
-              <Upload size={16} aria-hidden /> {effectiveMode === 'video' ? 'Import Video' : 'Import Images'}
-            </Button>
-            <p className="text-xs font-medium" style={{ color: 'var(--muted-foreground)' }}>
+            <div className="mt-1 flex w-full flex-col items-center justify-center gap-2 sm:w-auto sm:flex-row">
+              <Button
+                variant="primary"
+                className="min-h-12 w-full sm:w-auto sm:px-6"
+                disabled={importing}
+                onClick={() => importInputRef.current?.click()}
+              >
+                <Upload size={16} aria-hidden /> {effectiveMode === 'video' ? 'Import Video' : 'Import Images'}
+              </Button>
+              <Button
+                variant="outline"
+                className="min-h-12 w-full sm:w-auto sm:px-5"
+                disabled={importing}
+                onClick={() => void handleTrySample()}
+              >
+                <Sparkles size={15} aria-hidden /> Try Sample
+              </Button>
+            </div>
+            <p className="text-xs font-medium text-muted">
               Zero uploads · 4× Loupe · Lossless PNG
             </p>
           </div>
@@ -1269,16 +1247,12 @@ export function WatermarkStudio() {
         /* Active Workspace (Media Loaded) */
         <>
           {/* Mobile Slim Top Bar (<lg) */}
-          <div
-            className="flex items-center justify-between gap-2 border-b px-3 py-1.5 lg:hidden"
-            style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
-          >
+          <div className="surface-bar flex items-center justify-between gap-2 border-b px-3 py-1.5 lg:hidden">
             {renderCompareSwitch(true)}
             <div className="flex items-center gap-1.5">
               {activeStarMask && detectionMode !== 'manual' ? (
                 <span
-                  className="rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums"
-                  style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                  className="chip-accent rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums"
                 >
                   {Math.round(activeStarMask.confidence * 100)}%
                 </span>
@@ -1288,13 +1262,7 @@ export function WatermarkStudio() {
                 iconOnly
                 small
                 aria-label="Reset watermark media"
-                onClick={() => {
-                  clearLiveVideo()
-                  mutate((d) => {
-                    d.watermarkDoc = undefined
-                    if (d.videoDoc) d.videoDoc = undefined
-                  }, { label: 'Reset media' })
-                }}
+                onClick={resetMedia}
               >
                 <X size={15} aria-hidden />
               </Button>
@@ -1302,7 +1270,7 @@ export function WatermarkStudio() {
           </div>
 
           {/* Desktop Toolbar (lg+) */}
-          <div className="hidden flex-wrap items-center gap-1.5 border-b px-3 py-2 lg:flex" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+          <div className="surface-bar hidden flex-wrap items-center gap-1.5 border-b px-3 py-2 lg:flex">
             {renderModeSwitch()}
             <Tooltip label="Import images or a video">
               <Button variant="outline" disabled={importing} onClick={() => importInputRef.current?.click()}>
@@ -1310,21 +1278,15 @@ export function WatermarkStudio() {
                 <span>Import media</span>
               </Button>
             </Tooltip>
-            {(
-              [
-                ['gemini-image', 'Gemini image mark preset (bottom-right)', 'Gemini image mark'],
-                ['gemini-video', 'Veo / Flow video mark preset (bottom-right)', 'Veo video mark'],
-                ['bottom-left', 'Bottom-left corner mark preset', 'Bottom-left mark'],
-              ] as const
-            ).map(([id, tip, label]) => (
+            {WM_PRESETS.map(([id, label, tip]) => (
               <Tooltip key={id} label={tip}>
                 <Button variant="outline" small disabled={(doc?.regions.length ?? 0) >= 16} onClick={() => void addPreset(id)}>
-                  <ScanSearch size={13} aria-hidden /> {label}
+                  <Sparkles size={13} aria-hidden /> {label}
                 </Button>
               </Tooltip>
             ))}
             <Button variant="outline" small onClick={addManual} disabled={(doc?.regions.length ?? 0) >= 16}>
-              <SquareDashedMousePointer size={13} aria-hidden /> Manual region
+              <Crop size={13} aria-hidden /> Manual region
             </Button>
             <Button
               variant={showLoupe ? 'secondary' : 'outline'}
@@ -1334,7 +1296,7 @@ export function WatermarkStudio() {
             >
               <ZoomIn size={13} aria-hidden /> 4× Corner loupe
             </Button>
-            <span className="mx-1 h-5 w-px" style={{ background: 'var(--border)' }} />
+            <span className="bg-edge mx-1 h-5 w-px" />
             {renderCompareSwitch(false)}
             <div className="ml-auto flex items-center gap-2">
               {authorized ? (
@@ -1343,9 +1305,14 @@ export function WatermarkStudio() {
                 </span>
               ) : (
                 <span className="badge status-warning">
-                  <ShieldAlert size={12} aria-hidden /> Authorization required
+                  <AlertTriangle size={12} aria-hidden /> Authorization required
                 </span>
               )}
+              <Tooltip label="Reset workspace">
+                <Button variant="ghost" small aria-label="Reset watermark media" onClick={resetMedia}>
+                  <RotateCcw size={13} aria-hidden /> Reset
+                </Button>
+              </Tooltip>
               <Button variant="primary" onClick={startCleanupAction} disabled={!canClean}>
                 <Sparkles size={14} aria-hidden /> Clean {effectiveMode === 'image' ? 'images' : 'video'}
               </Button>
@@ -1355,12 +1322,11 @@ export function WatermarkStudio() {
           {/* Auto-detect optical telemetry pill */}
           {detectionMode !== 'manual' ? (
             <div
-              className="hidden flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs lg:flex"
-              style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+              className="surface-muted-bar hidden flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs lg:flex"
             >
               {isDetectingStar ? (
-                <span className="inline-flex items-center gap-2" style={{ color: 'var(--muted-foreground)' }}>
-                  <span className="inline-block h-2 w-2 rounded-full motion-safe:animate-pulse" style={{ background: 'var(--accent)' }} />
+                <span className="text-muted inline-flex items-center gap-2">
+                  <span className="bg-accent inline-block h-2 w-2 rounded-full motion-safe:animate-pulse" />
                   Scanning for Gemini / Veo sparkle…
                 </span>
               ) : activeStarMask ? (
@@ -1369,13 +1335,13 @@ export function WatermarkStudio() {
                     <span className="inline-block h-1.5 w-1.5 rounded-full bg-current motion-safe:animate-pulse" aria-hidden />
                     Gemini / Veo Mark Detected · <span className="tabular-nums">{Math.round(activeStarMask.confidence * 100)}%</span>
                   </span>
-                  <span className="font-mono text-[11px] tabular-nums" style={{ color: 'var(--muted-foreground)' }}>
+                  <span className="text-muted font-mono text-[11px] tabular-nums">
                     {activeStarMask.source === 'temporal-video' ? 'Temporal fit' : 'Gradient fit'} · ({Math.round(activeStarMask.cx)}, {Math.round(activeStarMask.cy)}) · r={Math.round(activeStarMask.radius)}px
                     {detectedStar.elapsedMs ? ` · ${Math.round(detectedStar.elapsedMs)} ms` : ''}
                   </span>
                 </div>
               ) : (
-                <span style={{ color: 'var(--muted-foreground)' }}>
+                <span className="text-muted">
                   No sparkle detected{detectedStar.reason ? ` (${detectedStar.reason})` : ''} — try a preset or Manual mode.
                 </span>
               )}
@@ -1400,8 +1366,8 @@ export function WatermarkStudio() {
           {/* Mobile Video RAM Advisory (<768px) */}
           {effectiveMode === 'video' && !mobileRamDismissed ? (
             <div
-              className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs md:hidden"
-              style={{ background: 'var(--warning-muted-bg)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+              className="border-edge text-fg flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs md:hidden"
+              style={{ background: 'var(--warning-muted-bg)' }}
               role="note"
             >
               <span>
@@ -1416,7 +1382,7 @@ export function WatermarkStudio() {
           {/* Active Body */}
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-hidden">
-              <div className="flex min-h-56 flex-1 flex-wrap items-center justify-center gap-4 overflow-auto p-4 lg:min-h-0" style={{ background: 'var(--canvas-void)' }}>
+              <div className="bg-canvas flex min-h-56 flex-1 flex-wrap items-center justify-center gap-4 overflow-auto p-4 lg:min-h-0">
                 {liveVideo?.status === 'done' && liveVideo.origUrl && liveVideo.cleanedUrl ? (
                   <div className="flex w-full max-w-5xl flex-col items-center gap-3">
                     <SyncedVideoComparePlayer
@@ -1428,7 +1394,7 @@ export function WatermarkStudio() {
                       duration={liveVideo.result?.duration ?? firstAsset?.duration ?? 5}
                     />
                     {liveVideo.result ? (
-                      <div className="flex w-full flex-col gap-2 rounded-lg border p-3" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+                      <div className="surface-bar flex w-full flex-col gap-2 rounded-lg border p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="status-success text-xs font-medium">
                             ✓ Verified {liveVideo.result.videoCodec.toUpperCase()} · {liveVideo.result.width}×{liveVideo.result.height} · {liveVideo.result.frameCount} frames · {formatBytes(liveVideo.result.bytes)}
@@ -1462,8 +1428,7 @@ export function WatermarkStudio() {
                     <div ref={splitFrameRef} className="relative inline-block max-w-full select-none">
                       <canvas
                         ref={resultCanvasRef}
-                        className="block max-h-[56vh] max-w-full rounded-lg border-2 shadow-lg"
-                        style={{ borderColor: 'var(--accent)' }}
+                        className="border-accent block max-h-[56vh] max-w-full rounded-lg border-2 shadow-lg"
                         onPointerDown={onCanvasPointerDown}
                         onPointerMove={onCanvasPointerMove}
                         onPointerUp={onCanvasPointerUp}
@@ -1471,8 +1436,8 @@ export function WatermarkStudio() {
                       />
                       <canvas
                         ref={sourceCanvasRef}
-                        className="absolute inset-0 block h-full w-full rounded-lg border-2"
-                        style={{ borderColor: 'var(--border)', clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
+                        className="border-edge absolute inset-0 block h-full w-full rounded-lg border-2"
+                        style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
                         onPointerDown={onCanvasPointerDown}
                         onPointerMove={onCanvasPointerMove}
                         onPointerUp={onCanvasPointerUp}
@@ -1503,28 +1468,17 @@ export function WatermarkStudio() {
                         }}
                       >
                         <span
-                          className="absolute left-1/2 top-1/2 flex h-7 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border shadow"
-                          style={{ background: 'var(--surface)', borderColor: 'var(--accent)', color: 'var(--foreground)' }}
+                          className="text-fg surface-bar border-accent absolute left-1/2 top-1/2 flex h-7 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border text-[10px] font-bold shadow"
                           aria-hidden
                         >
-                          <GripVertical size={12} />
+                          ||
                         </span>
                       </div>
-                      <span
-                        className="pointer-events-none absolute left-2 top-2 rounded px-1.5 py-0.5 text-[10px] font-medium shadow-sm"
-                        style={{ background: 'var(--surface)', color: 'var(--foreground)', opacity: 0.92 }}
-                      >
-                        Original
-                      </span>
-                      <span
-                        className="pointer-events-none absolute right-2 top-2 rounded px-1.5 py-0.5 text-[10px] font-medium shadow-sm"
-                        style={{ background: 'var(--surface)', color: 'var(--foreground)', opacity: 0.92 }}
-                      >
-                        Result
-                      </span>
+                      <span className="split-badge left-2 shadow-sm">Original</span>
+                      <span className="split-badge right-2 shadow-sm">Result</span>
                     </div>
                     <div className="flex w-full max-w-sm items-center gap-2.5">
-                      <span className="shrink-0 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                      <span className="text-muted shrink-0 text-[11px]">
                         Original {Math.round(splitPct)}%
                       </span>
                       <div className="min-w-0 flex-1">
@@ -1537,11 +1491,11 @@ export function WatermarkStudio() {
                           onValueChange={setSplitPct}
                         />
                       </div>
-                      <span className="shrink-0 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                      <span className="text-muted shrink-0 text-[11px]">
                         Result
                       </span>
                     </div>
-                    <figcaption className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                    <figcaption className="text-muted text-xs">
                       {doc.mode === 'video'
                         ? videoTime <= 0.1
                           ? 'First frame with regions — drag split bar or regions'
@@ -1558,14 +1512,13 @@ export function WatermarkStudio() {
                       >
                         <canvas
                           ref={sourceCanvasRef}
-                          className="max-h-[48vh] max-w-full rounded-lg border-2 object-contain shadow-lg"
-                          style={{ borderColor: 'var(--border)' }}
+                          className="border-edge max-h-[48vh] max-w-full rounded-lg border-2 object-contain shadow-lg"
                           onPointerDown={onCanvasPointerDown}
                           onPointerMove={onCanvasPointerMove}
                           onPointerUp={onCanvasPointerUp}
                           aria-label="Region mask editor — drag regions, drag corners to resize"
                         />
-                        <figcaption className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                        <figcaption className="text-muted text-xs">
                           {doc.mode === 'image'
                             ? 'Original with regions'
                             : videoTime <= 0.1
@@ -1582,11 +1535,10 @@ export function WatermarkStudio() {
                       >
                         <canvas
                           ref={resultCanvasRef}
-                          className="max-h-[48vh] max-w-full rounded-lg border-2 object-contain shadow-lg"
-                          style={{ borderColor: 'var(--accent)' }}
+                          className="border-accent max-h-[48vh] max-w-full rounded-lg border-2 object-contain shadow-lg"
                           aria-label="Cleaned result preview"
                         />
-                        <figcaption className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>
+                        <figcaption className="text-fg text-xs font-medium">
                           {liveVideo?.status === 'encoding'
                             ? 'Processed (live frame stream)'
                             : activeStarMask && detectionMode !== 'manual'
@@ -1602,12 +1554,11 @@ export function WatermarkStudio() {
               {/* Live side-by-side encoding progress strip */}
               {liveVideo?.status === 'encoding' ? (
                 <div
-                  className="flex shrink-0 flex-wrap items-center gap-3 border-t px-3 py-2"
-                  style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+                  className="surface-bar flex shrink-0 flex-wrap items-center gap-3 border-t px-3 py-2"
                   role="status"
                 >
-                  <span className="inline-block h-2 w-2 rounded-full motion-safe:animate-pulse" style={{ background: 'var(--accent)' }} />
-                  <span className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>
+                  <span className="bg-accent inline-block h-2 w-2 rounded-full motion-safe:animate-pulse" />
+                  <span className="text-fg text-xs font-medium">
                     {liveVideo.phase} ({Math.round(liveVideo.progress * 100)}%)
                   </span>
                   <div className="min-w-36 flex-1">
@@ -1641,8 +1592,8 @@ export function WatermarkStudio() {
 
               {/* Video frame scrubber */}
               {doc.mode === 'video' && liveVideo?.status !== 'done' && liveVideo?.status !== 'encoding' ? (
-                <div className="flex shrink-0 items-center gap-3 border-t px-3 py-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-                  <span className="shrink-0 text-xs font-medium" style={{ color: 'var(--muted-foreground)' }}>
+                <div className="surface-bar flex shrink-0 items-center gap-3 border-t px-3 py-2">
+                  <span className="text-muted shrink-0 text-xs font-medium">
                     Frame scrubber
                   </span>
                   <div className="min-w-0 flex-1">
@@ -1655,7 +1606,7 @@ export function WatermarkStudio() {
                       onValueChange={setVideoTime}
                     />
                   </div>
-                  <span className="shrink-0 font-mono text-xs tabular-nums" style={{ color: 'var(--muted-foreground)' }}>
+                  <span className="text-muted shrink-0 font-mono text-xs tabular-nums">
                     {videoTime.toFixed(1)}s / {(firstAsset?.duration ?? 5).toFixed(1)}s
                   </span>
                 </div>
@@ -1663,7 +1614,7 @@ export function WatermarkStudio() {
 
           {/* Batch results */}
           {results.length > 0 ? (
-            <div className="shrink-0 border-t p-3" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+            <div className="surface-bar shrink-0 border-t p-3">
               <p className="section-title mb-2">Batch results</p>
               <ul className="flex flex-wrap gap-2">
                 {results.map((r) => (
@@ -1671,7 +1622,7 @@ export function WatermarkStudio() {
                     {r.ok && r.result ? (
                       <>
                         <span className="max-w-40 truncate text-xs font-medium">{r.name}</span>
-                        <span className="text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
+                        <span className="text-muted text-[10px]">
                           {formatBytes(r.result.blob.size)} · {Math.round(r.result.confidence * 100)}% conf. · {Math.round(r.result.elapsedMs)} ms · {r.result.route === 'worker' ? 'worker' : 'main thread'}
                         </span>
                         <Button variant="secondary" small onClick={() => saveResult(r)}>
@@ -1691,8 +1642,8 @@ export function WatermarkStudio() {
           ) : null}
 
           {/* Info / limitations (desktop compact bar) */}
-          <div className="hidden shrink-0 border-t px-3 py-2 lg:block" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-            <p className="flex items-start gap-1.5 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+          <div className="surface-bar hidden shrink-0 border-t px-3 py-2 lg:block">
+            <p className="text-muted flex items-start gap-1.5 text-[11px]">
               <Info size={12} aria-hidden className="mt-0.5 shrink-0" />
               <span>Estimate only — removes visible corner marks; never removes invisible provenance signals (SynthID, C2PA).</span>
             </p>
@@ -1700,13 +1651,13 @@ export function WatermarkStudio() {
         </div>
 
         {/* Desktop Inspector Sidebar (lg+ only, hidden when !hasMedia) */}
-        <aside className="hidden h-full w-80 shrink-0 overflow-y-auto border-l lg:block" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+        <aside className="surface-bar hidden h-full w-80 shrink-0 overflow-y-auto border-l lg:block">
           <div className="p-3">{inspectorBody}</div>
         </aside>
           </div>
 
           {/* Mobile Action Dock & Sticky Clean CTA (<lg) */}
-          <div className="glass-dock flex shrink-0 flex-col gap-2 border-t p-2.5 lg:hidden" style={{ borderColor: 'var(--border)' }}>
+          <div className="border-edge glass-dock flex shrink-0 flex-col gap-2 border-t p-2.5 lg:hidden">
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
               <Button variant="outline" small onClick={() => setMobileSheetOpen(true)}>
                 <SlidersHorizontal size={13} aria-hidden /> Presets &amp; Finish
@@ -1728,19 +1679,13 @@ export function WatermarkStudio() {
             {doc ? (
               <div className="flex flex-col gap-3">
                 <div className="grid grid-cols-2 gap-1.5">
-                  {(
-                    [
-                      ['gemini-image', 'Gemini image'],
-                      ['gemini-video', 'Veo video'],
-                      ['bottom-left', 'Bottom-left'],
-                    ] as const
-                  ).map(([id, label]) => (
+                  {WM_PRESETS.map(([id, label]) => (
                     <Button key={id} variant="outline" small disabled={(doc.regions.length ?? 0) >= 16} onClick={() => void addPreset(id)}>
-                      <ScanSearch size={12} aria-hidden /> {label}
+                      <Sparkles size={12} aria-hidden /> {label}
                     </Button>
                   ))}
                   <Button variant="outline" small disabled={(doc.regions.length ?? 0) >= 16} onClick={addManual}>
-                    <SquareDashedMousePointer size={12} aria-hidden /> Manual region
+                    <Crop size={12} aria-hidden /> Manual region
                   </Button>
                 </div>
                 {inspectorBody}
@@ -1773,7 +1718,7 @@ export function WatermarkStudio() {
           }
         >
           <Progress value={batchProgress} ariaLabel="Processing progress" />
-          <p className="mt-2 text-sm" style={{ color: 'var(--muted-foreground)' }}>
+          <p className="text-muted mt-2 text-sm">
             {busy}
           </p>
         </Dialog>

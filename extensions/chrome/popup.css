@@ -261,6 +261,20 @@ input[type="range"] {
   line-height: 1.35;
 }
 
+.drop-error {
+  margin: 4px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #dc2626;
+}
+.dark .drop-error {
+  color: #fca5a5;
+}
+.ext-link {
+  color: var(--accent);
+  margin-left: 4px;
+}
+
 .download-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
