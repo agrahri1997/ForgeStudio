@@ -1,0 +1,222 @@
+{
+  "$id": "https://studio.forgegrowai.com/schemas/1.4.0/fsreport.schema.json",
+  "title": "ForgeStudio fsreport contract (1.4.0)",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "kind": {
+      "type": "string",
+      "const": "fsreport"
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "recipeId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "recipeHash": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "startedAt": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "finishedAt": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "resumedFromCheckpoint": {
+      "default": false,
+      "type": "boolean"
+    },
+    "cancelled": {
+      "default": false,
+      "type": "boolean"
+    },
+    "determinismLevel": {
+      "type": "string",
+      "enum": [
+        "LOGICAL",
+        "METRIC",
+        "BITWISE"
+      ]
+    },
+    "runtimeAdapter": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "runtimeVersion": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "logs": {
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "items": {
+      "maxItems": 500,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "inputSha256": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "outputSha256": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "cancelled",
+              "resumed"
+            ]
+          },
+          "elapsedMs": {
+            "type": "number",
+            "minimum": 0
+          },
+          "dimensions": {
+            "type": "object",
+            "properties": {
+              "width": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "height": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          },
+          "durationSec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "codec": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "qaChecks": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "check": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "passed": {
+                  "type": "boolean"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "PASS",
+                    "FAIL",
+                    "NOT_RUN",
+                    "NOT_SUPPORTED",
+                    "WARNING"
+                  ]
+                },
+                "detail": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "check",
+                "passed",
+                "detail"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "audioMetrics": {
+            "type": "object",
+            "properties": {
+              "integratedLufs": {
+                "type": "number"
+              },
+              "truePeakDbtp": {
+                "type": "number"
+              },
+              "trimmedSilenceSec": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "integratedLufs",
+              "truePeakDbtp"
+            ],
+            "additionalProperties": false
+          },
+          "error": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "itemId",
+          "name",
+          "inputSha256",
+          "status",
+          "elapsedMs",
+          "qaChecks"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "kind",
+    "runId",
+    "recipeId",
+    "recipeHash",
+    "startedAt",
+    "finishedAt",
+    "resumedFromCheckpoint",
+    "cancelled",
+    "items"
+  ],
+  "additionalProperties": false
+}

@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-extension
 playwright-report
 test-results
 tests/fixtures
@@ -15,7 +16,15 @@ Thumbs.db
 .tmp-packager-test
 .vite
 .cache
+artifacts
 coverage
 *.zip
 *.zip.sha256
 *.zip.manifest.json
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+/.ignore
+
+dist-cli
+dist-mcp

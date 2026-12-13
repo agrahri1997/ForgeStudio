@@ -5,8 +5,15 @@
 import type { VideoDoc, VideoClip, Overlay, Caption } from '@/engine/projects/schema'
 import { clipAt, clipOpacityAt, activeOverlays, activeCaptions, safeAreas } from './timeline-model'
 import { roundRect } from '@/engine/image/render'
+import { removeWithAlphaMap, type StarAlphaMask, type StarFinishMode } from '@/engine/watermark/star-alpha'
+import { evaluateSpringZoomAt } from '@/engine/scene/graph'
 
-export type FrameSource = CanvasImageSource & { width: number; height: number }
+export type FrameSource = CanvasImageSource & {
+  width: number
+  height: number
+  videoWidth?: number
+  videoHeight?: number
+}
 export type VideoFrameProcessRegion = (
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   x: number,
@@ -24,6 +31,8 @@ export interface DrawFrameOptions {
   watermarkRegions?: { x: number; y: number; w: number; h: number; feather: number }[]
   /** Function that processes a region of the canvas (inpainting). */
   processRegion?: VideoFrameProcessRegion
+  /** Precision optical star-mask removal (applied strictly on star patch pixels). */
+  starMask?: { mask: StarAlphaMask; strength: number; finish?: StarFinishMode } | null
   /** Show action/title safe guides label */
   isPreview?: boolean
 }
@@ -52,17 +61,29 @@ export function drawVideoFrame(
     const frame = resolveFrame(at.clip, sourceTime)
     if (frame) {
       const opacity = clipOpacityAt(at.clip, t - at.startsAt)
+      const zoom = evaluateSpringZoomAt(doc.springZoomKeyframes, t)
       ctx.save()
       ctx.globalAlpha = opacity
+      if (zoom.scale > 1.0005) {
+        const zfx = W * zoom.focusX
+        const zfy = H * zoom.focusY
+        ctx.translate(zfx, zfy)
+        ctx.scale(zoom.scale, zoom.scale)
+        ctx.translate(-zfx, -zfy)
+      }
       // Transform: center + offset + scale + rotation
       const cx = W / 2 + at.clip.offsetX * W
       const cy = H / 2 + at.clip.offsetY * H
       ctx.translate(cx, cy)
       ctx.rotate((at.clip.rotation * Math.PI) / 180)
       ctx.scale(at.clip.scale, at.clip.scale)
-      const dw = W
-      const dh = (frame.height / frame.width) * W
-      ctx.drawImage(frame, -dw / 2, -dh / 2, dw, dh)
+      const fw = frame.videoWidth && frame.videoWidth > 0 ? frame.videoWidth : frame.width
+      const fh = frame.videoHeight && frame.videoHeight > 0 ? frame.videoHeight : frame.height
+      if (fw > 0 && fh > 0) {
+        const dw = W
+        const dh = (fh / fw) * W
+        ctx.drawImage(frame, -dw / 2, -dh / 2, dw, dh)
+      }
       ctx.restore()
     } else if (opts.isPreview) {
       // Frame not ready — show subtle placeholder
@@ -71,7 +92,39 @@ export function drawVideoFrame(
     }
   }
 
-  // Watermark cleanup regions (applied before overlays so overlays stay crisp)
+  // Precision optical star-mask reverse-blend (zero smear outside star silhouette)
+  if (opts.starMask && opts.starMask.mask.w > 0 && opts.starMask.mask.h > 0) {
+    const { mask, strength } = opts.starMask
+    const mx0 = Math.max(0, Math.min(W, mask.x))
+    const my0 = Math.max(0, Math.min(H, mask.y))
+    const mx1 = Math.max(mx0, Math.min(W, mask.x + mask.w))
+    const my1 = Math.max(my0, Math.min(H, mask.y + mask.h))
+    const mw = mx1 - mx0
+    const mh = my1 - my0
+    if (mw > 0 && mh > 0) {
+      const patch = ctx.getImageData(mx0, my0, mw, mh)
+      let localAlpha = mask.alpha
+      if (mw !== mask.w || mh !== mask.h || mx0 !== mask.x || my0 !== mask.y) {
+        localAlpha = new Float32Array(mw * mh)
+        for (let py = 0; py < mh; py++) {
+          const sy = my0 + py - mask.y
+          for (let px = 0; px < mw; px++) {
+            const sx = mx0 + px - mask.x
+            localAlpha[py * mw + px] = mask.alpha[sy * mask.w + sx] ?? 0
+          }
+        }
+      }
+      removeWithAlphaMap(
+        { data: patch.data, width: mw, height: mh },
+        { ...mask, x: 0, y: 0, w: mw, h: mh, cx: mask.cx - mx0, cy: mask.cy - my0, alpha: localAlpha },
+        strength,
+        opts.starMask.finish,
+      )
+      ctx.putImageData(patch, mx0, my0)
+    }
+  }
+
+  // Manual watermark cleanup regions (applied before overlays so overlays stay crisp)
   if (opts.watermarkRegions && opts.processRegion) {
     for (let ri = 0; ri < opts.watermarkRegions.length; ri++) {
       const r = opts.watermarkRegions[ri]!

@@ -2,19 +2,43 @@
  * ForgeStudio application shell.
  * Official product: ForgeStudio by ForgeGrow AI.
  */
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { useAppStore, routeForKind } from './app-store'
 import { useProjectStore } from './project-store'
 import { TooltipRoot } from '@/design-system/components'
 import { ProjectHub } from '@/features/project-hub/ProjectHub'
-import { ImageStudio } from '@/features/image-editor/ImageStudio'
-import { VideoStudio } from '@/features/video-editor/VideoStudio'
-import { WatermarkStudio } from '@/features/watermark/WatermarkStudio'
-import { GifMaker } from '@/features/gif-maker/GifMaker'
-import { SettingsView } from '@/features/settings/SettingsView'
 import { StudioHeader } from './StudioHeader'
 import { ErrorBoundary } from './ErrorBoundary'
-import { House, Image as ImageIcon, Clapperboard, Eraser, Film, Settings, ShieldCheck, Sun, Moon, MonitorSmartphone } from 'lucide-react'
+import { TelemetryPill } from './TelemetryPill'
+import { House, Image as ImageIcon, Clapperboard, Eraser, Film, Settings, Sun, Moon, Smartphone, Command } from 'lucide-react'
+
+const LazyVideoStudio = lazy(() =>
+  import('@/features/video-editor/VideoStudio').then((m) => ({ default: m.VideoStudio })),
+)
+const LazyImageStudio = lazy(() =>
+  import('@/features/image-editor/ImageStudio').then((m) => ({ default: m.ImageStudio })),
+)
+const LazyWatermarkStudio = lazy(() =>
+  import('@/features/watermark/WatermarkStudio').then((m) => ({ default: m.WatermarkStudio })),
+)
+const LazyGifMaker = lazy(() =>
+  import('@/features/gif-maker/GifMaker').then((m) => ({ default: m.GifMaker })),
+)
+const LazySettingsView = lazy(() =>
+  import('@/features/settings/SettingsView').then((m) => ({ default: m.SettingsView })),
+)
+const LazyTemplateGalleryModal = lazy(() =>
+  import('@/features/workflows/TemplateGallery').then((m) => ({ default: m.TemplateGalleryModal })),
+)
+const LazyRecipeRunnerModal = lazy(() =>
+  import('@/features/workflows/RecipeRunnerPanel').then((m) => ({ default: m.RecipeRunnerModal })),
+)
+const LazyMcpQuickExportModal = lazy(() =>
+  import('@/features/workflows/RecipeRunnerPanel').then((m) => ({ default: m.McpQuickExportModal })),
+)
+const LazyCommandPaletteModal = lazy(() =>
+  import('@/features/workflows/CommandPalette').then((m) => ({ default: m.CommandPaletteModal })),
+)
 
 export function App() {
   const route = useAppStore((s) => s.route)
@@ -26,11 +50,20 @@ export function App() {
   const project = useProjectStore((s) => s.project)
   const toasts = useAppStore((s) => s.toasts)
   const dismissToast = useAppStore((s) => s.dismissToast)
+  const templatesOpen = useAppStore((s) => s.templatesOpen)
+  const batchRunnerOpen = useAppStore((s) => s.batchRunnerOpen)
+  const mcpExportOpen = useAppStore((s) => s.mcpExportOpen)
+  const paletteOpen = useAppStore((s) => s.paletteOpen)
+  const setPaletteOpen = useAppStore((s) => s.setPaletteOpen)
 
   useEffect(() => {
     initTheme()
     void initCapabilities()
-  }, [initTheme, initCapabilities])
+    const studio = new URLSearchParams(window.location.search).get('studio')
+    if (studio === 'watermark' || studio === 'video' || studio === 'image' || studio === 'gif') {
+      navigate({ view: studio })
+    }
+  }, [initTheme, initCapabilities, navigate])
 
   /* ---------------------- Global keyboard shortcuts ------------------------ */
   const undo = useProjectStore((s) => s.undo)
@@ -42,8 +75,14 @@ export function App() {
       return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable
     }
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return
       const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        const st = useAppStore.getState()
+        st.setPaletteOpen(!st.paletteOpen)
+        return
+      }
+      if (isTyping(e.target)) return
       if (mod && e.key.toLowerCase() === 'z') {
         const store = useProjectStore.getState()
         if (!store.project) return
@@ -93,43 +132,92 @@ export function App() {
   }, [project, navigate])
 
   const inStudio = route.view !== 'hub' && route.view !== 'settings'
+  const isDarkActive =
+    theme === 'dark' || (theme === 'system' && typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+
+  const STUDIO_NAV = [
+    ['hub', House, 'Home'],
+    ['watermark', Eraser, 'Watermark'],
+    ['video', Clapperboard, 'Video'],
+    ['image', ImageIcon, 'Image'],
+    ['gif', Film, 'GIF'],
+  ] as const
 
   return (
     <TooltipRoot>
       <div className="flex h-full flex-col" style={{ background: 'var(--background)', color: 'var(--foreground)' }}>
-        {/* ------------------------- Top bar ------------------------- */}
+        {/* ------------------------- Top bar (Deep Forest Anchor) ------------------------- */}
         <header
-          className="flex min-h-12 shrink-0 flex-wrap items-center gap-3 border-b px-3 py-1"
-          style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+          className="safe-top flex min-h-14 shrink-0 items-center gap-2 border-b px-3 pb-1.5 sm:gap-3"
+          style={{ borderColor: 'var(--topbar-border)', background: 'var(--topbar-bg)', color: 'var(--topbar-fg)' }}
         >
-          <button
-            className="flex items-center gap-2 rounded-lg px-2 py-1 font-semibold"
-            onClick={() => navigate({ view: 'hub' })}
-            aria-label="ForgeStudio home"
-            style={{ color: 'var(--foreground)' }}
-          >
-            <Clapperboard size={18} style={{ color: 'var(--accent)' }} aria-hidden />
-            <span className="hidden text-[15px] tracking-tight min-[420px]:inline">ForgeStudio</span>
-            <span className="hidden text-xs font-normal sm:inline" style={{ color: 'var(--muted-foreground)' }}>
+          <div className={`flex shrink-0 items-center gap-1.5 ${inStudio ? 'max-md:hidden' : ''}`}>
+            <button
+              className="topbar-btn flex items-center gap-2 px-2 py-1 font-semibold"
+              onClick={() => navigate({ view: 'hub' })}
+              aria-label="ForgeStudio home"
+              style={{ color: 'var(--topbar-fg)' }}
+            >
+              <picture className="shrink-0">
+                <source srcSet="/icons/brand-mark-64.webp" type="image/webp" />
+                <img
+                  src="/icons/brand-mark-64.png"
+                  alt=""
+                  width={24}
+                  height={24}
+                  className="h-6 w-6 rounded-md object-contain"
+                  aria-hidden="true"
+                />
+              </picture>
+              <span className="text-[15px] tracking-tight">ForgeStudio</span>
+            </button>
+            <a
+              href="https://www.forgegrowai.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden rounded px-1 py-0.5 text-xs font-normal hover:underline sm:inline"
+              style={{ color: 'var(--topbar-muted)' }}
+            >
               by ForgeGrow AI
-            </span>
-          </button>
+            </a>
+          </div>
 
           {inStudio ? <StudioHeader /> : null}
 
-          <div className="ml-auto flex items-center gap-1.5">
-            <span
-              className="badge hidden md:inline-flex"
-              title="All processing happens in your browser. Your media never leaves this device."
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <TelemetryPill inStudio={inStudio} />
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Command palette"
+              title="Command palette (Ctrl+K / Cmd+K)"
+              className="topbar-btn hidden items-center gap-1 border px-2 py-1 text-xs sm:inline-flex"
+              style={{ borderColor: 'var(--topbar-border)', background: 'var(--topbar-pill)', color: 'var(--topbar-fg)' }}
             >
-              <ShieldCheck size={12} aria-hidden /> Local &amp; private
-            </span>
-            <div className="flex items-center rounded-lg border" style={{ borderColor: 'var(--border)' }} role="group" aria-label="Theme">
+              <Command size={12} aria-hidden /> K
+            </button>
+            {/* Single-tap compact toggle on mobile (<md) */}
+            <button
+              type="button"
+              onClick={() => setTheme(isDarkActive ? 'light' : 'dark')}
+              aria-label={isDarkActive ? 'Light theme' : 'Dark theme'}
+              className="topbar-btn flex h-9 w-9 items-center justify-center border md:hidden"
+              style={{ borderColor: 'var(--topbar-border)', background: 'var(--topbar-pill)', color: 'var(--topbar-fg)' }}
+            >
+              {isDarkActive ? <Sun size={15} aria-hidden /> : <Moon size={15} aria-hidden />}
+            </button>
+            {/* Full 3-mode selector on desktop (md+) */}
+            <div
+              className="hidden items-center rounded-lg border p-0.5 md:flex"
+              style={{ borderColor: 'var(--topbar-border)', background: 'var(--topbar-pill)' }}
+              role="group"
+              aria-label="Theme"
+            >
               {(
                 [
                   ['light', Sun, 'Light theme'],
                   ['dark', Moon, 'Dark theme'],
-                  ['system', MonitorSmartphone, 'System theme'],
+                  ['system', Smartphone, 'System theme'],
                 ] as const
               ).map(([mode, Icon, label]) => (
                 <button
@@ -137,10 +225,10 @@ export function App() {
                   onClick={() => setTheme(mode)}
                   aria-label={label}
                   aria-pressed={theme === mode}
-                  className="rounded-md px-2 py-1.5"
+                  className="rounded-md px-2 py-1"
                   style={{
-                    color: theme === mode ? 'var(--foreground)' : 'var(--muted-foreground)',
-                    background: theme === mode ? 'var(--surface-hover)' : 'transparent',
+                    color: theme === mode ? 'var(--primary-foreground)' : 'var(--topbar-muted)',
+                    background: theme === mode ? 'var(--primary)' : 'transparent',
                   }}
                 >
                   <Icon size={14} aria-hidden />
@@ -150,8 +238,11 @@ export function App() {
             <button
               onClick={() => navigate({ view: 'settings' })}
               aria-label="Settings"
-              className="rounded-lg px-2 py-1.5"
-              style={{ color: route.view === 'settings' ? 'var(--foreground)' : 'var(--muted-foreground)', background: route.view === 'settings' ? 'var(--surface-hover)' : 'transparent' }}
+              className="topbar-btn flex h-9 w-9 items-center justify-center"
+              style={{
+                color: route.view === 'settings' ? 'var(--primary-foreground)' : 'var(--topbar-fg)',
+                background: route.view === 'settings' ? 'var(--primary)' : 'transparent',
+              }}
             >
               <Settings size={15} aria-hidden />
             </button>
@@ -160,87 +251,89 @@ export function App() {
 
         {/* ------------------------- Body ------------------------- */}
         <div className="flex min-h-0 flex-1">
-          {/* Left rail */}
+          {/* Desktop Left Rail (Deep Forest Anchor) */}
           <nav
-            className="flex w-[76px] shrink-0 flex-col gap-1 border-r p-2 max-md:hidden"
-            style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+            className="flex w-20 shrink-0 flex-col gap-1.5 border-r p-2 max-md:hidden"
+            style={{ borderColor: 'var(--topbar-border)', background: 'var(--topbar-bg)' }}
             aria-label="Studios"
           >
-            {(
-              [
-                ['hub', House, 'Home'],
-                ['image', ImageIcon, 'Image'],
-                ['video', Clapperboard, 'Video'],
-                ['gif', Film, 'GIF'],
-                ['watermark', Eraser, 'Cleanup'],
-              ] as const
-            ).map(([view, Icon, label]) => (
+            {STUDIO_NAV.map(([view, Icon, label]) => (
               <button
                 key={view}
                 className="rail-btn"
                 data-active={route.view === view}
-                onClick={() => navigate({ view } as never)}
+                onClick={() => {
+                  void useProjectStore.getState().flushSave()
+                  navigate({ view })
+                }}
                 aria-current={route.view === view ? 'page' : undefined}
-                disabled={view !== 'hub' && (!project || project.kind !== view)}
-                title={
-                  view === 'hub'
-                    ? 'Project home'
-                    : !project
-                      ? `Open ${label} studio (requires an open project)`
-                      : project.kind !== view
-                        ? `Active project uses ${project.kind} studio — return to Home to switch projects`
-                        : `Open ${label} studio`
-                }
+                title={view === 'hub' ? 'Project home' : `Open ${label} studio`}
               >
-                <Icon size={17} aria-hidden />
-                <span className="hidden lg:inline">{label}</span>
+                <Icon size={18} aria-hidden />
+                <span>{label}</span>
               </button>
             ))}
-            <div className="mt-auto px-1 pb-1 text-center text-[10px] leading-tight" style={{ color: 'var(--muted-foreground)' }}>
+            <div className="mt-auto px-1 pb-1 text-center text-[10px] leading-tight" style={{ color: 'var(--topbar-muted)' }}>
               local-first
               <br />
               MIT licensed
             </div>
           </nav>
 
-          <main className="min-w-0 flex-1 overflow-hidden">
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <ErrorBoundary onResetToHub={() => navigate({ view: 'hub' })}>
-              {route.view === 'hub' ? <ProjectHub /> : null}
-              {route.view === 'image' ? <ImageStudio /> : null}
-              {route.view === 'video' ? <VideoStudio /> : null}
-              {route.view === 'watermark' ? <WatermarkStudio /> : null}
-              {route.view === 'gif' ? <GifMaker /> : null}
-              {route.view === 'settings' ? <SettingsView /> : null}
+              <Suspense
+                fallback={
+                  <div className="text-muted flex flex-1 items-center justify-center p-8 text-sm">
+                    Loading studio…
+                  </div>
+                }
+              >
+                {route.view === 'hub' ? <ProjectHub /> : null}
+                {route.view === 'image' ? <LazyImageStudio /> : null}
+                {route.view === 'video' ? <LazyVideoStudio /> : null}
+                {route.view === 'watermark' ? <LazyWatermarkStudio /> : null}
+                {route.view === 'gif' ? <LazyGifMaker /> : null}
+                {route.view === 'settings' ? <LazySettingsView /> : null}
+              </Suspense>
             </ErrorBoundary>
           </main>
         </div>
 
-        {/* Compact mobile navigation (<768px) */}
+        {/* Native Mobile Bottom Tab Bar (<md, 60px + safe-area, frosted glass) */}
         <nav
-          className="flex shrink-0 items-center justify-around border-t px-2 py-1 md:hidden"
-          style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+          className="border-edge glass-dock safe-bottom flex min-h-15 shrink-0 items-center justify-around border-t px-1 pt-1 md:hidden"
           aria-label="Mobile navigation"
         >
-          <button
-            className="btn-ghost px-2 py-1 text-xs"
-            onClick={() => navigate({ view: 'hub' })}
-            aria-current={route.view === 'hub' ? 'page' : undefined}
-          >
-            <House size={14} aria-hidden /> Home
-          </button>
-          {project ? (
-            <button
-              className="btn-ghost px-2 py-1 text-xs"
-              onClick={() => navigate(routeForKind(project.kind))}
-              aria-current={route.view === project.kind ? 'page' : undefined}
-            >
-              <Clapperboard size={14} aria-hidden /> Active Studio
-            </button>
-          ) : null}
+          {STUDIO_NAV.map(([view, Icon, label]) => {
+            const active = route.view === view
+            return (
+              <button
+                key={view}
+                className="flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] font-medium active:scale-[0.96]"
+                style={{
+                  color: active ? 'var(--accent-ink)' : 'var(--muted-foreground)',
+                }}
+                onClick={() => {
+                  void useProjectStore.getState().flushSave()
+                  navigate({ view })
+                }}
+                aria-current={active ? 'page' : undefined}
+              >
+                <span
+                  className="flex h-7 w-11 items-center justify-center rounded-full transition-colors"
+                  style={{ background: active ? 'var(--accent-soft)' : 'transparent' }}
+                >
+                  <Icon size={20} aria-hidden />
+                </span>
+                <span className={active ? 'font-semibold' : ''}>{label}</span>
+              </button>
+            )
+          })}
         </nav>
 
         {/* ------------------------- Toasts ------------------------- */}
-        <div className="pointer-events-none fixed bottom-16 left-1/2 z-[60] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 flex-col gap-2 md:bottom-4" role="status" aria-live="polite">
+        <div className="pointer-events-none fixed bottom-16 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 flex-col gap-2 md:bottom-4" role="status" aria-live="polite">
           {toasts.map((t) => (
             <button
               key={t.id}
@@ -259,18 +352,25 @@ export function App() {
                 color: 'var(--foreground)',
               }}
             >
-              <span className="font-medium capitalize" style={{ marginRight: 8 }}>
+              <span className="mr-2 font-medium capitalize">
                 {t.kind === 'error' ? 'Error' : t.kind === 'success' ? 'Done' : t.kind === 'warning' ? 'Note' : 'Info'}
               </span>
               {t.message}
               {t.detail ? (
-                <span className="mt-1 block text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                <span className="text-muted mt-1 block text-xs">
                   {t.detail}
                 </span>
               ) : null}
             </button>
           ))}
         </div>
+
+        <Suspense fallback={null}>
+          {templatesOpen ? <LazyTemplateGalleryModal /> : null}
+          {batchRunnerOpen ? <LazyRecipeRunnerModal /> : null}
+          {mcpExportOpen ? <LazyMcpQuickExportModal /> : null}
+          {paletteOpen ? <LazyCommandPaletteModal /> : null}
+        </Suspense>
       </div>
     </TooltipRoot>
   )

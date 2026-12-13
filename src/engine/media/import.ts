@@ -13,6 +13,7 @@ import { dbFindAssetByHash, dbPutAsset, dbPutThumb, type AssetRecord } from '@/e
 import { uid, extensionOf, throwIfCancelled, type CancelToken } from '@/shared/utils'
 import { hashFileIncremental } from './hash-file'
 import { readImageHeader, hasSvgHeader } from './image-preflight'
+import { loadMediaEngine } from './media-engine'
 
 /* ------------------------------- Limits ----------------------------------- */
 
@@ -118,7 +119,7 @@ export interface VideoProbe {
 
 /** Probe video with mediabunny (accurate container/codec info). */
 export async function probeVideo(file: Blob): Promise<VideoProbe> {
-  const { Input, Mp4InputFormat, WebMInputFormat, BlobSource } = await import('mediabunny')
+  const { Input, Mp4InputFormat, WebMInputFormat, BlobSource } = await loadMediaEngine()
   const input = new Input({
     formats: [new Mp4InputFormat(), new WebMInputFormat()],
     source: new BlobSource(file),
@@ -174,7 +175,7 @@ export interface AudioProbe {
 
 export async function probeAudio(file: Blob): Promise<AudioProbe> {
   const { Input, Mp4InputFormat, WebMInputFormat, WaveInputFormat, OggInputFormat, Mp3InputFormat, BlobSource } =
-    await import('mediabunny')
+    await loadMediaEngine()
   const input = new Input({
     formats: [new Mp4InputFormat(), new WebMInputFormat(), new WaveInputFormat(), new OggInputFormat(), new Mp3InputFormat()],
     source: new BlobSource(file),
