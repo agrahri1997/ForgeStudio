@@ -47,6 +47,9 @@ jobs:
       - name: Bundle size budgets
         run: npm run test:size
 
+      - name: Build CLI & Local MCP Bundles
+        run: npm run build:cli && npm run build:mcp
+
       - name: Unit tests
         run: npm run test:unit
 

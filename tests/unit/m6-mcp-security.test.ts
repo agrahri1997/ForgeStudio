@@ -178,23 +178,31 @@ describe('Stage 4 OWASP-Hardened Async 10-Tool Local MCP & CI/Agent Export', () 
         ],
         { shell: false, stdio: 'ignore', timeout: 20_000 },
       )
-      const tmpBefore = readdirSync(tmpdir()).filter((n) => n.startsWith('forgestudio-node-')).length
-      const asyncStart = (await srv.callTool('run_recipe', {
-        recipePath: 'recipe.fsrecipe.json',
-        inputPath: 'media/long.mp4',
-        outDir: 'async-cancel-out',
-        async: true,
-      })) as { jobId: string; status: string }
-      expect(asyncStart.status).toBe('RUNNING')
+      const isolatedTmp = mkdtempSync(join(tmpdir(), 'fs-mcp-tmp-'))
+      const prevTmpEnv = process.env.FORGESTUDIO_TMPDIR
+      process.env.FORGESTUDIO_TMPDIR = isolatedTmp
+      try {
+        const asyncStart = (await srv.callTool('run_recipe', {
+          recipePath: 'recipe.fsrecipe.json',
+          inputPath: 'media/long.mp4',
+          outDir: 'async-cancel-out',
+          async: true,
+        })) as { jobId: string; status: string }
+        expect(asyncStart.status).toBe('RUNNING')
 
-      await new Promise((r) => setTimeout(r, 40))
-      const cancelRes = (await srv.callTool('cancel_job', { jobId: asyncStart.jobId })) as { status: string }
-      expect(cancelRes.status).toBe('CANCELLED')
+        await new Promise((r) => setTimeout(r, 40))
+        const cancelRes = (await srv.callTool('cancel_job', { jobId: asyncStart.jobId })) as { status: string }
+        expect(cancelRes.status).toBe('CANCELLED')
 
-      const afterStatus = (await srv.callTool('get_job_status', { jobId: asyncStart.jobId })) as { status: string }
-      expect(afterStatus.status).toBe('CANCELLED')
-      const tmpAfter = readdirSync(tmpdir()).filter((n) => n.startsWith('forgestudio-node-')).length
-      expect(tmpAfter).toBeLessThanOrEqual(tmpBefore)
+        const afterStatus = (await srv.callTool('get_job_status', { jobId: asyncStart.jobId })) as { status: string }
+        expect(afterStatus.status).toBe('CANCELLED')
+        const tmpLeftovers = readdirSync(isolatedTmp).filter((n) => n.startsWith('forgestudio-node-'))
+        expect(tmpLeftovers).toEqual([])
+      } finally {
+        if (prevTmpEnv === undefined) delete process.env.FORGESTUDIO_TMPDIR
+        else process.env.FORGESTUDIO_TMPDIR = prevTmpEnv
+        rmSync(isolatedTmp, { recursive: true, force: true })
+      }
     }
   }, 30_000)
 

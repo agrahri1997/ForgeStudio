@@ -20,6 +20,11 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+
+function resolveNodeTempRoot(): string {
+  const override = process.env.FORGESTUDIO_TMPDIR?.trim()
+  return override && existsSync(override) ? override : tmpdir()
+}
 import {
   applyLoudnessAndLimiter,
   measureIntegratedLoudnessLufs,
@@ -391,7 +396,7 @@ async function transcodeVideoWithFfmpegAsync(opts: {
     }
   }
 
-  const workDir = mkdtempSync(join(tmpdir(), 'forgestudio-node-'))
+  const workDir = mkdtempSync(join(resolveNodeTempRoot(), 'forgestudio-node-'))
   const outMp4 = join(workDir, 'encoded.mp4')
   try {
     const safeLufs = clampFinite(opts.targetLufs, -30, -5, -14)
@@ -973,7 +978,7 @@ export async function runCliRecipe(
         } else if (wantsNorm && !opts.dryRun) {
           const targetLufs = clampFinite(recipe.qaAssertions?.targetLufs ?? profile?.audio.targetLufs ?? -14, -30, -5, -14)
           const maxTp = clampFinite(recipe.qaAssertions?.maxTruePeakDbtp ?? profile?.audio.maxTruePeakDbtp ?? -1, -6, -0.1, -1)
-          const workDir = mkdtempSync(join(tmpdir(), 'forgestudio-node-'))
+          const workDir = mkdtempSync(join(resolveNodeTempRoot(), 'forgestudio-node-'))
           const outAudio = join(workDir, `normalized${ext}`)
           try {
             const enc = await spawnBinaryAsync(

@@ -425,19 +425,27 @@ describe('Stage 1 Native Node CLI, FFmpeg Pipeline, Golden QA & Certificates', (
     }
 
     // Real mid-flight AbortSignal cancellation & zero leaked temp dirs
-    const tmpBefore = readdirSync(tmpdir()).filter((n) => n.startsWith('forgestudio-node-')).length
-    const controller = new AbortController()
-    setTimeout(() => controller.abort(), 50)
-    const cancelRes = await runCliRecipe({
-      workspaceRoot: wsDir,
-      recipePath: join(vidWs, 'social-vertical-pack.fsrecipe.json'),
-      inputPath: sampleMp4,
-      outDir: join(vidWs, 'out-cancelled'),
-      signal: controller.signal,
-    })
-    expect(cancelRes.report.cancelled).toBe(true)
-    const tmpAfter = readdirSync(tmpdir()).filter((n) => n.startsWith('forgestudio-node-')).length
-    expect(tmpAfter).toBeLessThanOrEqual(tmpBefore)
+    const isolatedTmp = mkdtempSync(join(tmpdir(), 'fs-cli-tmp-'))
+    const prevTmpEnv = process.env.FORGESTUDIO_TMPDIR
+    process.env.FORGESTUDIO_TMPDIR = isolatedTmp
+    try {
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(), 50)
+      const cancelRes = await runCliRecipe({
+        workspaceRoot: wsDir,
+        recipePath: join(vidWs, 'social-vertical-pack.fsrecipe.json'),
+        inputPath: sampleMp4,
+        outDir: join(vidWs, 'out-cancelled'),
+        signal: controller.signal,
+      })
+      expect(cancelRes.report.cancelled).toBe(true)
+      const tmpLeftovers = readdirSync(isolatedTmp).filter((n) => n.startsWith('forgestudio-node-'))
+      expect(tmpLeftovers).toEqual([])
+    } finally {
+      if (prevTmpEnv === undefined) delete process.env.FORGESTUDIO_TMPDIR
+      else process.env.FORGESTUDIO_TMPDIR = prevTmpEnv
+      rmSync(isolatedTmp, { recursive: true, force: true })
+    }
 
     rmSync(vidWs, { recursive: true, force: true })
   }, 45_000)
