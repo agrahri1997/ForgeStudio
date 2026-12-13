@@ -12,6 +12,7 @@ import type { FsRecipe, FsReport } from '@/engine/workflows/schemas'
 import { BUILTIN_PROFILES } from '@/engine/workflows/templates'
 import { parseRecipeJson, parseReportJson } from '@/engine/workflows/validator'
 import { renderClientQaCertificateHtml } from '@/engine/workflows/qa-certificate'
+import { generateGithubActionsWorkflowYaml, generateScopedMcpClientConfig } from '@/engine/workflows/ci-agent-export'
 import { projectToRecipe } from '@/engine/workflows/visual-to-code'
 import {
   LocalStorageCheckpointStore,
@@ -90,6 +91,7 @@ export function RecipeRunnerModal() {
   })
   const [report, setReport] = useState<FsReport | null>(null)
   const [outputs, setOutputs] = useState<Map<string, { bytes: Uint8Array; width?: number; height?: number }>>(new Map())
+  const [ciExportOpen, setCiExportOpen] = useState(false)
   const unsupportedOps = recipe.steps.filter((s) => !SUPPORTED_BATCH_OPS.has(s.op)).map((s) => s.op)
   const cancelRef = useRef<{ cancelled: boolean }>({ cancelled: false })
   const recipeFileRef = useRef<HTMLInputElement>(null)
@@ -251,8 +253,45 @@ export function RecipeRunnerModal() {
             >
               <Download size={13} aria-hidden /> Export .fsrecipe
             </Button>
+            <Button variant="secondary" small onClick={() => setCiExportOpen((v) => !v)}>
+              <FileJson size={13} aria-hidden /> {ciExportOpen ? 'Hide CI & Agent' : 'Export to CI & Agent'}
+            </Button>
           </div>
         </div>
+
+        {ciExportOpen ? (
+          <div className="border-edge space-y-3 rounded-lg border p-3" style={{ background: 'var(--surface-muted)' }} data-testid="ci-agent-export-panel">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold">1-Click Export to GitHub Actions CI &amp; Local MCP Agent</p>
+                <p className="text-muted text-[11px]">Zero secrets, workspace-sandboxed stdio MCP, and automated QA Certificate uploads.</p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  variant="outline"
+                  small
+                  onClick={() =>
+                    downloadBlob(new Blob([generateGithubActionsWorkflowYaml(recipe)], { type: 'text/yaml;charset=utf-8' }), 'forgestudio-qa.yml')
+                  }
+                >
+                  <Download size={12} aria-hidden /> forgestudio-qa.yml
+                </Button>
+                <Button
+                  variant="outline"
+                  small
+                  onClick={() =>
+                    downloadBlob(new Blob([generateScopedMcpClientConfig()], { type: 'application/json' }), 'forgestudio-mcp.json')
+                  }
+                >
+                  <Download size={12} aria-hidden /> forgestudio-mcp.json
+                </Button>
+              </div>
+            </div>
+            <pre className="max-h-36 overflow-auto rounded border p-2 font-mono text-[11px]" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+              {generateScopedMcpClientConfig()}
+            </pre>
+          </div>
+        ) : null}
 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed p-3" style={{ borderColor: 'var(--border-strong)' }}>
           <input

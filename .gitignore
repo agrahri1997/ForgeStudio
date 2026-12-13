@@ -27,3 +27,4 @@ coverage
 /.ignore
 
 dist-cli
+dist-mcp

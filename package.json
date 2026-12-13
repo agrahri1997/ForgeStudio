@@ -11,12 +11,14 @@
     "node": ">=20.0.0"
   },
   "bin": {
-    "forgestudio": "./dist-cli/forgestudio.mjs"
+    "forgestudio": "./dist-cli/forgestudio.mjs",
+    "forgestudio-mcp": "./dist-mcp/forgestudio-mcp.mjs"
   },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:cli": "node scripts/build-cli.mjs",
+    "build:mcp": "node scripts/build-mcp.mjs",
     "build:extension": "node scripts/build-extension.js",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty",

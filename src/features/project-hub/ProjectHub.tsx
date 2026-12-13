@@ -56,6 +56,8 @@ const STUDIOS: { id: string; starter: StarterId; kind: ProjectKind; title: strin
   { id: 'gif-maker', starter: 'readme-gif', kind: 'gif', title: 'GIF Maker', subtitle: 'Frames or clips to crisp GIFs', icon: Film },
 ]
 
+export const V2_HUB_ACTIVATED = false
+
 const UPCOMING_ROADMAP: {
   id: string
   version: string
@@ -65,30 +67,30 @@ const UPCOMING_ROADMAP: {
 }[] = [
   {
     id: 'roadmap-recipes-cli',
-    version: 'v1.4',
-    title: 'Workflow Recipes & Native CLI',
-    description: 'Reusable .fsrecipe.json pipelines, native npx forgestudio execution, and independently verifiable .fsreport.json QA evidence.',
+    version: 'v2.0',
+    title: 'Workflow Recipes, CLI & QA Certs',
+    description: 'Reusable .fsrecipe.json pipelines, native ffmpeg CLI execution, and printable .fsreport.html QA certificates.',
     icon: FileJson,
   },
   {
     id: 'roadmap-whisper-captions',
-    version: 'v1.5',
+    version: 'v2.0',
     title: 'Local Whisper Captions',
-    description: 'On-device transcription, silence detection, and a SHA-256 verified model registry.',
+    description: 'On-device transcription worker, undoable silence review, .srt export, and pinned SHA-256 model registry.',
     icon: Mic,
   },
   {
     id: 'roadmap-webgpu-byok',
-    version: 'v1.6',
+    version: 'v2.0',
     title: 'WebGPU Enhance & BYOK Vault',
-    description: 'Tiled local image/video enhancement, optional encrypted BYOK worker, and user-owned Google Drive sync.',
+    description: 'Tiled WGSL compute sharpen/denoise, live Telemetry HUD, encrypted BYOK worker, and opt-in BYOC Drive.',
     icon: Sparkles,
   },
   {
     id: 'roadmap-local-mcp',
     version: 'v2.0',
-    title: 'Hardened Local MCP',
-    description: 'Recipe-first local MCP server exposing 10 permission-scoped tools to approved AI agents with workspace sandboxing.',
+    title: 'Hardened Local MCP & CI Export',
+    description: 'Async cancellable 10-tool stdio MCP server + 1-click GitHub Actions CI & MCP agent export.',
     icon: Terminal,
   },
 ]
@@ -252,6 +254,21 @@ export function ProjectHub() {
     }
   }
 
+  const launchRoadmapModule = (id: string) => {
+    void useProjectStore.getState().flushSave()
+    if (id === 'roadmap-recipes-cli' || id === 'roadmap-local-mcp') {
+      setBatchRunnerOpen(true)
+      return
+    }
+    if (id === 'roadmap-whisper-captions') {
+      navigate({ view: 'video' })
+      return
+    }
+    if (id === 'roadmap-webgpu-byok') {
+      navigate({ view: 'image' })
+    }
+  }
+
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl px-5 py-7">
@@ -348,7 +365,7 @@ export function ProjectHub() {
               className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wider uppercase"
               style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
             >
-              4 ACTIVE · 4 UPCOMING
+              {V2_HUB_ACTIVATED ? '8 ACTIVE · 0 UPCOMING' : '4 ACTIVE · 4 UPCOMING'}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
@@ -383,11 +400,11 @@ export function ProjectHub() {
           </div>
         </section>
 
-        {/* Honest 4 Upcoming Roadmap Modules */}
+        {/* Runtime Modules: Upcoming badges gated until Stage 5 activation, then all 8 ACTIVE */}
         <section aria-labelledby="roadmap-heading" className="mb-6">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <h2 id="roadmap-heading" className="section-title">
-              Upcoming roadmap
+              {V2_HUB_ACTIVATED ? 'Runtime & Automation Modules' : 'Upcoming roadmap'}
             </h2>
             <a
               href="https://github.com/agrahri1997/ForgeStudio"
@@ -400,42 +417,68 @@ export function ProjectHub() {
             </a>
           </div>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 lg:gap-3">
-            {UPCOMING_ROADMAP.map((item) => (
-              <article
-                key={item.id}
-                data-testid={item.id}
-                className="panel flex flex-col gap-2 rounded-xl p-3.5"
-                style={{ background: 'var(--surface-muted)', borderStyle: 'dashed', borderColor: 'var(--border-strong)' }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className="flex h-8 w-8 items-center justify-center rounded-lg"
-                    style={{ background: 'var(--surface)', color: 'var(--muted-foreground)' }}
-                    aria-hidden
-                  >
-                    <item.icon size={15} />
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
-                      style={{ background: 'var(--surface)', color: 'var(--foreground)' }}
-                    >
-                      {item.version}
+            {UPCOMING_ROADMAP.map((item) =>
+              V2_HUB_ACTIVATED ? (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-testid={item.id}
+                  onClick={() => launchRoadmapModule(item.id)}
+                  className="panel flex flex-col gap-2 rounded-xl p-3.5 text-left transition-shadow hover:shadow-md active:scale-[0.98]"
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="chip-accent flex h-8 w-8 items-center justify-center rounded-lg" aria-hidden>
+                      <item.icon size={15} />
                     </span>
                     <span
                       className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase"
-                      style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                      style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
                     >
-                      COMING SOON
+                      Active
                     </span>
                   </div>
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-heading text-sm font-semibold">{item.title}</h3>
-                  <p className="text-muted mt-0.5 text-xs leading-relaxed">{item.description}</p>
-                </div>
-              </article>
-            ))}
+                  <div className="min-w-0">
+                    <h3 className="text-heading text-sm font-semibold">{item.title}</h3>
+                    <p className="text-muted mt-0.5 text-xs leading-relaxed">{item.description}</p>
+                  </div>
+                </button>
+              ) : (
+                <article
+                  key={item.id}
+                  data-testid={item.id}
+                  className="panel flex flex-col gap-2 rounded-xl p-3.5"
+                  style={{ background: 'var(--surface-muted)', borderStyle: 'dashed', borderColor: 'var(--border-strong)' }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="flex h-8 w-8 items-center justify-center rounded-lg"
+                      style={{ background: 'var(--surface)', color: 'var(--muted-foreground)' }}
+                      aria-hidden
+                    >
+                      <item.icon size={15} />
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                        style={{ background: 'var(--surface)', color: 'var(--foreground)' }}
+                      >
+                        {item.version}
+                      </span>
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase"
+                        style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                      >
+                        COMING SOON
+                      </span>
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-heading text-sm font-semibold">{item.title}</h3>
+                    <p className="text-muted mt-0.5 text-xs leading-relaxed">{item.description}</p>
+                  </div>
+                </article>
+              ),
+            )}
           </div>
         </section>
 
@@ -766,6 +809,7 @@ function NewProjectDialog({
   const [kind, setKind] = useState<ProjectKind>('image')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
+
   return (
     <Dialog
       open={open}
