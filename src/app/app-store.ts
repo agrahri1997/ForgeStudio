@@ -32,6 +32,7 @@ interface AppState {
   busyMessage: string | null
   templatesOpen: boolean
   batchRunnerOpen: boolean
+  mcpExportOpen: boolean
   paletteOpen: boolean
 
   navigate: (route: Route) => void
@@ -44,6 +45,7 @@ interface AppState {
   setBusy: (message: string | null) => void
   setTemplatesOpen: (open: boolean) => void
   setBatchRunnerOpen: (open: boolean) => void
+  setMcpExportOpen: (open: boolean) => void
   setPaletteOpen: (open: boolean) => void
 }
 
@@ -65,6 +67,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   busyMessage: null,
   templatesOpen: false,
   batchRunnerOpen: false,
+  mcpExportOpen: false,
   paletteOpen: false,
 
   navigate: (route) => set({ route }),
@@ -109,6 +112,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setBusy: (message) => set({ busyMessage: message }),
   setTemplatesOpen: (templatesOpen) => set({ templatesOpen }),
   setBatchRunnerOpen: (batchRunnerOpen) => set({ batchRunnerOpen }),
+  setMcpExportOpen: (mcpExportOpen) => set({ mcpExportOpen }),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
 }))
 

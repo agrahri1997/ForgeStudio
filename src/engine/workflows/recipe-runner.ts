@@ -6,8 +6,16 @@
 import { createSha256, sha256Final, sha256Update, toHex } from '@/engine/media/sha256'
 import type { RawImageData } from '@/engine/watermark/inpaint-core'
 import { detectImageSparkle, removeWithAlphaMap, type StarFinishMode } from '@/engine/watermark/star-alpha'
-import { WORKFLOW_LIMITS, WORKFLOW_SCHEMA_VERSION, type FsRecipe, type FsReport, type RecipeStep } from './schemas'
-import { parseRecipeJson, parseReportJson } from './validator'
+import {
+  CANONICAL_CONTRACT_VERSION,
+  WORKFLOW_LIMITS,
+  WORKFLOW_SCHEMA_VERSION,
+  type FsRecipe,
+  type FsReport,
+  type QaCheckState,
+  type RecipeStep,
+} from './schemas'
+import { parseRecipeJson, parseReportJson, scrubSensitiveText } from './validator'
 import { clamp, throwIfCancelled, uid, type CancelToken } from '@/shared/utils'
 
 export interface BatchInputItem {
@@ -394,6 +402,7 @@ export async function runRecipeBatch(
               {
                 check: 'checkpoint-resume',
                 passed: true,
+                state: 'PASS',
                 detail: cached
                   ? 'Matched recipeHash + inputSha256 (verified output cached)'
                   : `Skipped: already verified (output ${hit.outputSha256.slice(0, 12)}…)`,
@@ -407,7 +416,7 @@ export async function runRecipeBatch(
 
       let curBytes = item.bytes
       let curImage = item.imageData
-      const qaChecks: Array<{ check: string; passed: boolean; detail: string }> = []
+      const qaChecks: Array<{ check: string; passed: boolean; state: QaCheckState; detail: string }> = []
 
       try {
         for (const step of orderedSteps) {
@@ -415,7 +424,16 @@ export async function runRecipeBatch(
           const res = await exec(step, { item, bytes: curBytes, imageData: curImage }, opts.cancelToken)
           if (res.bytes) curBytes = res.bytes
           if (res.imageData) curImage = res.imageData
-          if (res.qaChecks) qaChecks.push(...res.qaChecks)
+          if (res.qaChecks) {
+            for (const c of res.qaChecks) {
+              qaChecks.push({
+                check: c.check,
+                passed: c.passed,
+                state: c.passed ? 'PASS' : 'FAIL',
+                detail: scrubSensitiveText(c.detail),
+              })
+            }
+          }
         }
         const outputSha256 = hashBytesSync(curBytes)
         outputs.set(item.id, { bytes: curBytes, imageData: curImage })
@@ -444,12 +462,14 @@ export async function runRecipeBatch(
           outputSha256,
           status: 'passed',
           elapsedMs: Math.max(1, Math.round(performance.now() - itemStart)),
+          ...(curImage ? { dimensions: { width: curImage.width, height: curImage.height } } : {}),
           qaChecks,
         }
         opts.onProgress?.(completed, items.length, item.name)
       } catch (err) {
         const cancelled = opts.cancelToken?.cancelled || (err instanceof Error && /cancel/i.test(err.message))
         if (cancelled) anyCancelled = true
+        const rawErr = cancelled ? 'Cancelled by user' : err instanceof Error ? err.message : 'Batch step failed'
         reportItems[idx] = {
           itemId: item.id,
           name: item.name,
@@ -457,7 +477,7 @@ export async function runRecipeBatch(
           status: cancelled ? 'cancelled' : 'failed',
           elapsedMs: Math.max(1, Math.round(performance.now() - itemStart)),
           qaChecks,
-          error: cancelled ? 'Cancelled by user' : err instanceof Error ? err.message : 'Batch step failed',
+          error: scrubSensitiveText(rawErr),
         }
       }
     }
@@ -476,6 +496,10 @@ export async function runRecipeBatch(
       finishedAt: Math.max(startedAt, Date.now()),
       resumedFromCheckpoint: anyResumed,
       cancelled: anyCancelled || !!opts.cancelToken?.cancelled,
+      determinismLevel: 'METRIC',
+      runtimeAdapter: 'media-browser',
+      runtimeVersion: CANONICAL_CONTRACT_VERSION,
+      logs: [],
       items: reportItems,
     }),
   )

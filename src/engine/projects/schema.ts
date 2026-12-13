@@ -56,6 +56,7 @@ export const adjustmentsSchema = z.object({
   tint: z.number().min(-1).max(1),
   hue: z.number().min(-180).max(180),
   sharpen: z.number().min(0).max(1),
+  denoise: z.number().min(0).max(0.5).optional(),
   blur: z.number().min(0).max(20),
   grayscale: z.number().min(0).max(1),
   sepia: z.number().min(0).max(1),

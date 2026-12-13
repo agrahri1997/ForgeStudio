@@ -3,7 +3,7 @@
  * Strictly same-origin (zero external requests) and version-scoped so a new
  * deploy evicts stale bundles automatically before clients load newer schemas.
  */
-const CACHE = 'forgestudio-shell-1.3.2'
+const CACHE = 'forgestudio-shell-2.0.0'
 const PRECACHE = [
   '/',
   '/index.html',
@@ -40,15 +40,20 @@ self.addEventListener('fetch', (event) => {
       .then((res) => {
         if (res.ok && res.type === 'basic') {
           const copy = res.clone()
-          void caches.open(CACHE).then((c) => c.put(req, copy))
+          void caches
+            .open(CACHE)
+            .then((c) => c.put(req, copy))
+            .catch(() => {})
         }
         return res
       })
       .catch(() =>
         caches.match(req).then((cached) => {
           if (cached) return cached
-          if (req.mode === 'navigate') return caches.match('/index.html')
-          return Response.error()
+          if (req.mode === 'navigate') {
+            return caches.match('/index.html').then((idx) => idx ?? new Response('', { status: 503 }))
+          }
+          return new Response('', { status: 504, statusText: 'Offline or aborted' })
         }),
       ),
   )

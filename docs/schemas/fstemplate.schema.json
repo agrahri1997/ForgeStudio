@@ -1,0 +1,318 @@
+{
+  "$id": "https://studio.forgegrowai.com/schemas/1.4.0/fstemplate.schema.json",
+  "title": "ForgeStudio fstemplate contract (1.4.0)",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "kind": {
+      "type": "string",
+      "const": "fstemplate"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-_]{1,63}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 260
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "social-vertical",
+        "saas-demo",
+        "captions",
+        "card"
+      ]
+    },
+    "targetKind": {
+      "type": "string",
+      "enum": [
+        "video",
+        "image",
+        "gif"
+      ]
+    },
+    "license": {
+      "type": "object",
+      "properties": {
+        "license": {
+          "type": "string",
+          "enum": [
+            "MIT",
+            "Apache-2.0",
+            "BSD-2-Clause",
+            "BSD-3-Clause",
+            "ISC",
+            "CC0-1.0",
+            "CC-BY-4.0"
+          ]
+        },
+        "attribution": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "author": {
+          "type": "string",
+          "maxLength": 100
+        }
+      },
+      "required": [
+        "license",
+        "attribution"
+      ],
+      "additionalProperties": false
+    },
+    "canvas": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 7680
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4320
+        },
+        "fps": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "background": {
+          "default": "#111318",
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "background"
+      ],
+      "additionalProperties": false
+    },
+    "placeholders": {
+      "default": [],
+      "maxItems": 24,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_]{1,40}$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "defaultValue": {
+            "type": "string",
+            "maxLength": 240
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "defaultValue"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "overlays": {
+      "default": [],
+      "maxItems": 32,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "title",
+              "caption",
+              "callout"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "x": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "y": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "fontSize": {
+            "type": "number",
+            "minimum": 8,
+            "maximum": 400
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "background": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bold": {
+            "type": "boolean"
+          },
+          "align": {
+            "type": "string",
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ]
+          },
+          "maxWidth": {
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "start",
+          "end",
+          "x",
+          "y",
+          "fontSize",
+          "color",
+          "background",
+          "bold",
+          "align",
+          "maxWidth"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "springZoomKeyframes": {
+      "default": [],
+      "maxItems": 16,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "focusX": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "focusY": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "scale": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 3.5
+          },
+          "stiffness": {
+            "default": 220,
+            "type": "number",
+            "minimum": 40,
+            "maximum": 600
+          },
+          "damping": {
+            "default": 24,
+            "type": "number",
+            "minimum": 8,
+            "maximum": 80
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "focusX",
+          "focusY",
+          "scale",
+          "stiffness",
+          "damping"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "audioProfile": {
+      "type": "object",
+      "properties": {
+        "targetLufs": {
+          "type": "number",
+          "minimum": -30,
+          "maximum": -6
+        },
+        "maxTruePeakDbtp": {
+          "type": "number",
+          "minimum": -6,
+          "maximum": 0
+        }
+      },
+      "required": [
+        "targetLufs",
+        "maxTruePeakDbtp"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "kind",
+    "id",
+    "name",
+    "description",
+    "category",
+    "targetKind",
+    "license",
+    "canvas",
+    "placeholders",
+    "overlays",
+    "springZoomKeyframes"
+  ],
+  "additionalProperties": false
+}

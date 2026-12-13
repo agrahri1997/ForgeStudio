@@ -32,6 +32,8 @@
     "tests/unit"
   ],
   "exclude": [
-    "tests"
+    "tests",
+    "src/cli",
+    "src/mcp"
   ]
 }

@@ -27,7 +27,9 @@ import {
 } from '@/engine/video/timeline-model'
 import { drawVideoFrame, type FrameSource } from '@/engine/video/video-frame'
 import { SceneCompositor, detectRenderBackend } from '@/engine/render/backend'
-import { detectSilenceIntervals, buildNonSilentClips, computeWaveformPeaks } from '@/engine/audio/dsp'
+import { detectSilenceIntervals, buildNonSilentClips, computeWaveformPeaks, type SilenceInterval } from '@/engine/audio/dsp'
+import { buildSilenceReview, formatSrtCaptions, sanitizeCaptionText } from '@/engine/audio/whisper-captions'
+import { sharedModelRegistry } from '@/engine/models/registry'
 import { getAssetBlob } from '@/engine/projects/io'
 import { getVideoEl, getAudioEl, seekVideo, releasePreviewMedia, previewVideoEntries } from './preview-media'
 import { useImportFiles } from '@/features/import/use-import'
@@ -36,7 +38,7 @@ const LazyVideoExportDialog = lazy(() =>
   import('./VideoExportDialog').then((m) => ({ default: m.VideoExportDialog })),
 )
 import { createSampleVideoFile } from '@/features/import/sample-media'
-import { uid, clamp, formatDuration } from '@/shared/utils'
+import { uid, clamp, formatDuration, downloadBlob } from '@/shared/utils'
 import { Button, Tooltip, Select, Slider, Switch, Field, ConfirmDialog, MobileBottomSheet } from '@/design-system/components'
 import {
   Play,
@@ -1280,15 +1282,42 @@ function CaptionsInspector({
   duration: number
   editDoc: (fn: (d: VideoDoc) => void, label: string) => void
 }) {
+  const toast = useAppStore((s) => s.toast)
   const [text, setText] = useState('')
+  const [scanning, setScanning] = useState(false)
+  const [silences, setSilences] = useState<SilenceInterval[]>([])
+  const [selectedSilences, setSelectedSilences] = useState<Record<number, boolean>>({})
+  const [whisperBusy, setWhisperBusy] = useState(false)
+  const [whisperProgress, setWhisperProgress] = useState<string | null>(null)
+  const workerRef = useRef<Worker | null>(null)
+  const activeJobIdRef = useRef<number>(0)
+  const [, setRegistryTick] = useState(0)
   const captions = doc?.captions ?? []
+  const verifiedWhisper =
+    sharedModelRegistry.getActiveModel('whisper-tiny-en-q8') ?? sharedModelRegistry.getActiveModel('whisper-base-en-q8')
+
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      await Promise.all([
+        sharedModelRegistry.restoreFromCache('whisper-tiny-en-q8'),
+        sharedModelRegistry.restoreFromCache('whisper-base-en-q8'),
+      ])
+      if (alive) setRegistryTick((n) => n + 1)
+    })()
+    return () => {
+      alive = false
+      workerRef.current?.terminate()
+      workerRef.current = null
+    }
+  }, [])
+
   const add = () => {
     if (!doc || !text.trim() || duration === 0) return
-    // Place after the last caption ends (caption track is chronological).
     const lastEnd = captions.reduce((acc, c) => Math.max(acc, c.end), 0)
     const start = Math.min(lastEnd, Math.max(0, duration - 1))
     const end = Math.min(duration, start + Math.max(1, Math.ceil(text.length / 14)))
-    const c: Caption = { id: uid('cap'), start, end, text: text.trim() }
+    const c: Caption = { id: uid('cap'), start, end, text: sanitizeCaptionText(text) }
     editDoc(
       (d) => {
         d.captions.push(c)
@@ -1297,44 +1326,268 @@ function CaptionsInspector({
     )
     setText('')
   }
+
+  const scanClipSilences = async () => {
+    const firstClip = doc?.clips[0]
+    if (!doc || !firstClip) return
+    setScanning(true)
+    try {
+      const blob = await getAssetBlob(firstClip.assetId)
+      if (!blob || blob.size > 100 * 1024 * 1024) {
+        throw new Error(blob ? 'Clip exceeds 100 MB AudioContext limit.' : 'Source media missing locally.')
+      }
+      const actx = new AudioContext()
+      try {
+        const decoded = await actx.decodeAudioData(await blob.arrayBuffer())
+        const chans = Array.from({ length: decoded.numberOfChannels }, (_, ch) => decoded.getChannelData(ch))
+        const rev = buildSilenceReview(chans, decoded.sampleRate, { thresholdDb: -42, minSilenceMs: 450 })
+        setSilences(rev.silences)
+        const nextSel: Record<number, boolean> = {}
+        rev.silences.forEach((_, idx) => {
+          nextSel[idx] = true
+        })
+        setSelectedSilences(nextSel)
+        toast('info', rev.silences.length > 0 ? `Detected ${rev.silences.length} silent gap(s) for review.` : 'No silence gaps detected below -42 dBFS.')
+      } finally {
+        await actx.close()
+      }
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Could not scan audio.')
+    } finally {
+      setScanning(false)
+    }
+  }
+
+  const applyReviewedSilenceCuts = () => {
+    const firstClip = doc?.clips[0]
+    if (!doc || !firstClip) return
+    const chosen = silences.filter((_, i) => selectedSilences[i])
+    const splitClips = buildNonSilentClips(firstClip, chosen)
+    if (chosen.length === 0 || splitClips.length <= 1) {
+      toast('info', 'Select at least one interior silence interval to cut.')
+      return
+    }
+    editDoc((d) => {
+      d.clips.splice(0, 1, ...splitClips)
+    }, 'Apply reviewed silence cuts')
+    toast('success', `Trimmed ${chosen.length} silence interval(s) cleanly (undoable).`)
+  }
+
+  const runWhisperWorker = async () => {
+    const firstClip = doc?.clips[0]
+    if (!doc || !firstClip) return
+    if (!verifiedWhisper) {
+      toast('warning', 'Offline-Strict: verify a pinned Whisper model in Settings before running local ASR.')
+      return
+    }
+    setWhisperBusy(true)
+    setWhisperProgress('Preparing 16 kHz audio…')
+    try {
+      const blob = await getAssetBlob(firstClip.assetId)
+      if (!blob || blob.size > 100 * 1024 * 1024) {
+        throw new Error(blob ? 'Clip exceeds 100 MB AudioContext limit.' : 'Source media missing locally.')
+      }
+      const actx = new AudioContext()
+      let channels: Float32Array[]
+      let sampleRate: number
+      try {
+        const decoded = await actx.decodeAudioData(await blob.arrayBuffer())
+        sampleRate = decoded.sampleRate
+        channels = Array.from({ length: decoded.numberOfChannels }, (_, c) => new Float32Array(decoded.getChannelData(c)))
+      } finally {
+        await actx.close()
+      }
+      const w = workerRef.current ?? new Worker(new URL('../../workers/whisper.worker.ts', import.meta.url), { type: 'module' })
+      workerRef.current = w
+
+      const runWorkerMsg = <T extends { id: number; ok: boolean; type: string; error?: string }>(
+        msg: Record<string, unknown>,
+        onProgressMsg?: (d: T) => void,
+      ) => {
+        activeJobIdRef.current += 1
+        const msgId = activeJobIdRef.current
+        return new Promise<T>((resolve, reject) => {
+          const onMsg = (ev: MessageEvent<T>) => {
+            if (ev.data.id !== msgId) return
+            if (ev.data.type === 'progress') {
+              onProgressMsg?.(ev.data)
+              return
+            }
+            w.removeEventListener('message', onMsg)
+            w.removeEventListener('error', onErr)
+            if (!ev.data.ok) {
+              reject(new Error(ev.data.error ?? 'Whisper worker failed'))
+              return
+            }
+            resolve(ev.data)
+          }
+          const onErr = (ev: ErrorEvent) => {
+            w.removeEventListener('message', onMsg)
+            w.removeEventListener('error', onErr)
+            reject(new Error(ev.message || 'Whisper worker error'))
+          }
+          w.addEventListener('message', onMsg)
+          w.addEventListener('error', onErr)
+          w.postMessage({ id: msgId, ...msg })
+        })
+      }
+
+      // Synchronize verified model into isolated Worker registry via OPFS restore or transferred copy
+      const restored = await runWorkerMsg<{ id: number; ok: boolean; type: string; activatedModelId?: string }>({
+        type: 'restoreCached',
+        modelId: verifiedWhisper.manifest.id,
+      })
+      if (!restored.activatedModelId) {
+        const bufCopy = verifiedWhisper.bytes.slice().buffer
+        await runWorkerMsg({
+          type: 'activateModel',
+          modelId: verifiedWhisper.manifest.id,
+          bytes: bufCopy,
+          customManifest: verifiedWhisper.manifest,
+        })
+      }
+
+      const res = await runWorkerMsg<{ id: number; ok: boolean; type: string; done?: number; total?: number; cues?: Caption[] }>(
+        { type: 'transcribe', modelId: verifiedWhisper.manifest.id, sampleRate, channels },
+        (d) => setWhisperProgress(`Transcribing ${d.done}/${d.total}…`),
+      )
+      if (res.cues && res.cues.length > 0) {
+        editDoc((vd) => {
+          vd.captions.push(...res.cues!)
+        }, 'Generate Whisper captions')
+      }
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Whisper transcription failed.')
+    } finally {
+      setWhisperBusy(false)
+      setWhisperProgress(null)
+    }
+  }
+
   return (
-    <div>
-      <p className="section-title mb-2">Burned-in captions</p>
-      <p className="hint mb-2">Captions render as white text with a dark outline at the bottom of the frame — they are burned into the export.</p>
-      <Field label="Caption text">
-        <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Here is how it works" maxLength={600} />
-      </Field>
-      <Button variant="secondary" onClick={add} disabled={!text.trim() || duration === 0}>
-        <Plus size={13} aria-hidden /> Add caption
-      </Button>
-      <div className="mt-4">
-        <p className="section-title mb-2">Captions ({captions.length})</p>
-        {captions.length === 0 ? <p className="hint">No captions yet.</p> : null}
-        <ul className="flex flex-col gap-1.5">
+    <div className="space-y-4">
+      <div>
+        <p className="section-title mb-1.5">Local Whisper Captions</p>
+        <p className="hint mb-2">
+          {verifiedWhisper
+            ? `Model active: ${verifiedWhisper.manifest.name} (${verifiedWhisper.verifiedSha256.slice(0, 10)}).`
+            : 'No SHA-256 verified Whisper weights loaded. Verify weights in Settings or edit/export .srt captions below.'}
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            variant="secondary"
+            small
+            disabled={!doc || doc.clips.length === 0 || whisperBusy}
+            onClick={() => void runWhisperWorker()}
+          >
+            <Sparkles size={12} aria-hidden /> {whisperProgress ?? 'Transcribe (Whisper)'}
+          </Button>
+          {whisperBusy ? (
+            <Button
+              variant="danger"
+              small
+              onClick={() => {
+                workerRef.current?.postMessage({ id: activeJobIdRef.current + 100_000, type: 'cancel', targetId: activeJobIdRef.current })
+              }}
+            >
+              Cancel
+            </Button>
+          ) : null}
+          <Button
+            variant="outline"
+            small
+            disabled={captions.length === 0}
+            onClick={() => downloadBlob(new Blob([formatSrtCaptions(captions)], { type: 'text/plain;charset=utf-8' }), 'captions.srt')}
+          >
+            <Download size={12} aria-hidden /> Export .srt
+          </Button>
+        </div>
+        <p className="text-muted mt-1.5 text-[11px] leading-snug">
+          Browser builds verify SHA-256 local weights in OPFS and require an attached local ONNX/WASM decoder engine (zero bundled binary bloat; use <span className="font-mono">.srt</span> import/export or the silence trimmer below otherwise).
+        </p>
+      </div>
+
+      <div className="border-edge rounded-lg border p-2.5">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <p className="section-title">Silence Review (Undoable)</p>
+          <Button variant="outline" small disabled={!doc || doc.clips.length === 0 || scanning} onClick={() => void scanClipSilences()}>
+            <Scissors size={12} aria-hidden /> {scanning ? 'Scanning…' : 'Scan silences'}
+          </Button>
+        </div>
+        {silences.length > 0 ? (
+          <div className="space-y-1.5">
+            <ul className="max-h-28 space-y-1 overflow-y-auto text-xs">
+              {silences.map((s, idx) => (
+                <li key={`${s.startSec}-${s.endSec}`} className="flex items-center justify-between gap-2">
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selectedSilences[idx])}
+                      onChange={(e) => setSelectedSilences((prev) => ({ ...prev, [idx]: e.target.checked }))}
+                    />
+                    <span className="font-mono">{formatDuration(s.startSec)}–{formatDuration(s.endSec)}</span>
+                  </label>
+                  <span className="text-muted font-mono">{Math.round((s.endSec - s.startSec) * 1000)}ms</span>
+                </li>
+              ))}
+            </ul>
+            <Button variant="secondary" small onClick={applyReviewedSilenceCuts}>
+              Apply selected cuts
+            </Button>
+          </div>
+        ) : (
+          <p className="hint">Scan timeline audio below -42 dBFS to inspect and trim pauses non-destructively.</p>
+        )}
+      </div>
+
+      <div>
+        <p className="section-title mb-1.5">Add & Edit Captions ({captions.length})</p>
+        <Field label="Caption text">
+          <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Here is how it works" maxLength={600} />
+        </Field>
+        <Button variant="secondary" small onClick={add} disabled={!text.trim() || duration === 0}>
+          <Plus size={13} aria-hidden /> Add caption
+        </Button>
+        {captions.length === 0 ? <p className="hint mt-2">No captions yet.</p> : null}
+        <ul className="mt-2 flex flex-col gap-1.5">
           {captions.map((c) => (
-            <li key={c.id} className="panel flex items-center gap-2 p-2">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-medium">{c.text}</span>
-                <span className="text-muted block text-[10px]">
-                  {formatDuration(c.start)}–{formatDuration(c.end)} · playhead {formatDuration(playhead)}
-                </span>
+            <li key={c.id} className="panel space-y-1 p-2">
+              <div className="flex items-center gap-1.5">
+                <input
+                  aria-label={`Edit caption at ${formatDuration(c.start)}`}
+                  className="input h-7 flex-1 px-2 text-xs"
+                  value={c.text}
+                  onChange={(e) => {
+                    const nextVal = sanitizeCaptionText(e.target.value)
+                    editDoc(
+                      (d) => {
+                        const found = d.captions.find((x) => x.id === c.id)
+                        if (found) found.text = nextVal
+                      },
+                      'Edit caption text',
+                    )
+                  }}
+                />
+                <Button
+                  variant="ghost"
+                  iconOnly
+                  small
+                  aria-label="Remove caption"
+                  onClick={() => {
+                    editDoc(
+                      (d) => {
+                        d.captions = d.captions.filter((x) => x.id !== c.id)
+                      },
+                      'Remove caption',
+                    )
+                  }}
+                >
+                  <X size={12} />
+                </Button>
+              </div>
+              <span className="text-muted block font-mono text-[10px]">
+                {formatDuration(c.start)}–{formatDuration(c.end)} · playhead {formatDuration(playhead)}
               </span>
-              <Button
-                variant="ghost"
-                iconOnly
-                small
-                aria-label="Remove caption"
-                onClick={() => {
-                  editDoc(
-                    (d) => {
-                      d.captions = d.captions.filter((x) => x.id !== c.id)
-                    },
-                    'Remove caption',
-                  )
-                }}
-              >
-                <X size={12} />
-              </Button>
             </li>
           ))}
         </ul>

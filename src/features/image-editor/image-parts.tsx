@@ -4,7 +4,9 @@
 import { useMemo, useState } from 'react'
 import type { ImageDoc, Layer, Adjustments } from '@/engine/projects/schema'
 import type { ImageExportFormat } from '@/engine/image/render'
-import { exportImageDoc, verifyImageBlob } from '@/engine/image/render'
+import { exportImageDoc, verifyImageBlob, UNSHARP_STRENGTH_SCALE } from '@/engine/image/render'
+import { runThreeSecondEnhancePreview, enhanceImageTiled, selectBestEnhanceBackend, type EnhancePreviewBenchmark } from '@/engine/render/webgpu-tiler'
+import type { RawImageData } from '@/engine/watermark/inpaint-core'
 import { Button, Dialog, Slider, Select, Field, Tabs, ForgeSocialCallout } from '@/design-system/components'
 import { useAppStore } from '@/app/app-store'
 import { useProjectStore } from '@/app/project-store'
@@ -39,6 +41,11 @@ export function ImageInspector({
   className = '',
   tab: controlledTab,
   onTabChange,
+  sourceRawProvider,
+  enhancedPreviewActive,
+  onEnhancedPreview,
+  onClearEnhancedPreview,
+  onCommitEnhanced,
 }: {
   doc: ImageDoc | null
   selectedLayerId: string | null
@@ -49,9 +56,19 @@ export function ImageInspector({
   className?: string
   tab?: string
   onTabChange?: (tab: string) => void
+  sourceRawProvider?: () => RawImageData | null
+  enhancedPreviewActive?: boolean
+  onEnhancedPreview?: (img: RawImageData, label: string) => void
+  onClearEnhancedPreview?: () => void
+  onCommitEnhanced?: () => void
 }) {
   const mutate = useProjectStore((s) => s.mutate)
+  const toast = useAppStore((s) => s.toast)
   const [internalTab, setInternalTab] = useState('adjust')
+  const [enhanceStrength, setEnhanceStrength] = useState(0.45)
+  const [enhanceDenoise, setEnhanceDenoise] = useState(0.08)
+  const [enhanceBench, setEnhanceBench] = useState<EnhancePreviewBenchmark | null>(null)
+  const [enhanceBusy, setEnhanceBusy] = useState(false)
   const tab = controlledTab ?? internalTab
   const setTab = onTabChange ?? setInternalTab
   const layers = doc?.layers ?? []
@@ -135,6 +152,97 @@ export function ImageInspector({
               >
                 Reset all adjustments
               </Button>
+
+              <div className="border-edge mt-4 space-y-2 rounded-lg border p-2.5">
+                <p className="section-title">WebGPU / WebGL2 Sharpen &amp; Denoise</p>
+                <p className="hint">
+                  Adaptive tiled WGSL compute sharpen &amp; denoise with automatic WebGL2 / CPU device-loss fallback.
+                </p>
+                <Field label={`Detail strength (${Math.round(enhanceStrength * 100)}%)`}>
+                  <Slider ariaLabel="Enhance detail strength" min={0} max={1} step={0.05} value={enhanceStrength} disabled={!controlsEnabled} onValueChange={setEnhanceStrength} />
+                </Field>
+                <Field label={`Denoise (${Math.round(enhanceDenoise * 100)}%)`}>
+                  <Slider ariaLabel="Enhance denoise" min={0} max={0.4} step={0.02} value={enhanceDenoise} disabled={!controlsEnabled} onValueChange={setEnhanceDenoise} />
+                </Field>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    variant="outline"
+                    small
+                    disabled={!controlsEnabled || enhanceBusy || !sourceRawProvider}
+                    onClick={() => {
+                      const raw = sourceRawProvider?.()
+                      if (!raw) return
+                      setEnhanceBusy(true)
+                      void runThreeSecondEnhancePreview(raw, { strength: enhanceStrength * UNSHARP_STRENGTH_SCALE, denoise: enhanceDenoise })
+                        .then((b) => {
+                          setEnhanceBench(b)
+                          toast('info', `Benchmark: ${b.msPerFrame} ms/frame on ${b.backend} (${b.totalTiles} tile(s))`)
+                        })
+                        .catch((err) => toast('error', err instanceof Error ? err.message : 'Benchmark failed'))
+                        .finally(() => setEnhanceBusy(false))
+                    }}
+                  >
+                    Benchmark (3s)
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    small
+                    disabled={!controlsEnabled || enhanceBusy || !sourceRawProvider}
+                    onClick={() => {
+                      const raw = sourceRawProvider?.()
+                      if (!raw) return
+                      setEnhanceBusy(true)
+                      void (async () => {
+                        try {
+                          const backend = await selectBestEnhanceBackend()
+                          const res = await enhanceImageTiled(raw, {
+                            backend,
+                            strength: enhanceStrength * UNSHARP_STRENGTH_SCALE,
+                            denoise: enhanceDenoise,
+                          })
+                          onEnhancedPreview?.(res.imageData, `${res.backendUsed} (${res.elapsedMs}ms)`)
+                          toast('success', `Enhanced via ${res.backendUsed} in ${res.elapsedMs}ms — drag split slider to compare.`)
+                        } catch (err) {
+                          toast('error', err instanceof Error ? err.message : 'Enhance failed')
+                        } finally {
+                          setEnhanceBusy(false)
+                        }
+                      })()
+                    }}
+                  >
+                    Preview Enhance
+                  </Button>
+                </div>
+                {enhanceBench ? (
+                  <p className="text-muted font-mono text-[11px]" data-testid="enhance-benchmark-readout">
+                    {enhanceBench.backend}: {enhanceBench.msPerFrame} ms/frame ({enhanceBench.tilesBenchmarked}/{enhanceBench.totalTiles} tiles)
+                  </p>
+                ) : null}
+                {enhancedPreviewActive ? (
+                  <div className="flex gap-1.5 pt-1">
+                    <Button
+                      variant="primary"
+                      small
+                      onClick={() => {
+                        onCommitEnhanced?.()
+                        mutate((d) => {
+                          if (d.imageDoc) {
+                            d.imageDoc.adjustments.sharpen = Math.min(1, Number(enhanceStrength.toFixed(2)))
+                            d.imageDoc.adjustments.denoise = Math.min(0.5, Number(enhanceDenoise.toFixed(2)))
+                          }
+                        })
+                        onClearEnhancedPreview?.()
+                        toast('success', 'Applied WebGPU/WebGL2 sharpen & denoise cleanly to image document (undoable).')
+                      }}
+                    >
+                      Commit
+                    </Button>
+                    <Button variant="ghost" small onClick={() => onClearEnhancedPreview?.()}>
+                      Discard preview
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
             </div>
           ) : (
             <div>

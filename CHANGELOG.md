@@ -4,6 +4,18 @@ All notable changes to ForgeStudio are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-13
+
+### Added
+- **Canonical Workflows, Native `ffmpeg` CLI & Client QA Certificates (`src/cli/`, `src/engine/workflows/qa-certificate.ts`, `src/features/project-hub/ProjectHub.tsx`):** Async `spawn` (`shell: false`) `ffmpeg`/`ffprobe` runtime (`FORGESTUDIO_FFMPEG_PATH` / `FORGESTUDIO_FFPROBE_PATH`) with `AbortSignal` mid-flight cancellation + temp cleanup, two-pass `loudnorm` + `ebur128` production packs (`social-vertical-pack`, `social-square-pack`, `social-landscape-pack`, `saas-demo-pack`), graceful `NOT_SUPPORTED` status when `ffmpeg` is absent, XSS-hardened printable `.fsreport.html` Client QA Certificates, and `.fsproject.json` / `.fsreport.json` UI import/export.
+- **Verified Local Whisper Registry & Captions Studio (`src/engine/models/registry.ts`, `src/engine/audio/whisper-captions.ts`, `src/workers/whisper.worker.ts`, `src/features/video-editor/VideoStudio.tsx`):** Immutable 40-char commit-pinned Hugging Face LFS SHA-256 manifests cached in OPFS (`OpfsModelCacheStorage`) with atomic `purgeModelCacheAsync()`, inline caption editing, `.srt` import/export, and undoable Silence Review. *(Browser builds verify SHA-256 weights in OPFS and require an attached local ONNX/WASM decoder engine; `.srt` import/export and native RMS silence trimming run with zero bundled binary bloat.)*
+- **WebGPU / WebGL2 Tiled Enhance Compute, Telemetry HUD & Opt-In BYOK/BYOC (`src/engine/render/webgpu-tiler.ts`, `src/app/TelemetryPill.tsx`, `src/workers/byok.worker.ts`, `src/engine/byo/`, `src/features/settings/SettingsView.tsx`):** Real WGSL 8-neighbor sharpen + denoise kernel (`ENHANCE_TILE_WGSL`) with `device.lost` recovery, `WebGL2` & CPU fallbacks, 3s preview benchmark, interactive `Before/After` split slider aligned 1:1 with `applyUnsharpMask()`, Engineering Telemetry & Zero-Egress Proof HUD using `classifyHardwareCapabilityTier` (`shader-f16` probe), isolated `PBKDF2-600k` `AES-256-GCM` BYOK vault, Pre-Flight Egress Preview, `drive.file` Drive adapter, and `"Wipe Keys & Lock Offline"` kill switch. *(Hosted web builds keep `connect-src 'self' blob: data:` locked by design; live external transport uses local CLI, extension, or user-configured proxy.)*
+- **Hardened Async Local MCP Server & CI/Agent Quick-Export (`src/mcp/server.ts`, `src/engine/workflows/ci-agent-export.ts`, `src/features/workflows/RecipeRunnerPanel.tsx`):** Schema-pinned 10-tool `stdio` MCP server (`dist-mcp/forgestudio-mcp.mjs`) with workspace containment (`.git`/`.env*`/`node_modules` blocked), async `run_recipe` / `get_job_status` / `cancel_job` lifecycle, dedicated `Local MCP Server` quick-export modal (`forgestudio-mcp.json`), and repo-checkout GitHub Actions workflow (`forgestudio-qa.yml`).
+- **`8 ACTIVE · 0 UPCOMING` Hub Activation:** Flipped `V2_HUB_ACTIVATED = true` across `ProjectHub.tsx` and aligned version `2.0.0` across `package.json`, `package-lock.json`, `public/sw.js` (`forgestudio-shell-2.0.0`), `index.html`, `extensions/chrome/manifest.json`, `public/THIRD_PARTY_NOTICES.txt`, and `ExtensionCard.tsx`.
+
+### Security & Hardening
+- Resolved all independent security & code review findings: `lstatSync` dangling-symlink check in `resolveSafePath`, worker unmount lifecycle + `100 MB` audio cap, singleton `byok-client.ts` + timeout cancellation, Preview=Export `denoise` & `UNSHARP_STRENGTH_SCALE` (`1.6`) 8-neighbor parity, Drive disconnect on returning to `offline-strict`, and YAML/MCP placeholder sanitization.
+
 ## [1.3.2] - 2026-12-12
 
 ### Performance & Architecture
