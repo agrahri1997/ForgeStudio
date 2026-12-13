@@ -56,7 +56,7 @@ const STUDIOS: { id: string; starter: StarterId; kind: ProjectKind; title: strin
   { id: 'gif-maker', starter: 'readme-gif', kind: 'gif', title: 'GIF Maker', subtitle: 'Frames or clips to crisp GIFs', icon: Film },
 ]
 
-export const V2_HUB_ACTIVATED = false
+export const V2_HUB_ACTIVATED = true
 
 const UPCOMING_ROADMAP: {
   id: string

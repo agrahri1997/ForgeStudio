@@ -1,4 +1,4 @@
-FORGESTUDIO 1.3.2 — THIRD-PARTY OPEN-SOURCE NOTICES
+FORGESTUDIO 2.0.0 — THIRD-PARTY OPEN-SOURCE NOTICES
 ==================================================
 
 ForgeStudio first-party code is licensed under the MIT License
