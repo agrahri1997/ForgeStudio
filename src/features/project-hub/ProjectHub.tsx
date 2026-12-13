@@ -16,7 +16,7 @@ import {
   readHeartbeat,
   clearHeartbeat,
   exportProjectZip,
-  projectToPortableJson,
+  projectToCanonicalJson,
 } from '@/engine/projects/io'
 import { openDb, wipeAllData } from '@/engine/storage/db'
 import { clearBitmapCache } from '@/engine/media/bitmap-cache'
@@ -497,12 +497,17 @@ export function ProjectHub() {
                     variant="ghost"
                     iconOnly
                     className="min-h-11 min-w-11"
-                    aria-label={`Export project ${p.name} as portable JSON`}
-                    onClick={() => {
+                    aria-label={`Export project ${p.name} as canonical .fsproject.json`}
+                    onClick={async () => {
                       if (p.assets.length > 0) {
-                        toast('info', 'JSON export excludes media.', 'Use the ZIP bundle to include media files.')
+                        toast('info', 'Canonical .fsproject.json excludes embedded media blobs.', 'Use the ZIP bundle to include media files.')
                       }
-                      downloadBlob(new Blob([projectToPortableJson(p)], { type: 'application/json' }), `${safeFilename(p.name)}-project.json`)
+                      try {
+                        const json = await projectToCanonicalJson(p)
+                        downloadBlob(new Blob([json], { type: 'application/json' }), `${safeFilename(p.name)}.fsproject.json`)
+                      } catch (err) {
+                        toast('error', 'Could not export .fsproject.json.', err instanceof Error ? err.message : undefined)
+                      }
                     }}
                   >
                     <FileJson size={15} aria-hidden />
@@ -600,7 +605,7 @@ export function ProjectHub() {
         <input
           ref={projectInput}
           type="file"
-          accept=".json,.zip,application/json,application/zip"
+          accept=".json,.fsproject,.fsproject.json,.zip,application/json,application/zip"
           className="hidden"
           aria-hidden
           onChange={async (e) => {

@@ -9,11 +9,15 @@ import {
   fsRecipeSchema,
   fsProfileSchema,
   fsReportSchema,
+  fsProjectContractSchema,
   type FsTemplate,
   type FsRecipe,
   type FsProfile,
   type FsReport,
+  type FsProjectContract,
+  type QaCheckState,
 } from './schemas'
+import type { Project } from '@/engine/projects/schema'
 
 export class WorkflowValidationError extends Error {
   constructor(message: string) {
@@ -23,6 +27,16 @@ export class WorkflowValidationError extends Error {
 }
 
 const POISON_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+const SECRET_KEY_RE = /^(?:api[_-]?key|apikey|secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|auth[_-]?token|password|bearer|authorization)$/i
+const SECRET_VALUE_PATTERNS = [
+  /\bsk-(?:proj-|ant-|live-|test-)?[a-zA-Z0-9_-]{16,}\b/,
+  /\bAIza[0-9A-Za-z_-]{20,}\b/,
+  /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/,
+  /\bya29\.[0-9A-Za-z_-]{16,}\b/,
+  /\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*/i,
+  /-----BEGIN (?:[A-Z0-9 ]+)?PRIVATE KEY-----/,
+]
+
 const UNSAFE_STRING_PATTERNS = [
   /<\s*(?:script|iframe|object|embed)\b/i,
   /\b(?:javascript|vbscript)\s*:/i,
@@ -35,8 +49,28 @@ const UNSAFE_STRING_PATTERNS = [
   /\0/,
 ]
 
+/** Scrub any credential/API key tokens before persisting `.fsreport.json` logs or errors. */
+export function scrubSensitiveText(input: string): string {
+  let out = input
+  for (const pat of SECRET_VALUE_PATTERNS) {
+    out = out.replace(new RegExp(pat.source, pat.flags.includes('i') ? 'gi' : 'g'), '[REDACTED]')
+  }
+  out = out.replace(/(api[_-]?key|token|secret|password|authorization)\s*[:=]\s*[^\s,;'"`]+/gi, '$1=[REDACTED]')
+  return out
+}
+
+/** Reject strings containing embedded API keys, OAuth tokens, or private key blocks. */
+export function assertNoSecretsString(value: string): void {
+  for (const pat of SECRET_VALUE_PATTERNS) {
+    if (pat.test(value)) {
+      throw new WorkflowValidationError('Contract rejected: secret/credential material is prohibited in shareable artifacts.')
+    }
+  }
+}
+
 /** Shared untrusted-string validator used by both schema parsing and template placeholders. */
 export function assertSafeWorkflowString(value: string): void {
+  assertNoSecretsString(value)
   const normalized = value.trim()
   for (const pat of UNSAFE_STRING_PATTERNS) {
     if (pat.test(normalized)) {
@@ -45,7 +79,7 @@ export function assertSafeWorkflowString(value: string): void {
   }
 }
 
-function scanUntrustedTree(value: unknown, depth: number, counter: { count: number }): void {
+function scanUntrustedTree(value: unknown, depth: number, counter: { count: number }, parentKey = ''): void {
   if (depth > WORKFLOW_LIMITS.maxDepth) {
     throw new WorkflowValidationError(`Workflow exceeds maximum nesting depth (${WORKFLOW_LIMITS.maxDepth}).`)
   }
@@ -55,13 +89,16 @@ function scanUntrustedTree(value: unknown, depth: number, counter: { count: numb
   }
 
   if (typeof value === 'string') {
+    if (SECRET_KEY_RE.test(parentKey) && value.trim().length > 0) {
+      throw new WorkflowValidationError(`Contract rejected: credential field "${parentKey}" cannot contain secrets.`)
+    }
     assertSafeWorkflowString(value)
     return
   }
 
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) {
-      scanUntrustedTree(value[i], depth + 1, counter)
+      scanUntrustedTree(value[i], depth + 1, counter, parentKey)
     }
     return
   }
@@ -72,7 +109,10 @@ function scanUntrustedTree(value: unknown, depth: number, counter: { count: numb
       if (POISON_KEYS.has(key)) {
         throw new WorkflowValidationError(`Workflow rejected: forbidden key "${key}".`)
       }
-      scanUntrustedTree(obj[key], depth + 1, counter)
+      if (SECRET_KEY_RE.test(key)) {
+        throw new WorkflowValidationError(`Contract rejected: credential field "${key}" is prohibited in shareable artifacts.`)
+      }
+      scanUntrustedTree(obj[key], depth + 1, counter, key)
     }
   }
 }
@@ -83,8 +123,11 @@ export function migrateWorkflowPayload(rawObj: unknown): unknown {
   const copy = { ...(rawObj as Record<string, unknown>) }
   if (copy.schemaVersion === '0.9') {
     copy.schemaVersion = WORKFLOW_SCHEMA_VERSION
-    if (copy.kind === 'fstemplate' && !copy.license) {
-      copy.license = { license: 'MIT', attribution: 'Migrated v0.9 Template' }
+    if ((copy.kind === 'fstemplate' || copy.kind === 'fsrecipe' || copy.kind === 'fsprofile') && !copy.license) {
+      copy.license = { license: 'MIT', attribution: 'Migrated v0.9 Workflow' }
+    }
+    if (copy.kind === 'fsproject' && copy.studioSchemaVersion === undefined) {
+      copy.studioSchemaVersion = 1
     }
   }
   return copy
@@ -175,10 +218,55 @@ export function parseProfileJson(rawText: string): FsProfile {
   return res.data
 }
 
+export function normalizeQaCheckState(entry: { passed: boolean; state?: QaCheckState }): QaCheckState {
+  return entry.state ?? (entry.passed ? 'PASS' : 'FAIL')
+}
+
 export function parseReportJson(rawText: string): FsReport {
   const res = fsReportSchema.safeParse(parseJsonGuarded(rawText))
   if (!res.success) {
     throw new WorkflowValidationError(`Invalid .fsreport.json: ${res.error.issues[0]?.message ?? 'schema mismatch'}`)
   }
   return res.data
+}
+
+export function parseFsProjectJson(rawText: string): FsProjectContract {
+  const res = fsProjectContractSchema.safeParse(parseJsonGuarded(rawText))
+  if (!res.success) {
+    throw new WorkflowValidationError(`Invalid .fsproject.json: ${res.error.issues[0]?.message ?? 'schema mismatch'}`)
+  }
+  return res.data
+}
+
+/** Convert an internal ForgeStudio `Project` cleanly into a canonical `.fsproject.json` contract (zero secrets). */
+export function toCanonicalFsProject(
+  project: Project,
+  bindings: { profileId?: string; templateId?: string } = {},
+): FsProjectContract {
+  const payload = {
+    schemaVersion: WORKFLOW_SCHEMA_VERSION,
+    kind: 'fsproject' as const,
+    id: project.id,
+    name: project.name,
+    projectKind: project.kind,
+    studioSchemaVersion: project.schemaVersion,
+    bindings,
+    assets: project.assets.map((a) => ({
+      id: a.id,
+      relativePath: `assets/${a.id}`,
+      sha256: a.hash,
+      kind: a.kind,
+      mime: a.mime,
+      size: a.size,
+      ...(a.width ? { width: a.width } : {}),
+      ...(a.height ? { height: a.height } : {}),
+      ...(a.duration ? { durationSec: a.duration } : {}),
+    })),
+    project,
+  }
+  return parseFsProjectJson(JSON.stringify(payload))
+}
+
+export function fromCanonicalFsProject(rawText: string): Project {
+  return parseFsProjectJson(rawText).project
 }

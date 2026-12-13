@@ -10,7 +10,8 @@ import { useAppStore } from '@/app/app-store'
 import { useProjectStore } from '@/app/project-store'
 import type { FsRecipe, FsReport } from '@/engine/workflows/schemas'
 import { BUILTIN_PROFILES } from '@/engine/workflows/templates'
-import { parseRecipeJson } from '@/engine/workflows/validator'
+import { parseRecipeJson, parseReportJson } from '@/engine/workflows/validator'
+import { renderClientQaCertificateHtml } from '@/engine/workflows/qa-certificate'
 import { projectToRecipe } from '@/engine/workflows/visual-to-code'
 import {
   LocalStorageCheckpointStore,
@@ -92,6 +93,7 @@ export function RecipeRunnerModal() {
   const unsupportedOps = recipe.steps.filter((s) => !SUPPORTED_BATCH_OPS.has(s.op)).map((s) => s.op)
   const cancelRef = useRef<{ cancelled: boolean }>({ cancelled: false })
   const recipeFileRef = useRef<HTMLInputElement>(null)
+  const reportFileRef = useRef<HTMLInputElement>(null)
   const mediaFileRef = useRef<HTMLInputElement>(null)
 
   const handleCompileFromProject = () => {
@@ -219,6 +221,27 @@ export function RecipeRunnerModal() {
             <Button variant="outline" small onClick={() => recipeFileRef.current?.click()}>
               <Upload size={13} aria-hidden /> Import .fsrecipe
             </Button>
+            <input
+              ref={reportFileRef}
+              type="file"
+              accept=".json,.fsreport.json"
+              className="hidden"
+              onChange={async (e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (!f) return
+                try {
+                  const parsed = parseReportJson(await f.text())
+                  setReport(parsed)
+                  toast('success', `Loaded QA report "${parsed.runId}" (${parsed.items.length} items).`)
+                } catch (err) {
+                  toast('error', err instanceof Error ? err.message : 'Invalid .fsreport.json')
+                }
+              }}
+            />
+            <Button variant="outline" small onClick={() => reportFileRef.current?.click()}>
+              <Upload size={13} aria-hidden /> Import .fsreport
+            </Button>
             <Button
               variant="outline"
               small
@@ -289,19 +312,33 @@ export function RecipeRunnerModal() {
 
         {report ? (
           <div className="border-edge space-y-2 rounded-lg border p-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold">
                 Report {report.resumedFromCheckpoint ? '(Resumed from checkpoint)' : ''} · {report.items.length} items
               </span>
-              <Button
-                variant="outline"
-                small
-                onClick={() =>
-                  downloadBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), `${report.runId}.fsreport.json`)
-                }
-              >
-                <Download size={12} aria-hidden /> Download .fsreport.json
-              </Button>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  variant="outline"
+                  small
+                  onClick={() =>
+                    downloadBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), `${report.runId}.fsreport.json`)
+                  }
+                >
+                  <Download size={12} aria-hidden /> Download .fsreport.json
+                </Button>
+                <Button
+                  variant="secondary"
+                  small
+                  onClick={() =>
+                    downloadBlob(
+                      new Blob([renderClientQaCertificateHtml(report)], { type: 'text/html;charset=utf-8' }),
+                      `${report.runId}.fsreport.html`,
+                    )
+                  }
+                >
+                  <Download size={12} aria-hidden /> Download QA Certificate (.html)
+                </Button>
+              </div>
             </div>
             <div className="max-h-48 space-y-1.5 overflow-y-auto">
               {report.items.map((it) => (

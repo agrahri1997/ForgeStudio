@@ -49,7 +49,7 @@ const zipPath = join(outDir, zipName)
 /* ------------------------------- Exclusions ------------------------------- */
 
 const EXCLUDE_DIRS = new Set([
-  'node_modules', 'dist', 'dist-extension', '.git', 'playwright-report', 'test-results',
+  'node_modules', 'dist', 'dist-extension', 'dist-cli', '.git', 'playwright-report', 'test-results',
   '.tmp', '.tmp-packager-test', '.vercel', '.planning', 'coverage', '.vite', '.cache', 'artifacts', 'graft',
 ])
 const EXCLUDE_FILES = new Set([

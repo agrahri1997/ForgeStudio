@@ -1,0 +1,154 @@
+{
+  "$id": "https://studio.forgegrowai.com/schemas/1.4.0/fsprofile.schema.json",
+  "title": "ForgeStudio fsprofile contract (1.4.0)",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "kind": {
+      "type": "string",
+      "const": "fsprofile"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-_]{1,63}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "license": {
+      "type": "object",
+      "properties": {
+        "license": {
+          "type": "string",
+          "enum": [
+            "MIT",
+            "Apache-2.0",
+            "BSD-2-Clause",
+            "BSD-3-Clause",
+            "ISC",
+            "CC0-1.0",
+            "CC-BY-4.0"
+          ]
+        },
+        "attribution": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "author": {
+          "type": "string",
+          "maxLength": 100
+        }
+      },
+      "required": [
+        "license",
+        "attribution"
+      ],
+      "additionalProperties": false
+    },
+    "video": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 7680
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4320
+        },
+        "fps": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "aspectTolerance": {
+          "default": 0.02,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.2
+        },
+        "maxDurationSec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1800
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "mp4-avc",
+            "webm-vp9",
+            "png",
+            "webp",
+            "gif"
+          ]
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "fps",
+        "aspectTolerance",
+        "maxDurationSec",
+        "format"
+      ],
+      "additionalProperties": false
+    },
+    "audio": {
+      "type": "object",
+      "properties": {
+        "targetLufs": {
+          "type": "number",
+          "minimum": -30,
+          "maximum": -6
+        },
+        "maxTruePeakDbtp": {
+          "type": "number",
+          "minimum": -6,
+          "maximum": 0
+        },
+        "trimSilence": {
+          "default": false,
+          "type": "boolean"
+        },
+        "silenceThresholdDb": {
+          "default": -42,
+          "type": "number",
+          "minimum": -70,
+          "maximum": -10
+        },
+        "silenceMinMs": {
+          "default": 450,
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 5000
+        }
+      },
+      "required": [
+        "targetLufs",
+        "maxTruePeakDbtp",
+        "trimSilence",
+        "silenceThresholdDb",
+        "silenceMinMs"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "kind",
+    "id",
+    "name",
+    "license",
+    "video",
+    "audio"
+  ],
+  "additionalProperties": false
+}

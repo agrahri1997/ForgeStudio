@@ -10,9 +10,13 @@
   "engines": {
     "node": ">=20.0.0"
   },
+  "bin": {
+    "forgestudio": "./dist-cli/forgestudio.mjs"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:cli": "node scripts/build-cli.mjs",
     "build:extension": "node scripts/build-extension.js",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty",
@@ -26,6 +30,7 @@
     "contrast": "node scripts/contrast-check.js",
     "fixtures": "node scripts/generate-fixtures.js",
     "icons": "node scripts/generate-icons.js",
+    "schemas": "node scripts/generate-schemas.mjs",
     "package:zip": "node scripts/package-source.js"
   },
   "dependencies": {
