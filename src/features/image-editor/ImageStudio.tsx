@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useProjectStore } from '@/app/project-store'
 import { useAppStore } from '@/app/app-store'
-import type { Layer, ShapeLayer, RegionEffectLayer } from '@/engine/projects/schema'
+import { ensureStudioProject } from '@/app/ensure-project'
+import type { Layer, ShapeLayer, RegionEffectLayer, Project } from '@/engine/projects/schema'
 import {
   renderImageDoc,
   computeOutputSize,
@@ -17,8 +18,10 @@ import {
 import { getSourceBitmap } from '@/engine/media/bitmap-cache'
 import { ImageInspector, ImageExportDialog } from './image-parts'
 import { useImportFiles } from '@/features/import/use-import'
+import type { RawImageData } from '@/engine/watermark/inpaint-core'
+import { createSampleScreenshotFile } from '@/features/import/sample-media'
 import { uid, clamp } from '@/shared/utils'
-import { Button, Dialog, Tooltip, Select } from '@/design-system/components'
+import { Button, Dialog, Tooltip, Select, MobileBottomSheet } from '@/design-system/components'
 import {
   MousePointer2,
   Type,
@@ -38,10 +41,14 @@ import {
   ZoomIn,
   ZoomOut,
   Maximize,
-  ImageOff,
+  AlertTriangle,
   Upload,
   SplitSquareHorizontal,
   Download,
+  SlidersHorizontal,
+  Layers as LayersIcon,
+  RotateCcw,
+  Sparkles,
 } from 'lucide-react'
 
 export type ImageTool =
@@ -66,11 +73,16 @@ export function ImageStudio() {
   const selectedLayerId = useProjectStore((s) => s.selectedLayerId)
   const selectLayer = useProjectStore((s) => s.selectLayer)
   const toast = useAppStore((s) => s.toast)
-  const navigate = useAppStore((s) => s.navigate)
   const { importAndToast } = useImportFiles()
+  const activeProject = project?.kind === 'image' ? project : null
+
   /** Import images and — if the doc has no base yet — adopt the first one. */
   const importAndSetBase = useCallback(
     async (files: File[]) => {
+      const current = useProjectStore.getState().project
+      if (!current || current.kind !== 'image') {
+        await ensureStudioProject('image')
+      }
       const summary = await importAndToast(files)
       const first = summary.imported.find((a) => a.kind === 'image')
       if (first) {
@@ -100,8 +112,11 @@ export function ImageStudio() {
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false)
   const [inspectorTab, setInspectorTab] = useState('adjust')
   const [textEditModal, setTextEditModal] = useState<{ id: string; text: string } | null>(null)
+  const [enhancedPreview, setEnhancedPreview] = useState<{ img: RawImageData; label: string } | null>(null)
+  const [splitPct, setSplitPct] = useState(50)
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const enhancedCanvasRef = useRef<HTMLCanvasElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{
     mode: 'create' | 'move' | 'crop' | 'crop-move'
@@ -109,11 +124,11 @@ export function ImageStudio() {
     startY: number
     layerId?: string
     orig?: Partial<Layer>
-    beforeSnapshot?: typeof project
+    beforeSnapshot?: Project
     moved?: boolean
   } | null>(null)
 
-  const doc = project?.imageDoc ?? null
+  const doc = activeProject?.imageDoc ?? null
 
   /* ---------------------------- Load source ---------------------------- */
   const baseAssetId = doc?.baseAssetId && doc.baseAssetId !== 'none' ? doc.baseAssetId : ''
@@ -137,7 +152,7 @@ export function ImageStudio() {
   /* ----------------------------- Rendering ----------------------------- */
   const render = useCallback(() => {
     const canvas = canvasRef.current
-    if (!canvas || !doc || !source || !project) return
+    if (!canvas || !doc || !source || !activeProject) return
     const out = computeOutputSize(doc, source.width, source.height)
     // Preview scale: fit viewport (or explicit zoom), clamping backing buffer to <= 40 MP
     const viewport = viewportRef.current
@@ -169,7 +184,7 @@ export function ImageStudio() {
     } else {
       renderImageDoc(canvas, doc, source, { scale })
     }
-  }, [doc, source, fitMode, zoom, showOriginal, project])
+  }, [doc, source, fitMode, zoom, showOriginal, activeProject])
 
   useEffect(() => {
     render()
@@ -184,6 +199,31 @@ export function ImageStudio() {
   /* --------------------------- Crop overlay ---------------------------- */
   const [cropRect, setCropRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
   const [cropAspect, setCropAspect] = useState('free')
+
+  const handleTrySample = useCallback(async () => {
+    try {
+      await importAndSetBase([await createSampleScreenshotFile()])
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Failed to generate sample image')
+    }
+  }, [importAndSetBase, toast])
+
+  const resetImageWorkspace = useCallback(() => {
+    mutate(
+      (d) => {
+        if (!d.imageDoc) return
+        d.imageDoc.baseAssetId = 'none'
+        d.imageDoc.layers = []
+        d.imageDoc.adjustments = neutralAdjustments()
+        d.imageDoc.transform = { crop: null, rotate: 0, flipH: false, flipV: false, resize: null }
+      },
+      { label: 'Reset image workspace' },
+    )
+    selectLayer(null)
+    setLoadedSource({ assetId: '', bitmap: null })
+    setCropRect(null)
+    setShowOriginal(false)
+  }, [mutate, selectLayer])
 
   const activateTool = useCallback(
     (next: ImageTool) => {
@@ -226,7 +266,7 @@ export function ImageStudio() {
   }
 
   function onPointerDown(e: React.PointerEvent) {
-    if (!doc || !source || !project) return
+    if (!doc || !source || !activeProject) return
     const p = docCoords(e)
     ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
 
@@ -253,7 +293,7 @@ export function ImageStudio() {
           startY: p.y,
           layerId: hit.id,
           orig: { ...hit },
-          beforeSnapshot: structuredClone(project),
+          beforeSnapshot: structuredClone(activeProject),
           moved: false,
         }
       }
@@ -359,7 +399,7 @@ export function ImageStudio() {
   function onPointerUp(e: React.PointerEvent) {
     const drag = dragRef.current
     dragRef.current = null
-    if (!drag || !doc || !source || !project) return
+    if (!drag || !doc || !source || !activeProject) return
     if (drag.mode === 'crop' || drag.mode === 'crop-move') return
     if (drag.mode === 'move') {
       if (drag.moved && drag.beforeSnapshot) {
@@ -445,13 +485,12 @@ export function ImageStudio() {
   useEffect(() => {
     const hasSrc = !!source && !!baseAssetId
     const onKey = (e: KeyboardEvent) => {
-      if (!project || !doc) return
+      if (!activeProject || !doc || !hasSrc) return
       const target = e.target as HTMLElement
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return
       if (document.querySelector('[role="dialog"], [role="listbox"]')) return
       const mod = e.ctrlKey || e.metaKey
       if (mod && e.key.toLowerCase() === 'e') {
-        if (!hasSrc) return
         e.preventDefault()
         setExportOpen(true)
         return
@@ -489,24 +528,9 @@ export function ImageStudio() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [project, doc, source, baseAssetId, selectedLayerId, mutate, selectLayer, activateTool])
+  }, [activeProject, doc, source, baseAssetId, selectedLayerId, mutate, selectLayer, activateTool])
 
   /* -------------------------------- Render -------------------------------- */
-  if (!project || !doc) {
-    return (
-      <div className="flex h-full items-center justify-center p-6">
-        <div className="empty-state max-w-md">
-          <ImageOff size={22} aria-hidden />
-          <p className="text-sm font-medium">No image project is open</p>
-          <p className="text-xs">Create or open an image project from the Project Hub to edit images here.</p>
-          <Button variant="primary" small onClick={() => navigate({ view: 'hub' })}>
-            Back to Project Hub
-          </Button>
-        </div>
-      </div>
-    )
-  }
-
   const hasSource = !!source && !!baseAssetId
 
   const TOOLS: { id: ImageTool; icon: typeof MousePointer2; label: string; key: string }[] = [
@@ -522,290 +546,395 @@ export function ImageStudio() {
     { id: 'crop', icon: Crop, label: 'Crop the image', key: 'K' },
   ]
 
+  const getCurrentCanvasRaw = useCallback((): RawImageData | null => {
+    const c = canvasRef.current
+    if (!c || c.width === 0 || c.height === 0) return null
+    if (doc && source && (doc.adjustments.sharpen > 0 || (doc.adjustments.denoise ?? 0) > 0 || doc.layers.length > 0)) {
+      const out = computeOutputSize(doc, source.width, source.height)
+      const scale = c.width / Math.max(1, out.w)
+      const scratch = document.createElement('canvas')
+      renderImageDoc(
+        scratch,
+        { ...doc, adjustments: { ...doc.adjustments, sharpen: 0, denoise: 0 }, layers: [] },
+        source,
+        { scale },
+      )
+      const sctx = scratch.getContext('2d')
+      if (sctx) {
+        const id = sctx.getImageData(0, 0, scratch.width, scratch.height)
+        return { width: id.width, height: id.height, data: new Uint8ClampedArray(id.data) }
+      }
+    }
+    const ctx = c.getContext('2d')
+    if (!ctx) return null
+    const id = ctx.getImageData(0, 0, c.width, c.height)
+    return { width: id.width, height: id.height, data: new Uint8ClampedArray(id.data) }
+  }, [doc, source])
+
+  useEffect(() => {
+    const ec = enhancedCanvasRef.current
+    const orig = canvasRef.current
+    if (!ec || !orig || !enhancedPreview) return
+    ec.width = enhancedPreview.img.width
+    ec.height = enhancedPreview.img.height
+    ec.style.width = orig.style.width
+    ec.style.height = orig.style.height
+    const ctx = ec.getContext('2d')
+    if (ctx) {
+      ctx.putImageData(
+        new ImageData(new Uint8ClampedArray(enhancedPreview.img.data), enhancedPreview.img.width, enhancedPreview.img.height),
+        0,
+        0,
+      )
+    }
+  }, [enhancedPreview])
+
+  const inspectorProps = {
+    doc,
+    selectedLayerId,
+    onSelectLayer: selectLayer,
+    hasSource,
+    brandColors: activeProject?.brand.colors ?? ['#14281D', '#C7401A', '#FAF7F1'],
+    tab: inspectorTab,
+    onTabChange: setInspectorTab,
+    sourceRawProvider: getCurrentCanvasRaw,
+    enhancedPreviewActive: Boolean(enhancedPreview),
+    onEnhancedPreview: (img: RawImageData, label: string) => setEnhancedPreview({ img, label }),
+    onClearEnhancedPreview: () => setEnhancedPreview(null),
+  }
+
   return (
-    <div className="flex h-full min-w-0">
-      {/* Tool rail */}
-      <div
-        className={`${mobileToolsOpen ? 'flex' : 'max-md:hidden'} flex w-[52px] shrink-0 flex-col gap-1 border-r p-1.5`}
-        style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
-        role="toolbar"
-        aria-label="Image tools"
-      >
-        {TOOLS.map((t) => (
-          <Tooltip key={t.id} label={`${t.label} (${t.key})`}>
-            <button
-              className="flex h-9 w-9 items-center justify-center rounded-lg"
-              data-active={tool === t.id}
-              aria-pressed={tool === t.id}
-              aria-label={t.label}
-              onClick={() => activateTool(t.id)}
-              style={{
-                background: tool === t.id ? 'var(--surface-hover)' : 'transparent',
-                color: tool === t.id ? 'var(--foreground)' : 'var(--muted-foreground)',
-                border: tool === t.id ? '1px solid var(--border-strong)' : '1px solid transparent',
-              }}
-            >
-              <t.icon size={16} aria-hidden />
-            </button>
-          </Tooltip>
-        ))}
-        <div className="mt-1 border-t pt-1" style={{ borderColor: 'var(--border)' }}>
-          <Tooltip label="Rotate 90°">
-            <button
-              className="flex h-9 w-9 items-center justify-center rounded-lg"
-              aria-label="Rotate 90 degrees"
-              style={{ color: 'var(--muted-foreground)' }}
-              onClick={() =>
-                mutate((d) => {
-                  const t = d.imageDoc!.transform
-                  t.rotate = (((t.rotate + 90) % 360) as 0 | 90 | 180 | 270)
-                })
-              }
-            >
-              <RotateCw size={16} aria-hidden />
-            </button>
-          </Tooltip>
-          <Tooltip label="Flip horizontal">
-            <button
-              className="flex h-9 w-9 items-center justify-center rounded-lg"
-              aria-label="Flip horizontally"
-              style={{ color: 'var(--muted-foreground)' }}
-              onClick={() => mutate((d) => void (d.imageDoc!.transform.flipH = !d.imageDoc!.transform.flipH))}
-            >
-              <FlipHorizontal size={16} aria-hidden />
-            </button>
-          </Tooltip>
-          <Tooltip label="Flip vertical">
-            <button
-              className="flex h-9 w-9 items-center justify-center rounded-lg"
-              aria-label="Flip vertically"
-              style={{ color: 'var(--muted-foreground)' }}
-              onClick={() => mutate((d) => void (d.imageDoc!.transform.flipV = !d.imageDoc!.transform.flipV))}
-            >
-              <FlipVertical size={16} aria-hidden />
-            </button>
-          </Tooltip>
-        </div>
-      </div>
-
-      {/* Canvas column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Canvas toolbar */}
-        <div
-          className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1"
-          style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
-        >
-          <Button variant="ghost" iconOnly aria-label="Undo" onClick={() => useProjectStore.getState().undo()}>
-            <Undo2 size={15} aria-hidden />
-          </Button>
-          <Button variant="ghost" iconOnly aria-label="Redo" onClick={() => useProjectStore.getState().redo()}>
-            <Redo2 size={15} aria-hidden />
-          </Button>
-          <div className="mx-1 h-5 w-px" style={{ background: 'var(--border)' }} />
-          <Button
-            variant={showOriginal ? 'accent' : 'ghost'}
-            small
-            onClick={() => setShowOriginal((v) => !v)}
-            aria-pressed={showOriginal}
-            title="Before/after comparison (B)"
+    <div className="flex h-full min-w-0 flex-col">
+      <div className="flex min-h-0 flex-1 min-w-0">
+        {/* Desktop Tool rail (shown only when image is loaded) */}
+        {hasSource ? (
+          <div
+            className={`${mobileToolsOpen ? 'flex' : 'hidden md:flex'} w-13 shrink-0 flex-col gap-1 border-r p-1.5`}
+            style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+            role="toolbar"
+            aria-label="Image tools"
           >
-            <SplitSquareHorizontal size={13} aria-hidden /> {showOriginal ? 'Before' : 'After'}
-          </Button>
-          {tool === 'crop' && cropRect ? (
-            <>
-              <Select
-                ariaLabel="Crop aspect ratio"
-                value={cropAspect}
-                onValueChange={(v) => {
-                  setCropAspect(v)
-                  const out = computeOutputSize(doc, source!.width, source!.height)
-                  if (v === 'free') return
-                  const ratio = ASPECT_PRESETS.find((p) => p.id === v)?.ratio
-                  if (!ratio) return
-                  const fitted = fitAspectRect(ratio, out.w * 0.84, out.h * 0.84)
-                  setCropRect({ x: (out.w - fitted.w) / 2, y: (out.h - fitted.h) / 2, w: fitted.w, h: fitted.h })
-                }}
-                options={ASPECT_PRESETS.map((p) => ({ value: p.id, label: p.label }))}
-              />
-              <Button
-                variant="primary"
-                small
-                onClick={() => {
-                  if (!cropRect || cropRect.w < 8 || cropRect.h < 8 || !source) {
-                    toast('warning', 'The crop region is too small.')
-                    return
-                  }
-                  const currentOut = computeOutputSize(doc, source.width, source.height)
-                  const mapped = docRectToSourceCrop(doc, source.width, source.height, {
-                    x: cropRect.x / currentOut.w,
-                    y: cropRect.y / currentOut.h,
-                    w: cropRect.w / currentOut.w,
-                    h: cropRect.h / currentOut.h,
-                  })
-                  mutate((d) => {
-                    d.imageDoc!.transform.crop = mapped
-                  })
-                  activateTool('select')
-                }}
-              >
-                Apply crop
-              </Button>
-              <Button variant="ghost" small onClick={() => activateTool('select')}>
-                Cancel
-              </Button>
-            </>
-          ) : null}
-          <Button
-            variant={mobileToolsOpen ? 'accent' : 'ghost'}
-            small
-            className="md:hidden"
-            onClick={() => setMobileToolsOpen((v) => !v)}
-          >
-            Tools
-          </Button>
-          <Button
-            variant={mobileInspectorOpen ? 'accent' : 'ghost'}
-            small
-            className="lg:hidden"
-            onClick={() => setMobileInspectorOpen((v) => !v)}
-          >
-            Inspector
-          </Button>
-          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
-            <Button
-              variant="ghost"
-              iconOnly
-              aria-label="Zoom out"
-              onClick={() => {
-                setFitMode(false)
-                setZoom((z) => clamp(z / 1.25, 0.05, 8))
-              }}
-            >
-              <ZoomOut size={15} aria-hidden />
-            </Button>
-            <span className="w-12 text-center text-xs tabular-nums" style={{ color: 'var(--muted-foreground)' }}>
-              {fitMode ? 'fit' : `${Math.round(zoom * 100)}%`}
-            </span>
-            <Button
-              variant="ghost"
-              iconOnly
-              aria-label="Zoom in"
-              onClick={() => {
-                setFitMode(false)
-                setZoom((z) => clamp(z * 1.25, 0.05, 8))
-              }}
-            >
-              <ZoomIn size={15} aria-hidden />
-            </Button>
-            <Button variant="ghost" iconOnly aria-label="Fit to screen" onClick={() => setFitMode(true)}>
-              <Maximize size={15} aria-hidden />
-            </Button>
-            <Button variant="primary" small disabled={!hasSource} onClick={() => setExportOpen(true)}>
-              <Download size={13} aria-hidden /> Export
-            </Button>
-          </div>
-        </div>
-
-        {/* Viewport */}
-        <div
-          ref={viewportRef}
-          className="checkerboard relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-4"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onDoubleClick={(e) => {
-            if (!doc || !source) return
-            const p = docCoords(e as unknown as React.PointerEvent)
-            const hit = hitLayer(p.x, p.y)
-            if (hit?.type === 'text') {
-              selectLayer(hit.id)
-              setInspectorTab('layers')
-              setTextEditModal({ id: hit.id, text: hit.text })
-            }
-          }}
-          onDragOver={(e) => {
-            if (e.dataTransfer?.types?.includes('Files')) e.preventDefault()
-          }}
-          onDrop={async (e) => {
-            const files = Array.from(e.dataTransfer?.files ?? [])
-            if (files.length === 0) return
-            e.preventDefault()
-            await importAndSetBase(files)
-          }}
-          style={{ cursor: tool === 'select' ? 'default' : 'crosshair' }}
-        >
-          {!hasSource ? (
-            <div className="empty-state max-w-md">
-              {loadingSource ? (
-                <p className="text-sm font-medium">Loading image…</p>
-              ) : baseAssetId ? (
-                <>
-                  <ImageOff size={22} aria-hidden />
-                  <p className="text-sm font-medium">The base image is missing from local storage</p>
-                  <p className="text-xs">It may have been deleted. Import a new image to continue.</p>
-                  <ImportButton onImport={importAndSetBase} />
-                </>
-              ) : (
-                <>
-                  <Upload size={22} aria-hidden />
-                  <p className="text-sm font-medium">Import an image to start editing</p>
-                  <p className="text-xs">PNG, JPEG or WebP up to 40 MP. Drag and drop works too.</p>
-                  <ImportButton onImport={importAndSetBase} />
-                </>
-              )}
+            {TOOLS.map((t) => (
+              <Tooltip key={t.id} label={`${t.label} (${t.key})`}>
+                <button
+                  className="flex h-9 w-9 items-center justify-center rounded-lg"
+                  data-active={tool === t.id}
+                  aria-pressed={tool === t.id}
+                  aria-label={t.label}
+                  onClick={() => activateTool(t.id)}
+                  style={{
+                    background: tool === t.id ? 'var(--accent-soft)' : 'transparent',
+                    color: tool === t.id ? 'var(--accent-ink)' : 'var(--muted-foreground)',
+                    border: tool === t.id ? '1px solid var(--accent-strong)' : '1px solid transparent',
+                  }}
+                >
+                  <t.icon size={16} aria-hidden />
+                </button>
+              </Tooltip>
+            ))}
+            <div className="border-edge mt-1 border-t pt-1">
+              {(
+                [
+                  ['Rotate 90°', 'Rotate 90 degrees', RotateCw, () => mutate((d) => { const t = d.imageDoc!.transform; t.rotate = (((t.rotate + 90) % 360) as 0 | 90 | 180 | 270) })],
+                  ['Flip horizontal', 'Flip horizontally', FlipHorizontal, () => mutate((d) => void (d.imageDoc!.transform.flipH = !d.imageDoc!.transform.flipH))],
+                  ['Flip vertical', 'Flip vertically', FlipVertical, () => mutate((d) => void (d.imageDoc!.transform.flipV = !d.imageDoc!.transform.flipV))],
+                ] as const
+              ).map(([tip, aria, Icon, onClick]) => (
+                <Tooltip key={tip} label={tip}>
+                  <button
+ className="text-muted flex h-9 w-9 items-center justify-center rounded-lg"
+ aria-label={aria}
+ 
+ onClick={onClick}
+ >
+                    <Icon size={16} aria-hidden />
+                  </button>
+                </Tooltip>
+              ))}
             </div>
-          ) : (
-            <canvas
-              ref={canvasRef}
-              className="max-w-none rounded-sm shadow-lg"
-              aria-label="Image preview"
-              role="img"
-            />
-          )}
+          </div>
+        ) : null}
 
-          {/* Crop overlay */}
-          {tool === 'crop' && cropRect && hasSource && source ? (
-            <CropOverlay cropRect={cropRect} outW={computeOutputSize(doc, source.width, source.height).w} canvasRef={canvasRef} />
+        {/* Canvas column */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Canvas toolbar (shown only when image loaded) */}
+          {hasSource ? (
+            <div
+              className="surface-bar flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1"
+            >
+              <Button variant="ghost" iconOnly aria-label="Undo" onClick={() => useProjectStore.getState().undo()}>
+                <Undo2 size={15} aria-hidden />
+              </Button>
+              <Button variant="ghost" iconOnly aria-label="Redo" onClick={() => useProjectStore.getState().redo()}>
+                <Redo2 size={15} aria-hidden />
+              </Button>
+              <div className="bg-edge mx-1 h-5 w-px" />
+              <Button
+                variant={showOriginal ? 'accent' : 'ghost'}
+                small
+                onClick={() => setShowOriginal((v) => !v)}
+                aria-pressed={showOriginal}
+                title="Before/after comparison (B)"
+              >
+                <SplitSquareHorizontal size={13} aria-hidden /> {showOriginal ? 'Before' : 'After'}
+              </Button>
+              {tool === 'crop' && cropRect && doc && source ? (
+                <>
+                  <Select
+                    ariaLabel="Crop aspect ratio"
+                    value={cropAspect}
+                    onValueChange={(v) => {
+                      setCropAspect(v)
+                      const out = computeOutputSize(doc, source.width, source.height)
+                      if (v === 'free') return
+                      const ratio = ASPECT_PRESETS.find((p) => p.id === v)?.ratio
+                      if (!ratio) return
+                      const fitted = fitAspectRect(ratio, out.w * 0.84, out.h * 0.84)
+                      setCropRect({ x: (out.w - fitted.w) / 2, y: (out.h - fitted.h) / 2, w: fitted.w, h: fitted.h })
+                    }}
+                    options={ASPECT_PRESETS.map((p) => ({ value: p.id, label: p.label }))}
+                  />
+                  <Button
+                    variant="primary"
+                    small
+                    onClick={() => {
+                      if (!cropRect || cropRect.w < 8 || cropRect.h < 8 || !source) {
+                        toast('warning', 'The crop region is too small.')
+                        return
+                      }
+                      const currentOut = computeOutputSize(doc, source.width, source.height)
+                      const mapped = docRectToSourceCrop(doc, source.width, source.height, {
+                        x: cropRect.x / currentOut.w,
+                        y: cropRect.y / currentOut.h,
+                        w: cropRect.w / currentOut.w,
+                        h: cropRect.h / currentOut.h,
+                      })
+                      mutate((d) => {
+                        d.imageDoc!.transform.crop = mapped
+                      })
+                      activateTool('select')
+                    }}
+                  >
+                    Apply crop
+                  </Button>
+                  <Button variant="ghost" small onClick={() => activateTool('select')}>
+                    Cancel
+                  </Button>
+                </>
+              ) : null}
+              <Button
+                variant={mobileToolsOpen ? 'accent' : 'ghost'}
+                small
+                className="hidden sm:inline-flex md:hidden"
+                onClick={() => setMobileToolsOpen((v) => !v)}
+              >
+                Tools
+              </Button>
+              <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+                <Button
+                  variant="ghost"
+                  iconOnly
+                  aria-label="Zoom out"
+                  onClick={() => {
+                    setFitMode(false)
+                    setZoom((z) => clamp(z / 1.25, 0.05, 8))
+                  }}
+                >
+                  <ZoomOut size={15} aria-hidden />
+                </Button>
+                <span className="text-muted hidden w-12 text-center text-xs tabular-nums sm:inline-block">
+                  {fitMode ? 'fit' : `${Math.round(zoom * 100)}%`}
+                </span>
+                <Button
+                  variant="ghost"
+                  iconOnly
+                  aria-label="Zoom in"
+                  onClick={() => {
+                    setFitMode(false)
+                    setZoom((z) => clamp(z * 1.25, 0.05, 8))
+                  }}
+                >
+                  <ZoomIn size={15} aria-hidden />
+                </Button>
+                <Button variant="ghost" iconOnly aria-label="Fit to screen" onClick={() => setFitMode(true)}>
+                  <Maximize size={15} aria-hidden />
+                </Button>
+                <Button variant="ghost" small aria-label="Reset image workspace" onClick={resetImageWorkspace}>
+                  <RotateCcw size={13} aria-hidden /> Reset
+                </Button>
+                <Button variant="primary" small onClick={() => setExportOpen(true)}>
+                  <Download size={13} aria-hidden /> Export
+                </Button>
+              </div>
+            </div>
           ) : null}
-        </div>
 
-        {/* Status bar */}
-        <div
-          className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-4 gap-y-0.5 border-t px-3 py-1 text-xs"
-          style={{ borderColor: 'var(--border)', background: 'var(--surface)', color: 'var(--muted-foreground)' }}
-        >
-          {hasSource && source ? (
-            <>
+          {/* Viewport */}
+          <div
+            ref={viewportRef}
+            className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-4"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onDoubleClick={(e) => {
+              if (!doc || !source) return
+              const p = docCoords(e as unknown as React.PointerEvent)
+              const hit = hitLayer(p.x, p.y)
+              if (hit?.type === 'text') {
+                selectLayer(hit.id)
+                setInspectorTab('layers')
+                setTextEditModal({ id: hit.id, text: hit.text })
+              }
+            }}
+            onDragOver={(e) => {
+              if (e.dataTransfer?.types?.includes('Files')) e.preventDefault()
+            }}
+            onDrop={async (e) => {
+              const files = Array.from(e.dataTransfer?.files ?? [])
+              if (files.length === 0) return
+              e.preventDefault()
+              await importAndSetBase(files)
+            }}
+            style={{
+              background: 'var(--canvas-void)',
+              cursor: !hasSource ? 'default' : tool === 'select' ? 'default' : 'crosshair',
+            }}
+          >
+            {!hasSource ? (
+              <div className="panel empty-card shadow-sm sm:p-8">
+                {loadingSource ? (
+                  <p className="text-sm font-medium">Loading image…</p>
+                ) : baseAssetId ? (
+                  <>
+                    <AlertTriangle size={24} aria-hidden style={{ color: 'var(--accent-ink)' }} />
+                    <p className="text-sm font-medium">The base image is missing from local storage</p>
+                    <p className="text-muted text-xs">It may have been deleted. Import a new image to continue.</p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <ImportButton onImport={importAndSetBase} />
+                      <Button variant="outline" onClick={() => void handleTrySample()}>
+                        <Sparkles size={14} aria-hidden /> Try Sample
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <span className="empty-icon">
+                      <Upload size={22} aria-hidden />
+                    </span>
+                    <p className="text-heading text-lg font-semibold">
+                      Create something with your <span className="text-accent-strong font-serif-italic">image</span>
+                    </p>
+                    <p className="text-muted text-xs">
+                      Drag and drop a file here, or choose an image — PNG, JPEG or WebP up to 40 MP.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <ImportButton onImport={importAndSetBase} />
+                      <Button variant="outline" onClick={() => void handleTrySample()}>
+                        <Sparkles size={14} aria-hidden /> Try Sample
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="checkerboard relative inline-block rounded-sm shadow-lg">
+                <canvas
+                  ref={canvasRef}
+                  className="block max-w-none"
+                  aria-label="Image preview"
+                  role="img"
+                />
+                {enhancedPreview ? (
+                  <>
+                    <canvas
+                      ref={enhancedCanvasRef}
+                      aria-label="Enhanced split preview"
+                      className="pointer-events-none absolute inset-0 block max-w-none"
+                      style={{ clipPath: `inset(0 0 0 ${splitPct}%)` }}
+                    />
+                    <div
+                      className="pointer-events-none absolute inset-y-0 w-0.5 bg-[#D94A21]"
+                      style={{ left: `${splitPct}%` }}
+                    />
+                    <div className="glass-dock border-edge absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border px-3 py-1 text-[11px]">
+                      <span>Before / After ({enhancedPreview.label})</span>
+                      <input
+                        type="range"
+                        aria-label="Enhance Before/After split"
+                        min={0}
+                        max={100}
+                        value={splitPct}
+                        onChange={(e) => setSplitPct(Number(e.target.value))}
+                        className="w-24 accent-[#D94A21]"
+                      />
+                    </div>
+                  </>
+                ) : null}
+                {tool === 'crop' && cropRect && doc && source ? (
+                  <CropOverlay cropRect={cropRect} outW={computeOutputSize(doc, source.width, source.height).w} canvasRef={canvasRef} />
+                ) : null}
+              </div>
+            )}
+          </div>
+
+          {/* Desktop status bar */}
+          {hasSource && doc && source ? (
+            <div
+              className="hidden min-h-7 shrink-0 flex-wrap items-center gap-x-4 gap-y-0.5 border-t px-3 py-1 text-xs tabular-nums lg:flex"
+              style={{ borderColor: 'var(--border)', background: 'var(--surface)', color: 'var(--muted-foreground)' }}
+            >
               <span>
                 Source {source.width}×{source.height}
               </span>
               <span>
-                Output {computeOutputSize(doc, source.width, source.height).w}×
-                {computeOutputSize(doc, source.width, source.height).h}
+                Output {computeOutputSize(doc, source.width, source.height).w}×{computeOutputSize(doc, source.width, source.height).h}
               </span>
               <span>
                 {doc.layers.length} layer{doc.layers.length === 1 ? '' : 's'}
               </span>
-            </>
-          ) : (
-            <span>No image</span>
-          )}
-          <span className="ml-auto hidden sm:inline">B: before/after · Ctrl+Z: undo · Ctrl+E: export</span>
+              <span className="ml-auto">B: before/after · Ctrl+Z: undo · Ctrl+E: export</span>
+            </div>
+          ) : null}
+
+          {/* Mobile Lightroom-style bottom tool dock (<lg, shown when image loaded) */}
+          {hasSource ? (
+            <div className="border-edge glass-dock flex shrink-0 items-center justify-around gap-1 border-t px-2 py-1.5 lg:hidden">
+              {(
+                [
+                  ['Adjust', SlidersHorizontal, false, () => { setInspectorTab('adjust'); setMobileInspectorOpen(true) }],
+                  ['Rotate', RotateCw, false, () => mutate((d) => { const t = d.imageDoc!.transform; t.rotate = (((t.rotate + 90) % 360) as 0 | 90 | 180 | 270) })],
+                  ['Flip', FlipHorizontal, false, () => mutate((d) => void (d.imageDoc!.transform.flipH = !d.imageDoc!.transform.flipH))],
+                  ['Crop', Crop, tool === 'crop', () => activateTool(tool === 'crop' ? 'select' : 'crop')],
+                  ['Layers', LayersIcon, false, () => { setInspectorTab('layers'); setMobileInspectorOpen(true) }],
+                ] as const
+              ).map(([label, Icon, active, onClick]) => (
+                <Button key={label} variant={active ? 'primary' : 'ghost'} small className="min-h-11 flex-1" onClick={onClick}>
+                  <Icon size={14} aria-hidden /> {label}
+                </Button>
+              ))}
+            </div>
+          ) : null}
         </div>
+
+        {/* Desktop Inspector (lg+, hidden on zero-state) */}
+        {hasSource ? (
+          <ImageInspector {...inspectorProps} onExport={() => setExportOpen(true)} className="hidden lg:flex" />
+        ) : null}
       </div>
 
-      {/* Inspector */}
-      <ImageInspector
-        doc={doc}
-        selectedLayerId={selectedLayerId}
-        onSelectLayer={selectLayer}
-        hasSource={hasSource}
-        onExport={() => setExportOpen(true)}
-        brandColors={project.brand.colors}
-        className={mobileInspectorOpen ? 'fixed inset-y-12 right-0 z-40 flex shadow-xl lg:static lg:shadow-none' : 'max-lg:hidden'}
-        tab={inspectorTab}
-        onTabChange={setInspectorTab}
-      />
+      {/* Mobile Bottom Sheet Inspector (<lg) */}
+      {hasSource ? (
+        <MobileBottomSheet open={mobileInspectorOpen} onOpenChange={setMobileInspectorOpen} title="Image Adjustments & Layers">
+          <ImageInspector
+            {...inspectorProps}
+            onExport={() => {
+              setMobileInspectorOpen(false)
+              setExportOpen(true)
+            }}
+            className="!w-full !border-0"
+          />
+        </MobileBottomSheet>
+      ) : null}
 
       {/* Quick inline text editor (double-click canvas text) */}
       {textEditModal ? (
@@ -846,8 +975,8 @@ export function ImageStudio() {
       ) : null}
 
       {/* Export dialog */}
-      {hasSource && source ? (
-        <ImageExportDialog open={exportOpen} onOpenChange={setExportOpen} doc={doc} source={source} projectName={project.name} />
+      {hasSource && doc && source && activeProject ? (
+        <ImageExportDialog open={exportOpen} onOpenChange={setExportOpen} doc={doc} source={source} projectName={activeProject.name} />
       ) : null}
     </div>
   )

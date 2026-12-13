@@ -16,13 +16,14 @@ import {
   readHeartbeat,
   clearHeartbeat,
   exportProjectZip,
-  projectToPortableJson,
+  projectToCanonicalJson,
 } from '@/engine/projects/io'
 import { openDb, wipeAllData } from '@/engine/storage/db'
 import { clearBitmapCache } from '@/engine/media/bitmap-cache'
 import { makeClip, makeAudioClip } from '@/engine/video/timeline-model'
-import { releasePreviewMedia } from '@/features/video-editor/VideoStudio'
+import { releasePreviewMedia } from '@/features/video-editor/preview-media'
 import { Button, Dialog, ConfirmDialog, Select } from '@/design-system/components'
+import { ExtensionCard } from '@/design-system/ExtensionCard'
 import { useImportFiles } from '@/features/import/use-import'
 import { downloadBlob, safeFilename, formatBytes, uid } from '@/shared/utils'
 import {
@@ -32,7 +33,6 @@ import {
   Eraser,
   Plus,
   Upload,
-  FolderOpen,
   Trash2,
   Download,
   HardDrive,
@@ -41,24 +41,74 @@ import {
   Cpu,
   FileJson,
   Sparkles,
+  Scale,
+  ExternalLink,
+  Mic,
+  Terminal,
 } from 'lucide-react'
 
 type StarterId = (typeof starterWorkflowSchema)['options'][number]
 
-const STARTERS: { id: StarterId; kind: ProjectKind; title: string; description: string; icon: typeof ImageIcon }[] = [
-  { id: 'screenshot-annotation', kind: 'image', title: 'Annotate a screenshot', description: 'Import a screenshot, add arrows, text and blur, export a clean PNG.', icon: ImageIcon },
-  { id: 'product-demo', kind: 'video', title: 'Prepare a product demo', description: 'Trim a screen recording, add a title and callouts, export an MP4/WebM.', icon: Clapperboard },
-  { id: 'social-reel', kind: 'video', title: 'Social-ready video', description: 'Pick a 9:16 / 1:1 ratio, add captions, export platform-ready files.', icon: Sparkles },
-  { id: 'readme-gif', kind: 'gif', title: 'README demo GIF', description: 'Combine screenshots into a lightweight looping GIF.', icon: Film },
-  { id: 'watermark-cleanup', kind: 'watermark', title: 'Authorized mark cleanup', description: 'Clean a visible sparkle mark from media you own or have rights to.', icon: Eraser },
-  { id: 'blank-image', kind: 'image', title: 'Blank image project', description: 'Start from scratch with a single image.', icon: Plus },
-  { id: 'blank-video', kind: 'video', title: 'Blank video project', description: 'Start from scratch with an empty timeline.', icon: Plus },
+const STUDIOS: { id: string; starter: StarterId; kind: ProjectKind; title: string; subtitle: string; icon: typeof ImageIcon }[] = [
+  { id: 'watermark-studio', starter: 'watermark-cleanup', kind: 'watermark', title: 'Watermark Studio', subtitle: 'Clean visible corner marks cleanly', icon: Eraser },
+  { id: 'video-studio', starter: 'product-demo', kind: 'video', title: 'Video Studio', subtitle: 'Timeline v2, Audio DSP & WebCodecs', icon: Clapperboard },
+  { id: 'image-studio', starter: 'screenshot-annotation', kind: 'image', title: 'Image Studio', subtitle: 'Color, crop, blur & annotations', icon: ImageIcon },
+  { id: 'gif-maker', starter: 'readme-gif', kind: 'gif', title: 'GIF Maker', subtitle: 'Frames or clips to crisp GIFs', icon: Film },
+]
+
+export const V2_HUB_ACTIVATED = true
+
+const UPCOMING_ROADMAP: {
+  id: string
+  version: string
+  title: string
+  description: string
+  icon: typeof ImageIcon
+}[] = [
+  {
+    id: 'roadmap-recipes-cli',
+    version: 'v2.0',
+    title: 'Workflow Recipes, CLI & QA Certs',
+    description: 'Reusable .fsrecipe.json pipelines, native ffmpeg CLI execution, and printable .fsreport.html QA certificates.',
+    icon: FileJson,
+  },
+  {
+    id: 'roadmap-whisper-captions',
+    version: 'v2.0',
+    title: 'Local Whisper Captions',
+    description: 'On-device transcription worker, undoable silence review, .srt export, and pinned SHA-256 model registry.',
+    icon: Mic,
+  },
+  {
+    id: 'roadmap-webgpu-byok',
+    version: 'v2.0',
+    title: 'WebGPU Enhance & BYOK Vault',
+    description: 'Tiled WGSL compute sharpen/denoise, live Telemetry HUD, encrypted BYOK worker, and opt-in BYOC Drive.',
+    icon: Sparkles,
+  },
+  {
+    id: 'roadmap-local-mcp',
+    version: 'v2.0',
+    title: 'Hardened Local MCP & CI Export',
+    description: 'Async cancellable 10-tool stdio MCP server + 1-click GitHub Actions CI & MCP agent export.',
+    icon: Terminal,
+  },
+]
+
+const QUICK_WORKFLOWS: { id: string; starter?: StarterId; kind?: ProjectKind; action?: 'templates' | 'batch'; title: string; description: string; icon: typeof ImageIcon }[] = [
+  { id: 'screenshot-annotation', starter: 'screenshot-annotation', kind: 'image', title: 'Screenshot Annotation', description: 'Import a screenshot, add arrows, text and blur, and export a clean PNG.', icon: ImageIcon },
+  { id: 'social-reel', starter: 'social-reel', kind: 'video', title: 'Social-Ready Video', description: 'Pick a 9:16 or 1:1 aspect ratio, add captions, and export platform-ready files.', icon: Sparkles },
+  { id: 'workflow-templates', action: 'templates', title: 'Starter Templates (.fstemplate.json)', description: 'Launch 9:16 Social Vertical, SaaS Spring Zoom, Kinetic Captions & Cards.', icon: Plus },
+  { id: 'workflow-batch', action: 'batch', title: 'Batch Recipes (.fsrecipe.json)', description: 'Run local DAG image & watermark cleanup recipes across dropped files.', icon: FileJson },
 ]
 
 export function ProjectHub() {
   const navigate = useAppStore((s) => s.navigate)
   const toast = useAppStore((s) => s.toast)
   const capabilities = useAppStore((s) => s.capabilities)
+  const setTemplatesOpen = useAppStore((s) => s.setTemplatesOpen)
+  const setBatchRunnerOpen = useAppStore((s) => s.setBatchRunnerOpen)
+  const setMcpExportOpen = useAppStore((s) => s.setMcpExportOpen)
   const openProject = useProjectStore((s) => s.open)
   const { importAndToast } = useImportFiles()
 
@@ -67,7 +117,7 @@ export function ProjectHub() {
   const [newDialog, setNewDialog] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null)
   const [wipeConfirm, setWipeConfirm] = useState(false)
-  const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null)
+  const [storage, setStorage] = useState<{ usage: number; quota: number } | null | 'unavailable'>(null)
   const mediaInput = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLInputElement>(null)
 
@@ -103,9 +153,20 @@ export function ProjectHub() {
       })()
       clearHeartbeat()
     }
-    void navigator.storage?.estimate?.().then((e) => {
-      if (!cancelled && e.usage != null && e.quota != null) setStorage({ usage: e.usage, quota: e.quota })
-    })
+    void (async () => {
+      try {
+        const e = await navigator.storage?.estimate?.()
+        if (!cancelled) {
+          if (e && e.usage != null) {
+            setStorage({ usage: e.usage, quota: e.quota ?? 0 })
+          } else {
+            setStorage('unavailable')
+          }
+        }
+      } catch {
+        if (!cancelled) setStorage('unavailable')
+      }
+    })()
     return () => {
       cancelled = true
     }
@@ -194,6 +255,25 @@ export function ProjectHub() {
     }
   }
 
+  const launchRoadmapModule = (id: string) => {
+    void useProjectStore.getState().flushSave()
+    if (id === 'roadmap-recipes-cli') {
+      setBatchRunnerOpen(true)
+      return
+    }
+    if (id === 'roadmap-local-mcp') {
+      setMcpExportOpen(true)
+      return
+    }
+    if (id === 'roadmap-whisper-captions') {
+      navigate({ view: 'video' })
+      return
+    }
+    if (id === 'roadmap-webgpu-byok') {
+      navigate({ view: 'image' })
+    }
+  }
+
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl px-5 py-7">
@@ -207,7 +287,7 @@ export function ProjectHub() {
             <RotateCcw size={18} aria-hidden style={{ color: 'var(--warning)' }} />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">Recovery available</p>
-              <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+              <p className="text-muted text-sm">
                 The project “{recovery.name}” was open when the session ended. Its latest autosaved state is preserved.
               </p>
             </div>
@@ -230,27 +310,301 @@ export function ProjectHub() {
           </div>
         ) : null}
 
-        {/* Hero */}
-        <section className="mb-8 flex flex-col items-start gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Welcome to ForgeStudio
-            </h1>
-            <p className="mt-1 max-w-lg text-sm" style={{ color: 'var(--muted-foreground)' }}>
-              The local-first creative workspace for developers, businesses and creators. Everything runs in your
-              browser — your media never leaves this device.
-            </p>
+        {/* Compact App-First Hero */}
+        <section className="panel mb-6 rounded-xl p-5 sm:p-6">
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+            style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
+          >
+            <ShieldCheck size={12} aria-hidden /> 100% On-Device · Zero Uploads
+          </span>
+          <h1 className="text-heading mt-2.5 text-2xl font-semibold tracking-tight sm:text-3xl">
+            Your local-first <span className="text-accent-strong font-serif-italic">creative studio</span>
+          </h1>
+          <p className="text-muted mt-1.5 max-w-2xl text-sm">
+            Remove visible marks, edit video timelines, transform images, and build GIFs in your browser. MIT open source.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              className="min-h-11"
+              onClick={() => {
+                void useProjectStore.getState().flushSave()
+                navigate({ view: 'watermark' })
+              }}
+            >
+              <Eraser size={15} aria-hidden /> Open Watermark Studio
+            </Button>
+            <Button variant="outline" className="min-h-11" onClick={() => mediaInput.current?.click()}>
+              <Upload size={15} aria-hidden /> Quick Import
+            </Button>
+            <Button variant="outline" small onClick={() => setNewDialog(true)}>
+              <Plus size={14} aria-hidden /> New project
+            </Button>
+            <Button variant="outline" small onClick={() => projectInput.current?.click()}>
+              <Upload size={14} aria-hidden /> Open file
+            </Button>
+            <Button variant="outline" small onClick={() => setTemplatesOpen(true)}>
+              <Sparkles size={14} aria-hidden /> Templates
+            </Button>
+            <Button variant="outline" small onClick={() => setBatchRunnerOpen(true)}>
+              <FileJson size={14} aria-hidden /> Batch recipes
+            </Button>
+            <a
+              href="https://github.com/agrahri1997/ForgeStudio"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-ghost btn-sm"
+            >
+              GitHub <ExternalLink size={13} aria-hidden />
+            </a>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" onClick={() => setNewDialog(true)}>
-              <Plus size={15} aria-hidden /> New project
-            </Button>
-            <Button variant="outline" onClick={() => mediaInput.current?.click()}>
-              <Upload size={15} aria-hidden /> Import media
-            </Button>
-            <Button variant="outline" onClick={() => projectInput.current?.click()}>
-              <FolderOpen size={15} aria-hidden /> Open project file
-            </Button>
+        </section>
+
+        {/* Studio Launcher Grid (2x2 mobile, 4-col desktop) */}
+        <section aria-label="Studios launcher" className="mb-6">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="section-title">Studios</h2>
+            <span
+              data-testid="hub-status-pill"
+              className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wider uppercase"
+              style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
+            >
+              {V2_HUB_ACTIVATED ? '8 ACTIVE · 0 UPCOMING' : '4 ACTIVE · 4 UPCOMING'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
+            {STUDIOS.map((s) => (
+              <button
+                key={s.id}
+                className="panel group flex min-h-20 flex-col items-start gap-2 rounded-xl p-3.5 text-left transition-shadow hover:shadow-md active:scale-[0.98]"
+                onClick={() => {
+                  void useProjectStore.getState().flushSave()
+                  navigate({ view: s.kind })
+                }}
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span
+                    className="chip-accent flex h-9 w-9 items-center justify-center rounded-lg"
+                  >
+                    <s.icon size={17} aria-hidden />
+                  </span>
+                  <span
+                    className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase"
+                    style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
+                  >
+                    Active
+                  </span>
+                </div>
+                <span className="min-w-0">
+                  <span className="text-heading block text-sm font-semibold">{s.title}</span>
+                  <span className="text-muted mt-0.5 block text-xs">{s.subtitle}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Runtime Modules: Upcoming badges gated until Stage 5 activation, then all 8 ACTIVE */}
+        <section aria-labelledby="roadmap-heading" className="mb-6">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <h2 id="roadmap-heading" className="section-title">
+              {V2_HUB_ACTIVATED ? 'Runtime & Automation Modules' : 'Upcoming roadmap'}
+            </h2>
+            <a
+              href="https://github.com/agrahri1997/ForgeStudio"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-medium underline-offset-2 hover:underline"
+              style={{ color: 'var(--accent-ink)' }}
+            >
+              Follow on GitHub <ExternalLink size={12} aria-hidden />
+            </a>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 lg:gap-3">
+            {UPCOMING_ROADMAP.map((item) =>
+              V2_HUB_ACTIVATED ? (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-testid={item.id}
+                  onClick={() => launchRoadmapModule(item.id)}
+                  className="panel flex flex-col gap-2 rounded-xl p-3.5 text-left transition-shadow hover:shadow-md active:scale-[0.98]"
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="chip-accent flex h-8 w-8 items-center justify-center rounded-lg" aria-hidden>
+                      <item.icon size={15} />
+                    </span>
+                    <span
+                      className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase"
+                      style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
+                    >
+                      Active
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-heading text-sm font-semibold">{item.title}</h3>
+                    <p className="text-muted mt-0.5 text-xs leading-relaxed">{item.description}</p>
+                  </div>
+                </button>
+              ) : (
+                <article
+                  key={item.id}
+                  data-testid={item.id}
+                  className="panel flex flex-col gap-2 rounded-xl p-3.5"
+                  style={{ background: 'var(--surface-muted)', borderStyle: 'dashed', borderColor: 'var(--border-strong)' }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="flex h-8 w-8 items-center justify-center rounded-lg"
+                      style={{ background: 'var(--surface)', color: 'var(--muted-foreground)' }}
+                      aria-hidden
+                    >
+                      <item.icon size={15} />
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                        style={{ background: 'var(--surface)', color: 'var(--foreground)' }}
+                      >
+                        {item.version}
+                      </span>
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase"
+                        style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                      >
+                        COMING SOON
+                      </span>
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-heading text-sm font-semibold">{item.title}</h3>
+                    <p className="text-muted mt-0.5 text-xs leading-relaxed">{item.description}</p>
+                  </div>
+                </article>
+              ),
+            )}
+          </div>
+        </section>
+
+        {/* Recent projects (elevated for returning creators) */}
+        <section aria-labelledby="recent-heading" className="mb-6">
+          <h2 id="recent-heading" className="section-title mb-2.5">
+            Recent projects
+          </h2>
+          {projects === null ? (
+            <p className="text-muted text-sm">
+              Loading…
+            </p>
+          ) : projects.length === 0 ? (
+            <div className="text-muted panel flex items-center gap-3 p-4 text-sm">
+              <Clapperboard size={18} aria-hidden />
+              <span>No projects yet. Launch any studio above — your work autosaves locally.</span>
+            </div>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {projects.map((p) => (
+                <li key={p.id} className="panel flex items-center gap-2 p-2.5 sm:gap-3 sm:p-3">
+                  <span
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+                    style={{ background: 'var(--surface-muted)', color: 'var(--muted-foreground)' }}
+                    aria-hidden
+                  >
+                    {p.kind === 'image' ? <ImageIcon size={16} /> : p.kind === 'video' ? <Clapperboard size={16} /> : p.kind === 'gif' ? <Film size={16} /> : <Eraser size={16} />}
+                  </span>
+                  <button className="min-h-11 min-w-0 flex-1 text-left" onClick={() => void handleOpen(p)}>
+                    <span className="block truncate text-sm font-medium">{p.name}</span>
+                    <span className="text-muted block text-xs tabular-nums">
+                      {kindLabel(p.kind)} · {p.assets.length} asset{p.assets.length === 1 ? '' : 's'} · updated {new Date(p.updatedAt).toLocaleString()}
+                    </span>
+                  </button>
+                  <Button
+                    variant="ghost"
+                    iconOnly
+                    className="min-h-11 min-w-11"
+                    aria-label={`Export project ${p.name} as ZIP bundle`}
+                    onClick={async () => {
+                      try {
+                        const store = useProjectStore.getState()
+                        let sourceProject = p
+                        if (store.project?.id === p.id) {
+                          await store.flushSave()
+                          sourceProject = useProjectStore.getState().project ?? p
+                        }
+                        const blob = await exportProjectZip(sourceProject)
+                        downloadBlob(blob, `${safeFilename(sourceProject.name)}-project.zip`)
+                        toast('success', 'Project bundle exported.')
+                      } catch (err) {
+                        toast('error', 'Could not export the project bundle.', err instanceof Error ? err.message : undefined)
+                      }
+                    }}
+                  >
+                    <Download size={15} aria-hidden />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    iconOnly
+                    className="min-h-11 min-w-11"
+                    aria-label={`Export project ${p.name} as canonical .fsproject.json`}
+                    onClick={async () => {
+                      if (p.assets.length > 0) {
+                        toast('info', 'Canonical .fsproject.json excludes embedded media blobs.', 'Use the ZIP bundle to include media files.')
+                      }
+                      try {
+                        const json = await projectToCanonicalJson(p)
+                        downloadBlob(new Blob([json], { type: 'application/json' }), `${safeFilename(p.name)}.fsproject.json`)
+                      } catch (err) {
+                        toast('error', 'Could not export .fsproject.json.', err instanceof Error ? err.message : undefined)
+                      }
+                    }}
+                  >
+                    <FileJson size={15} aria-hidden />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    iconOnly
+                    className="min-h-11 min-w-11"
+                    aria-label={`Delete project ${p.name}`}
+                    onClick={() => setDeleteTarget(p)}
+                  >
+                    <Trash2 size={15} aria-hidden />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* Quick workflows & open standard automation */}
+        <section aria-labelledby="starters-heading" className="mb-6">
+          <h2 id="starters-heading" className="section-title mb-2.5">
+            Start a workflow
+          </h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {QUICK_WORKFLOWS.map((s) => (
+              <button
+                key={s.id}
+                className="panel group flex min-h-16 items-start gap-3 p-3.5 text-left transition-shadow hover:shadow-md"
+                onClick={() => {
+                  if (s.action === 'templates') setTemplatesOpen(true)
+                  else if (s.action === 'batch') setBatchRunnerOpen(true)
+                  else if (s.kind) void handleCreate(s.kind, s.starter)
+                }}
+              >
+                <span
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+                  style={{ background: 'var(--surface-muted)', color: 'var(--accent-ink)' }}
+                >
+                  <s.icon size={17} aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">{s.title}</span>
+                  <span className="text-muted mt-0.5 block text-xs">
+                    {s.description}
+                  </span>
+                </span>
+              </button>
+            ))}
           </div>
         </section>
 
@@ -299,7 +653,7 @@ export function ProjectHub() {
         <input
           ref={projectInput}
           type="file"
-          accept=".json,.zip,application/json,application/zip"
+          accept=".json,.fsproject,.fsproject.json,.zip,application/json,application/zip"
           className="hidden"
           aria-hidden
           onChange={async (e) => {
@@ -309,127 +663,24 @@ export function ProjectHub() {
           }}
         />
 
-        {/* Starter workflows */}
-        <section aria-labelledby="starters-heading" className="mb-8">
-          <h2 id="starters-heading" className="section-title mb-3">
-            Start a workflow
-          </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {STARTERS.map((s, i) => (
-              <button
-                key={s.id}
-                className={`panel group flex items-start gap-3 p-4 text-left transition-shadow hover:shadow-md${i === STARTERS.length - 1 ? ' sm:col-span-2 lg:col-span-3' : ''}`}
-                onClick={() => void handleCreate(s.kind, s.id)}
-              >
-                <span
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
-                  style={{ background: 'var(--surface-muted)', color: 'var(--accent-strong)' }}
-                >
-                  <s.icon size={17} aria-hidden />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium">{s.title}</span>
-                  <span className="mt-0.5 block text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                    {s.description}
-                  </span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {/* Recent projects */}
-        <section aria-labelledby="recent-heading" className="mb-8">
-          <h2 id="recent-heading" className="section-title mb-3">
-            Recent projects
-          </h2>
-          {projects === null ? (
-            <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
-              Loading…
-            </p>
-          ) : projects.length === 0 ? (
-            <div className="empty-state">
-              <Clapperboard size={22} aria-hidden />
-              <p className="text-sm">No projects yet. Start a workflow above — your work saves automatically to this browser.</p>
-            </div>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {projects.map((p) => (
-                <li key={p.id} className="panel flex items-center gap-3 p-3">
-                  <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
-                    style={{ background: 'var(--surface-muted)', color: 'var(--muted-foreground)' }}
-                    aria-hidden
-                  >
-                    {p.kind === 'image' ? <ImageIcon size={15} /> : p.kind === 'video' ? <Clapperboard size={15} /> : p.kind === 'gif' ? <Film size={15} /> : <Eraser size={15} />}
-                  </span>
-                  <button className="min-w-0 flex-1 text-left" onClick={() => void handleOpen(p)}>
-                    <span className="block truncate text-sm font-medium">{p.name}</span>
-                    <span className="block text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                      {kindLabel(p.kind)} · {p.assets.length} asset{p.assets.length === 1 ? '' : 's'} · updated{' '}
-                      {new Date(p.updatedAt).toLocaleString()}
-                    </span>
-                  </button>
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    aria-label={`Export project ${p.name} as ZIP bundle`}
-                    onClick={async () => {
-                      try {
-                        const store = useProjectStore.getState()
-                        let sourceProject = p
-                        if (store.project?.id === p.id) {
-                          await store.flushSave()
-                          sourceProject = useProjectStore.getState().project ?? p
-                        }
-                        const blob = await exportProjectZip(sourceProject)
-                        downloadBlob(blob, `${safeFilename(sourceProject.name)}-project.zip`)
-                        toast('success', 'Project bundle exported.')
-                      } catch (err) {
-                        toast('error', 'Could not export the project bundle.', err instanceof Error ? err.message : undefined)
-                      }
-                    }}
-                  >
-                    <Download size={14} aria-hidden />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    aria-label={`Export project ${p.name} as portable JSON`}
-                    onClick={() => {
-                      if (p.assets.length > 0) {
-                        toast('info', 'JSON export excludes media.', 'Use the ZIP bundle to include media files.')
-                      }
-                      downloadBlob(new Blob([projectToPortableJson(p)], { type: 'application/json' }), `${safeFilename(p.name)}-project.json`)
-                    }}
-                  >
-                    <FileJson size={14} aria-hidden />
-                  </Button>
-                  <Button variant="ghost" iconOnly aria-label={`Delete project ${p.name}`} onClick={() => setDeleteTarget(p)}>
-                    <Trash2 size={14} aria-hidden />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
         {/* Status strip */}
-        <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Environment status">
+        <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Environment status">
           <div className="panel p-4">
             <div className="mb-1 flex items-center gap-2 text-sm font-medium">
-              <ShieldCheck size={14} aria-hidden style={{ color: 'var(--success)' }} /> Privacy
+              <ShieldCheck size={14} aria-hidden className="status-success" /> Privacy
             </div>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-              100% local processing. No accounts, no uploads, no analytics. Verify it yourself: open the browser
-              network tab while you work — you will see zero media requests.
+            <p className="text-xs text-muted">
+              100% local processing. No accounts, no uploads, no analytics.{' '}
+              <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="underline">
+                Privacy Policy
+              </a>
             </p>
           </div>
           <div className="panel p-4">
             <div className="mb-1 flex items-center gap-2 text-sm font-medium">
               <Cpu size={14} aria-hidden style={{ color: 'var(--info)' }} /> Browser capabilities
             </div>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+            <p className="text-muted text-xs">
               {capabilities
                 ? `WebCodecs: ${capabilities.webCodecs ? 'yes' : 'no'} · MP4/H.264 export: ${
                     capabilities.videoEncoders['mp4-avc'] ? 'yes' : 'no'
@@ -439,26 +690,60 @@ export function ProjectHub() {
           </div>
           <div className="panel p-4">
             <div className="mb-1 flex items-center gap-2 text-sm font-medium">
-              <HardDrive size={14} aria-hidden style={{ color: 'var(--warning)' }} /> Local storage
+              <Scale size={14} aria-hidden className="text-accent-strong" /> MIT Open Source
             </div>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-              {storage ? `${formatBytes(storage.usage)} used of ~${formatBytes(storage.quota)} available.` : 'Checking…'}
+            <p className="text-muted text-xs">
+              Free &amp; open source by ForgeGrow AI. Inspect the code on{' '}
+              <a
+                href="https://github.com/agrahri1997/ForgeStudio"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-accent-strong underline"
+              >
+                GitHub
+              </a>{' '}
+              or read{' '}
+              <a
+                href="/THIRD_PARTY_NOTICES.txt"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-accent-strong underline"
+              >
+                third-party notices
+              </a>
+              .
+            </p>
+          </div>
+          <div className="panel p-4">
+            <div className="mb-1 flex items-center gap-2 text-sm font-medium">
+              <HardDrive size={14} aria-hidden className="status-warning" /> Local storage
+            </div>
+            <p className="text-muted text-xs tabular-nums">
+              {storage === null
+                ? 'Checking…'
+                : storage === 'unavailable'
+                  ? 'Usage quota reported by browser.'
+                  : `${formatBytes(storage.usage)} used${storage.quota > 0 ? ` of ~${formatBytes(storage.quota)} available` : ' (quota reported by browser)'}.`}
             </p>
             <div className="progress-track mt-2">
               <div
                 className="progress-fill"
-                style={{ width: `${storage ? Math.min(100, (storage.usage / storage.quota) * 100) : 0}%` }}
+                style={{
+                  width: `${storage && storage !== 'unavailable' && storage.quota > 0 ? Math.min(100, (storage.usage / storage.quota) * 100) : 0}%`,
+                }}
               />
             </div>
             <button
-              className="mt-2 text-xs underline"
-              style={{ color: 'var(--danger)' }}
+              className="status-danger mt-2 text-xs underline"
               onClick={() => setWipeConfirm(true)}
             >
               Delete all local data
             </button>
           </div>
         </section>
+
+        {/* Chrome & Edge Extension (MV3) */}
+        <ExtensionCard />
       </div>
 
       {/* ------------------------- Dialogs ------------------------- */}
@@ -468,7 +753,7 @@ export function ProjectHub() {
         open={!!deleteTarget}
         onOpenChange={(o) => !o && setDeleteTarget(null)}
         title="Delete project?"
-        message={`"${deleteTarget?.name ?? ''}" and its locally stored media will be permanently deleted from this browser. Your original files on disk are never touched.`}
+        message={`Permanently delete "${deleteTarget?.name ?? ''}" and its local media? Files on disk stay untouched.`}
         confirmLabel="Delete permanently"
         danger
         onConfirm={async () => {
@@ -487,7 +772,7 @@ export function ProjectHub() {
         open={wipeConfirm}
         onOpenChange={setWipeConfirm}
         title="Delete ALL local data?"
-        message="Every project, imported asset and thumbnail stored by ForgeStudio in this browser will be permanently deleted. Files on your disk are not affected. This cannot be undone."
+        message="Permanently delete all ForgeStudio projects, imported assets and thumbnails in this browser? Disk files stay untouched."
         confirmLabel="Delete everything"
         danger
         onConfirm={async () => {
@@ -529,6 +814,7 @@ function NewProjectDialog({
   const [kind, setKind] = useState<ProjectKind>('image')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
+
   return (
     <Dialog
       open={open}
@@ -567,10 +853,10 @@ function NewProjectDialog({
         value={kind}
         onValueChange={(v) => setKind(v)}
         options={[
-          { value: 'image', label: 'Image Studio — photos, screenshots, documentation visuals' },
-          { value: 'video', label: 'Video Studio — timeline editing, product demos, captions' },
-          { value: 'gif', label: 'GIF Maker — README demos from screenshots' },
-          { value: 'watermark', label: 'Watermark Studio — authorized visible-mark cleanup' },
+          { value: 'image', label: 'Image Studio — photos & annotations' },
+          { value: 'video', label: 'Video Studio — timeline, audio & captions' },
+          { value: 'gif', label: 'GIF Maker — README demos from frames' },
+          { value: 'watermark', label: 'Watermark Studio — visible-mark cleanup' },
         ]}
       />
       <div className="mt-3">

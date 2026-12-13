@@ -7,6 +7,9 @@
 import { create } from 'zustand'
 import type { Project } from '@/engine/projects/schema'
 import { saveProject, writeHeartbeat, clearHeartbeat } from '@/engine/projects/io'
+import { sharedCommandBus } from '@/engine/commands/bus'
+import type { CommandInvocation, PreviewDiffResult, TransactionResult } from '@/engine/commands/types'
+import type { CancelToken } from '@/shared/utils'
 
 const HISTORY_LIMIT = 80
 
@@ -34,6 +37,8 @@ interface ProjectState {
   mutate: (fn: (draft: Project) => void, opts?: { label?: string }) => void
   mutateSilently: (fn: (draft: Project) => void) => void
   commitSnapshot: (before: Project, fn: (draft: Project) => void) => void
+  previewTransaction: (invocations: CommandInvocation[]) => Promise<PreviewDiffResult | null>
+  applyTransaction: (invocations: CommandInvocation[], cancelToken?: CancelToken) => Promise<TransactionResult | null>
   undo: () => void
   redo: () => void
   canUndo: () => boolean
@@ -143,6 +148,39 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     revision++
     set({ project: draft, saveState: 'dirty' })
     scheduleAutosave(set, get)
+  },
+
+  previewTransaction: async (invocations) => {
+    const current = get().project
+    if (!current) return null
+    return sharedCommandBus.previewDiff(current, invocations)
+  },
+
+  applyTransaction: async (invocations, cancelToken) => {
+    const current = get().project
+    if (!current) return null
+    const startRev = revision
+    const res = await sharedCommandBus.runTransaction(current, invocations, cancelToken)
+    if (get().project?.id !== current.id || revision !== startRev) {
+      return {
+        ...res,
+        ok: false,
+        project: get().project ?? res.beforeSnapshot,
+        rolledBackState: true,
+        error: 'Concurrent edit invalidated transaction; please retry.',
+      }
+    }
+    if (res.ok && res.changes.length > 0) {
+      const h = history.get(current.id) ?? { past: [], future: [] }
+      h.past.push(res.beforeSnapshot)
+      if (h.past.length > HISTORY_LIMIT) h.past.shift()
+      h.future = []
+      history.set(current.id, h)
+      revision++
+      set({ project: res.project, saveState: 'dirty' })
+      scheduleAutosave(set, get)
+    }
+    return res
   },
 
   undo: () => {

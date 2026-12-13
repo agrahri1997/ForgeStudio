@@ -23,6 +23,7 @@ import {
 } from '@/engine/storage/db'
 import { extractZipLimited, createZip, jsonEntry, safeEntryName, ZipLimitError, PROJECT_ZIP_LIMITS } from '@/engine/zip/hardened'
 import { isAllowedAssetMime, IMPORT_LIMITS } from '@/engine/media/import'
+import { mediaResourceManager } from '@/engine/resources/manager'
 import { parseImageHeader, hasSvgHeader } from '@/engine/media/image-preflight'
 import { uid } from '@/shared/utils'
 
@@ -81,6 +82,7 @@ export async function deleteProjectCascade(project: Project): Promise<void> {
   }
   const orphans = project.assets.filter((a) => !stillUsed.has(a.id)).map((a) => a.id)
   if (orphans.length > 0) await dbDeleteAssets(orphans)
+  await mediaResourceManager.releaseProjectResources(project.id, orphans)
 }
 
 /* ------------------------------- Heartbeat -------------------------------- */
@@ -133,6 +135,11 @@ export function projectToPortableJson(project: Project): string {
     mediaFiles: {},
   }
   return JSON.stringify(manifest, null, 2)
+}
+
+export async function projectToCanonicalJson(project: Project): Promise<string> {
+  const { toCanonicalFsProject } = await import('@/engine/workflows/validator')
+  return JSON.stringify(toCanonicalFsProject(project), null, 2)
 }
 
 /** Honest cap for portable bundles: export refuses (clear message) beyond this. */
@@ -190,7 +197,7 @@ export async function importProjectFile(file: File): Promise<ImportedProject> {
     )
   }
   const name = file.name.toLowerCase()
-  if (name.endsWith('.json')) {
+  if (name.endsWith('.json') || name.endsWith('.fsproject')) {
     if (file.size > PROJECT_MANIFEST_MAX_BYTES) {
       throw new ProjectImportError('JSON project manifest exceeds the 16 MB limit.')
     }
@@ -199,7 +206,7 @@ export async function importProjectFile(file: File): Promise<ImportedProject> {
   if (name.endsWith('.zip') || file.type === 'application/zip') {
     return importProjectZip(new Uint8Array(await file.arrayBuffer()))
   }
-  throw new ProjectImportError('Unsupported project file. Expected a .json or .zip ForgeStudio project.')
+  throw new ProjectImportError('Unsupported project file. Expected a .fsproject, .json, or .zip ForgeStudio project.')
 }
 
 function parseManifestObject(rawText: string, label: string): ProjectManifest {
@@ -229,6 +236,27 @@ function parseManifestObject(rawText: string, label: string): ProjectManifest {
 }
 
 async function importProjectJson(text: string): Promise<ImportedProject> {
+  let rawObj: Record<string, unknown> | null
+  try {
+    rawObj = JSON.parse(text) as Record<string, unknown>
+  } catch {
+    throw new ProjectImportError('This file is not a valid ForgeStudio project (invalid JSON).')
+  }
+  if (rawObj && rawObj.kind === 'fsproject') {
+    try {
+      const { parseFsProjectJson } = await import('@/engine/workflows/validator')
+      const contract = parseFsProjectJson(text)
+      if (contract.project.assets.length > 0) {
+        throw new ProjectImportError(
+          'This .fsproject contract references media assets not bundled inline. Import a ZIP bundle, or remove missing assets first.',
+        )
+      }
+      return { project: reIdProject(contract.project), assetBlobs: new Map() }
+    } catch (err) {
+      if (err instanceof ProjectImportError) throw err
+      throw new ProjectImportError(err instanceof Error ? err.message : 'Invalid .fsproject contract.')
+    }
+  }
   const manifest = parseManifestObject(text, 'This file')
   const hasMedia = Object.keys(manifest.mediaFiles).length > 0
   if (hasMedia) {

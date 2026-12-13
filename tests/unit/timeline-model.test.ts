@@ -26,6 +26,8 @@ import {
   makeAudioClip,
   audioAt,
 } from '@/engine/video/timeline-model'
+import { drawVideoFrame, type FrameSource } from '@/engine/video/video-frame'
+import { createProject } from '@/engine/projects/schema'
 
 const clip = (id: string, inPoint: number, outPoint: number, extra: Partial<ReturnType<typeof makeClip>> = {}) => ({
   ...makeClip('a', 10),
@@ -226,3 +228,31 @@ function makeOverlay(id: string) {
     maxWidth: 0.8,
   }
 }
+
+describe('drawVideoFrame HTMLVideoElement source sizing', () => {
+  it('uses videoWidth/videoHeight when element width/height attributes are 0', () => {
+    const drawCalls: number[][] = []
+    const fakeCtx = {
+      fillStyle: '',
+      globalAlpha: 1,
+      clearRect: () => {},
+      fillRect: () => {},
+      save: () => {},
+      translate: () => {},
+      rotate: () => {},
+      scale: () => {},
+      restore: () => {},
+      drawImage: (_img: unknown, x: number, y: number, w: number, h: number) => {
+        drawCalls.push([x, y, w, h])
+      },
+    } as unknown as CanvasRenderingContext2D
+
+    const doc = {
+      ...createProject({ id: 'p-test', name: 'test', kind: 'video' }).videoDoc!,
+      clips: [clip('c1', 0, 2)],
+    }
+    const videoLike = { width: 0, height: 0, videoWidth: 1280, videoHeight: 720 } as unknown as FrameSource
+    drawVideoFrame(fakeCtx, doc, 0.5, () => videoLike)
+    expect(drawCalls).toEqual([[-640, -360, 1280, 720]])
+  })
+})

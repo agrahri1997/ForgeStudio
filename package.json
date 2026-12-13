@@ -1,7 +1,7 @@
 {
   "name": "forgestudio",
   "productName": "ForgeStudio",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "ForgeStudio — the local-first creative workspace for developers, businesses and creators. By ForgeGrow AI.",
   "type": "module",
   "private": true,
@@ -10,21 +10,29 @@
   "engines": {
     "node": ">=20.0.0"
   },
+  "bin": {
+    "forgestudio": "./dist-cli/forgestudio.mjs",
+    "forgestudio-mcp": "./dist-mcp/forgestudio-mcp.mjs"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:cli": "node scripts/build-cli.mjs",
+    "build:mcp": "node scripts/build-mcp.mjs",
+    "build:extension": "node scripts/build-extension.js",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty",
     "lint": "eslint .",
     "test:unit": "node scripts/generate-fixtures.js && vitest run",
     "test:unit:watch": "node scripts/generate-fixtures.js && vitest",
     "test:package": "vitest run tests/unit/package-source.test.ts",
-    "test:e2e": "node scripts/generate-fixtures.js && npm run build && playwright test",
-    "test:e2e:only": "npm run build && playwright test",
+    "test:e2e": "node scripts/generate-fixtures.js && npm run build && npm run build:extension && playwright test",
+    "test:e2e:only": "npm run build && npm run build:extension && playwright test",
     "test:size": "npm run build && node scripts/check-size.js",
     "contrast": "node scripts/contrast-check.js",
     "fixtures": "node scripts/generate-fixtures.js",
     "icons": "node scripts/generate-icons.js",
+    "schemas": "node scripts/generate-schemas.mjs",
     "package:zip": "node scripts/package-source.js"
   },
   "dependencies": {

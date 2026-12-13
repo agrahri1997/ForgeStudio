@@ -11,7 +11,7 @@ import { uid } from '@/shared/utils'
 import type { WatermarkRegion } from '@/engine/projects/schema'
 
 export interface RegionPreset {
-  id: 'gemini-image' | 'gemini-video'
+  id: 'gemini-image' | 'gemini-video' | 'bottom-left'
   label: string
   description: string
   /** Normalized rect (0..1) — a starting point the user verifies/adjusts. */
@@ -22,9 +22,9 @@ export interface RegionPreset {
 export const REGION_PRESETS: RegionPreset[] = [
   {
     id: 'gemini-image',
-    label: 'Gemini image mark (bottom-left)',
+    label: 'Gemini image mark (bottom-right)',
     description: 'Typical sparkle mark placement on Gemini/Imagen generated images. Adjust to fully cover the mark.',
-    rect: { x: 0.02, y: 0.87, w: 0.09, h: 0.09 },
+    rect: { x: 0.89, y: 0.87, w: 0.09, h: 0.09 },
     feather: 0.006,
   },
   {
@@ -32,6 +32,13 @@ export const REGION_PRESETS: RegionPreset[] = [
     label: 'Veo / Flow video mark (bottom-right)',
     description: 'Typical sparkle mark placement on Veo and Google Flow videos. Adjust to fully cover the mark.',
     rect: { x: 0.86, y: 0.87, w: 0.11, h: 0.10 },
+    feather: 0.006,
+  },
+  {
+    id: 'bottom-left',
+    label: 'Bottom-left mark',
+    description: 'Corner mark placement in the bottom-left corner. Adjust to fully cover the mark.',
+    rect: { x: 0.02, y: 0.87, w: 0.09, h: 0.09 },
     feather: 0.006,
   },
 ]

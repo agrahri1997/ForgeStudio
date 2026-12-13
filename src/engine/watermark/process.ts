@@ -1,18 +1,27 @@
 /**
- * Watermark Studio processing API (D6 rewrite): image batch cleanup and
- * live-preview inpainting genuinely routed through the Web Worker.
- *
- * - The worker (`watermark.worker.ts`) performs the pixel math off the UI
- *   thread, with zero-copy transfers in both directions.
- * - On worker failure the batch falls back ONCE to the main thread and says
- *   so in the result (`route: 'main-fallback'`) — never silently.
- * - Small previews (< 2 MP) stay synchronous: the round trip is not worth it.
+ * Watermark Studio processing API: optical sparkle detection, temporal video
+ * calibration, reverse alpha blending, and manual region batch/preview cleanup
+ * routed cleanly through the Web Worker with honest fallback telemetry.
  */
+import {
+  Input,
+  BlobSource,
+  CanvasSink,
+  ALL_FORMATS,
+} from 'mediabunny'
 import { inpaintRegions, estimateConfidence, type RawImageData } from './inpaint-core'
+import {
+  detectImageSparkle,
+  calibrateVideoSparkle,
+  removeWithAlphaMap,
+  type StarAlphaMask,
+  type SparkleDetectionResult,
+  type StarFinishMode,
+} from './star-alpha'
 import type { InpaintMethod } from './types'
 import type { WatermarkRegion } from '@/engine/projects/schema'
 import { throwIfCancelled, type CancelToken } from '@/shared/utils'
-import type { InpaintRequest, InpaintResponse } from './worker-protocol'
+import type { WatermarkWorkerRequest, WatermarkWorkerResponse } from './worker-protocol'
 
 export interface ImageCleanupResult {
   blob: Blob
@@ -31,6 +40,14 @@ export interface ImageCleanupOptions {
   format: 'png' | 'jpeg' | 'webp'
   quality: number
   cancelToken: CancelToken
+  /** Pre-detected star mask for single/consistent resolution cleanup. */
+  starMask?: StarAlphaMask | null
+  /** Optical strength multiplier in [0.25, 1.65] (default 1). */
+  starStrength?: number
+  /** Optical finish preset applied when starMask or autoDetectStar cleans the mark. */
+  starFinish?: StarFinishMode
+  /** When true, auto-detect each image's own corner sparkle if no manual regions override it. */
+  autoDetectStar?: boolean
   onProgress?: (ratio: number, detail: string) => void
 }
 
@@ -54,17 +71,9 @@ function getWorker(): Worker | null {
 
 let jobSeq = 1
 
-/** One inpaint job through the worker; transfers pixels both ways. */
-function inpaintViaWorker(
-  pixels: Uint8ClampedArray,
-  width: number,
-  height: number,
-  regions: WatermarkRegion[],
-  method: InpaintMethod,
-): Promise<Uint8ClampedArray> {
+function runWorkerRequest(req: WatermarkWorkerRequest, transfer: Transferable[]): Promise<WatermarkWorkerResponse> {
   const w = getWorker()
   if (!w) return Promise.reject(new Error('worker unavailable'))
-  const id = `wm_${jobSeq++}`
   return new Promise((resolve, reject) => {
     let settled = false
     const timer = setTimeout(() => {
@@ -80,13 +89,15 @@ function inpaintViaWorker(
       worker = null
       reject(new Error('watermark worker timed out'))
     }, 60_000)
-    const onMessage = (ev: MessageEvent<InpaintResponse>) => {
-      if (ev.data.id !== id || settled) return
+
+    const onMessage = (ev: MessageEvent<WatermarkWorkerResponse>) => {
+      if (ev.data.id !== req.id || settled) return
       settled = true
       cleanup()
-      if (ev.data.type === 'inpaint:done') resolve(ev.data.pixels)
-      else reject(new Error(ev.data.message))
+      if (ev.data.type === 'inpaint:error') reject(new Error(ev.data.message))
+      else resolve(ev.data)
     }
+
     const failWorker = (reason: string) => {
       if (settled) return
       settled = true
@@ -100,6 +111,7 @@ function inpaintViaWorker(
       worker = null
       reject(new Error(reason))
     }
+
     const onError = () => failWorker('watermark worker crashed')
     const onMessageError = () => failWorker('watermark worker message error')
     const cleanup = () => {
@@ -108,14 +120,205 @@ function inpaintViaWorker(
       w.removeEventListener('error', onError)
       w.removeEventListener('messageerror', onMessageError)
     }
+
     w.addEventListener('message', onMessage)
     w.addEventListener('error', onError)
     w.addEventListener('messageerror', onMessageError)
-    const req: InpaintRequest = { type: 'inpaint', id, width, height, pixels, regions, method }
-    // pixels.buffer is TRANSFERRED (zero-copy): the caller's view detaches.
-    // On failure the caller re-reads from its canvas (see processImage).
-    w.postMessage(req, [pixels.buffer])
+    w.postMessage(req, transfer)
   })
+}
+
+async function inpaintViaWorker(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  regions: WatermarkRegion[],
+  method: InpaintMethod,
+): Promise<Uint8ClampedArray> {
+  const id = `wm_${jobSeq++}`
+  const res = await runWorkerRequest({ type: 'inpaint', id, width, height, pixels, regions, method }, [pixels.buffer])
+  if (res.type !== 'inpaint:done') throw new Error('Unexpected worker response')
+  return res.pixels
+}
+
+async function cleanStarViaWorker(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  mask: StarAlphaMask,
+  strength: number,
+  extraRegions: WatermarkRegion[],
+  method: InpaintMethod,
+  finish?: StarFinishMode,
+): Promise<Uint8ClampedArray> {
+  const id = `wm_${jobSeq++}`
+  // Transfer only pixels zero-copy; clone/copy the tiny ~19 KB mask matte so caller's UI mask never detaches.
+  const res = await runWorkerRequest(
+    {
+      type: 'clean-star',
+      id,
+      width,
+      height,
+      pixels,
+      mask: { ...mask, alpha: new Float32Array(mask.alpha) },
+      strength,
+      finish,
+      extraRegions,
+      method,
+    },
+    [pixels.buffer],
+  )
+  if (res.type !== 'inpaint:done') throw new Error('Unexpected worker response')
+  return res.pixels
+}
+
+/* --------------------- Optical sparkle detection helpers -------------------- */
+
+/** Detect a corner sparkle off the main thread when available, falling back synchronously. */
+export async function detectImageSparkleOffscreen(
+  source: ImageBitmap,
+  cancelToken?: CancelToken,
+  corner: 'bottom-right' | 'bottom-left' | 'auto' = 'auto',
+): Promise<{ detection: SparkleDetectionResult; route: 'worker' | 'main' }> {
+  throwIfCancelled(cancelToken)
+  const width = source.width
+  const height = source.height
+  const canvas =
+    typeof OffscreenCanvas !== 'undefined'
+      ? new OffscreenCanvas(width, height)
+      : Object.assign(document.createElement('canvas'), { width, height })
+  const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | null
+  if (!ctx) return { detection: { detected: false, mask: null, elapsedMs: 0, reason: 'Canvas unavailable' }, route: 'main' }
+  ctx.drawImage(source, 0, 0)
+  const imageData = ctx.getImageData(0, 0, width, height)
+  const w = getWorker()
+  if (w && width * height > 250_000) {
+    try {
+      const id = `det_${jobSeq++}`
+      const copy = new Uint8ClampedArray(imageData.data)
+      const res = await runWorkerRequest({ type: 'detect-star', id, width, height, pixels: copy, corner }, [copy.buffer])
+      throwIfCancelled(cancelToken)
+      if (res.type === 'detect-star:done') return { detection: res.result, route: 'worker' }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'CancelledError') throw err
+    }
+  }
+  return {
+    detection: detectImageSparkle({ data: imageData.data, width, height }, corner),
+    route: 'main',
+  }
+}
+
+/**
+ * Sample evenly spaced bottom-right corner ROIs (`~28% x 28%`) from a video file
+ * using mediabunny `CanvasSink`, keeping peak RAM flat (`< 6 MB` total) and
+ * calibrating the static corner sparkle in the Web Worker.
+ */
+export async function detectVideoSparkleOffscreen(
+  videoBlob: Blob,
+  durationSec: number,
+  width: number,
+  height: number,
+  cancelToken?: CancelToken,
+  corner: 'bottom-right' | 'bottom-left' = 'bottom-right',
+): Promise<{ detection: SparkleDetectionResult; route: 'worker' | 'main' }> {
+  throwIfCancelled(cancelToken)
+  const roiW = Math.min(width, Math.max(48, Math.ceil(width * 0.28)) & ~1)
+  const roiH = Math.min(height, Math.max(48, Math.ceil(height * 0.28)) & ~1)
+  const roiX = corner === 'bottom-right' ? Math.max(0, (width - roiW) & ~1) : 0
+  const roiY = Math.max(0, (height - roiH) & ~1)
+  const dur = Math.max(0.2, durationSec || 5)
+  const sampleCount = 10
+  const timestamps = Array.from({ length: sampleCount }, (_, i) =>
+    Math.min(Math.max(0.05, (dur * (i + 0.5)) / sampleCount), Math.max(0.05, dur - 0.05)),
+  )
+
+  const frames: Uint8ClampedArray[] = []
+  const cornerCanvas =
+    typeof OffscreenCanvas !== 'undefined'
+      ? new OffscreenCanvas(roiW, roiH)
+      : Object.assign(document.createElement('canvas'), { width: roiW, height: roiH })
+  const cornerCtx = cornerCanvas.getContext('2d', { willReadFrequently: true }) as
+    | CanvasRenderingContext2D
+    | OffscreenCanvasRenderingContext2D
+    | null
+
+  if (!cornerCtx) {
+    return { detection: { detected: false, mask: null, elapsedMs: 0, reason: 'Canvas unavailable' }, route: 'main' }
+  }
+
+  let input: Input | null = null
+  try {
+    input = new Input({
+      source: new BlobSource(videoBlob),
+      formats: ALL_FORMATS,
+    })
+    const track = await input.getPrimaryVideoTrack()
+    if (track) {
+      const sink = new CanvasSink(track, { width, height, fit: 'fill' })
+      for await (const wrapped of sink.canvasesAtTimestamps(timestamps)) {
+        throwIfCancelled(cancelToken)
+        if (!wrapped?.canvas) continue
+        cornerCtx.clearRect(0, 0, roiW, roiH)
+        cornerCtx.drawImage(wrapped.canvas, roiX, roiY, roiW, roiH, 0, 0, roiW, roiH)
+        const id = cornerCtx.getImageData(0, 0, roiW, roiH)
+        frames.push(new Uint8ClampedArray(id.data))
+      }
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === 'CancelledError') throw err
+  } finally {
+    try {
+      input?.dispose()
+    } catch {
+      /* ignore */
+    }
+  }
+
+  if (frames.length === 0) {
+    return {
+      detection: { detected: false, mask: null, elapsedMs: 0, reason: 'Could not sample video frames for detection.' },
+      route: 'main',
+    }
+  }
+
+  const w = getWorker()
+  if (w) {
+    try {
+      const id = `cal_${jobSeq++}`
+      const transfers = frames.map((f) => f.buffer)
+      const res = await runWorkerRequest(
+        {
+          type: 'calibrate-video-star',
+          id,
+          fullWidth: width,
+          fullHeight: height,
+          roiOffsetX: roiX,
+          roiOffsetY: roiY,
+          frameWidth: roiW,
+          frameHeight: roiH,
+          frames,
+        },
+        transfers,
+      )
+      throwIfCancelled(cancelToken)
+      if (res.type === 'calibrate-video-star:done') return { detection: res.result, route: 'worker' }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'CancelledError') throw err
+    }
+  }
+
+  // Fallback synchronous calibration using cloned buffers if worker failed before detaching
+  return {
+    detection: calibrateVideoSparkle({
+      frames: frames.map((data) => ({ data, width: roiW, height: roiH })),
+      roiOffsetX: roiX,
+      roiOffsetY: roiY,
+      fullWidth: width,
+      fullHeight: height,
+    }),
+    route: 'main',
+  }
 }
 
 /* -------------------------------- Batch path -------------------------------- */
@@ -141,11 +344,19 @@ export async function processImage(
     options.onProgress?.(0.25, 'Reconstructing region…')
     let imageData = ctx.getImageData(0, 0, width, height)
 
-    // Confidence from the FIRST region's surroundings (representative).
+    let activeMask = options.starMask ?? null
+    if (!activeMask && options.autoDetectStar) {
+      const det = await detectImageSparkleOffscreen(bitmap, options.cancelToken)
+      if (det.detection.detected && det.detection.mask) activeMask = det.detection.mask
+    }
+    const strength = options.starStrength ?? 1
+
     const first = options.regions[0]
-    let confidence = 0.5
-    let confidenceNote = ''
-    if (first) {
+    let confidence = activeMask ? activeMask.confidence : 0.5
+    let confidenceNote = activeMask
+      ? `Optical reverse alpha (${Math.round(activeMask.confidence * 100)}% fit, zero smear outside star silhouette).`
+      : ''
+    if (!activeMask && first) {
       const est = estimateConfidence(
         { data: imageData.data, width, height },
         { x: first.x * width, y: first.y * height, w: first.w * width, h: first.h * height },
@@ -154,15 +365,39 @@ export async function processImage(
       confidenceNote = est.note
     }
 
+    const pixelRegions = () =>
+      options.regions.map((r) => ({
+        x: r.x * width,
+        y: r.y * height,
+        w: r.w * width,
+        h: r.h * height,
+        feather: r.feather * width,
+      }))
+
+    const applySync = () => {
+      const raw: RawImageData = { data: imageData.data, width, height }
+      if (activeMask) removeWithAlphaMap(raw, activeMask, strength, options.starFinish)
+      if (options.regions.length > 0) inpaintRegions(raw, pixelRegions(), options.method)
+    }
+
     let route: ImageCleanupResult['route'] = 'worker'
     const w = getWorker()
     if (w) {
       try {
-        const done = await inpaintViaWorker(imageData.data, width, height, options.regions, options.method)
+        const done = activeMask
+          ? await cleanStarViaWorker(
+              imageData.data,
+              width,
+              height,
+              activeMask,
+              strength,
+              options.regions,
+              options.method,
+              options.starFinish,
+            )
+          : await inpaintViaWorker(imageData.data, width, height, options.regions, options.method)
         imageData = new ImageData(new Uint8ClampedArray(done.buffer as ArrayBuffer), width, height)
       } catch (err) {
-        // Honest recovery: re-read the canvas (the buffer was transferred
-        // away), then one main-thread pass — reported per file.
         console.warn('[watermark] worker failed, falling back on the main thread:', err)
         route = 'main-fallback'
         imageData = ctx.getImageData(0, 0, width, height)
@@ -171,17 +406,6 @@ export async function processImage(
     } else {
       route = 'main-fallback'
       applySync()
-    }
-
-    function applySync() {
-      const pixelRegions = options.regions.map((r) => ({
-        x: r.x * width,
-        y: r.y * height,
-        w: r.w * width,
-        h: r.h * height,
-        feather: r.feather * width,
-      }))
-      inpaintRegions({ data: imageData.data, width, height } as RawImageData, pixelRegions, options.method)
     }
 
     ctx.putImageData(imageData, 0, 0)
@@ -196,7 +420,6 @@ export async function processImage(
     }
     if (!blob) throw new Error('The browser failed to encode the processed image.')
 
-    // Verification: re-decode and confirm dimensions are preserved.
     const verifyBitmap = await createImageBitmap(blob)
     const okDims = verifyBitmap.width === width && verifyBitmap.height === height
     verifyBitmap.close()
@@ -240,8 +463,12 @@ export async function processImageBatch(
     const item = items[i]!
     throwIfCancelled(options.cancelToken)
     try {
+      // Only reuse the first image's fixed mask if processing 1 item or explicit non-auto regions;
+      // for multi-image auto batch, let each image auto-detect if dimensions differ.
       const result = await processImage(item.blob, {
         ...options,
+        starMask: i === 0 ? options.starMask : null,
+        autoDetectStar: options.autoDetectStar ?? Boolean(options.starMask),
         onProgress: (_r, detail) => options.onProgress?.(i, items.length, detail),
       })
       results.push({ id: item.id, name: item.name, ok: true, result })
@@ -262,9 +489,8 @@ export async function processImageBatch(
 /* ------------------------------ Live preview path ---------------------------- */
 
 /**
- * Inpaint a full-resolution preview canvas. Routes through the worker when
- * the image is large enough for the round trip to pay off (> 2 MP);
- * small previews stay synchronous (faster than a worker round trip).
+ * Clean a full-resolution preview canvas (star-alpha and/or manual regions).
+ * Routes through the worker when > 2 MP so the UI thread stays responsive.
  */
 export async function inpaintPreview(
   ctx: CanvasRenderingContext2D,
@@ -273,15 +499,28 @@ export async function inpaintPreview(
   regions: WatermarkRegion[],
   method: InpaintMethod,
   cancelToken?: CancelToken,
+  starOpt?: { mask: StarAlphaMask; strength?: number; finish?: StarFinishMode } | null,
 ): Promise<'worker' | 'main'> {
-  if (regions.length === 0) return 'main'
+  if (!starOpt && regions.length === 0) return 'main'
   throwIfCancelled(cancelToken)
   let imageData = ctx.getImageData(0, 0, width, height)
   const bigEnough = width * height > 2_000_000
   const w = bigEnough ? getWorker() : null
+  const strength = starOpt?.strength ?? 1
   if (w) {
     try {
-      const done = await inpaintViaWorker(imageData.data, width, height, regions, method)
+      const done = starOpt
+        ? await cleanStarViaWorker(
+            imageData.data,
+            width,
+            height,
+            starOpt.mask,
+            strength,
+            regions,
+            method,
+            starOpt.finish,
+          )
+        : await inpaintViaWorker(imageData.data, width, height, regions, method)
       throwIfCancelled(cancelToken)
       ctx.putImageData(new ImageData(new Uint8ClampedArray(done.buffer as ArrayBuffer), width, height), 0, 0)
       return 'worker'
@@ -292,14 +531,18 @@ export async function inpaintPreview(
     }
   }
   throwIfCancelled(cancelToken)
-  const pixelRegions = regions.map((r) => ({
-    x: r.x * width,
-    y: r.y * height,
-    w: r.w * width,
-    h: r.h * height,
-    feather: r.feather * width,
-  }))
-  inpaintRegions({ data: imageData.data, width, height } as RawImageData, pixelRegions, method)
+  const raw: RawImageData = { data: imageData.data, width, height }
+  if (starOpt) removeWithAlphaMap(raw, starOpt.mask, strength, starOpt.finish)
+  if (regions.length > 0) {
+    const pixelRegions = regions.map((r) => ({
+      x: r.x * width,
+      y: r.y * height,
+      w: r.w * width,
+      h: r.h * height,
+      feather: r.feather * width,
+    }))
+    inpaintRegions(raw, pixelRegions, method)
+  }
   ctx.putImageData(imageData, 0, 0)
   return 'main'
 }

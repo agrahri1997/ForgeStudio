@@ -117,7 +117,11 @@ export async function makeTestVideo(page: Page): Promise<void> {
 /** Set one or more files on the matching hidden file input via Playwright's
  * native setInputFiles (DataTransfer assignment is unreliable headless). */
 export async function uploadFiles(page: Page, files: { name: string; type: string; buffer: Buffer }[], acceptMatch = 'image'): Promise<void> {
-  const inputs = page.locator('input[type="file"]')
+  // Wait for Hub -> Studio async project creation and React.lazy Suspense chunk mount to settle
+  await page.getByRole('button', { name: 'Quick Import' }).waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await page.getByText('Loading studio…').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  const inputs = page.locator('main input[type="file"]')
+  await inputs.first().waitFor({ state: 'attached', timeout: 15_000 })
   const count = await inputs.count()
   if (count === 0) throw new Error('no file inputs on page')
   let target = inputs.first()

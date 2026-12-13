@@ -56,6 +56,7 @@ export const adjustmentsSchema = z.object({
   tint: z.number().min(-1).max(1),
   hue: z.number().min(-180).max(180),
   sharpen: z.number().min(0).max(1),
+  denoise: z.number().min(0).max(0.5).optional(),
   blur: z.number().min(0).max(20),
   grayscale: z.number().min(0).max(1),
   sepia: z.number().min(0).max(1),
@@ -218,6 +219,20 @@ export const captionSchema = z.object({
 })
 export type Caption = z.infer<typeof captionSchema>
 
+export const springZoomKeyframeSchema = z.object({
+  id: z.string().min(1),
+  start: z.number().min(0),
+  end: z.number().positive(),
+  /** Normalized focal point (0..1) */
+  focusX: z.number().min(0).max(1),
+  focusY: z.number().min(0).max(1),
+  /** Target magnification multiplier (1.05..3.5) */
+  scale: z.number().min(1).max(3.5),
+  stiffness: z.number().min(40).max(600).default(220),
+  damping: z.number().min(8).max(80).default(24),
+})
+export type SpringZoomKeyframe = z.infer<typeof springZoomKeyframeSchema>
+
 export const videoDocSchema = z.object({
   width: z.number().int().min(16).max(7680),
   height: z.number().int().min(16).max(4320),
@@ -227,6 +242,14 @@ export const videoDocSchema = z.object({
   overlays: z.array(overlaySchema).max(100),
   audioClips: z.array(audioClipSchema).max(100),
   captions: z.array(captionSchema).max(500),
+  /** v1.3.0 spring zoom keyframes & broadcast loudness target */
+  springZoomKeyframes: z.array(springZoomKeyframeSchema).max(100).optional(),
+  audioProfile: z
+    .object({
+      targetLufs: z.number().min(-30).max(-6),
+      maxTruePeakDbtp: z.number().min(-6).max(0),
+    })
+    .optional(),
 })
 export type VideoDoc = z.infer<typeof videoDocSchema>
 
@@ -258,7 +281,7 @@ export const watermarkRegionSchema = z.object({
   w: z.number().min(0.001).max(1),
   h: z.number().min(0.001).max(1),
   feather: z.number().min(0).max(0.05),
-  preset: z.enum(['gemini-image', 'gemini-video', 'manual']).default('manual'),
+  preset: z.enum(['gemini-image', 'gemini-video', 'bottom-left', 'manual']).default('manual'),
 })
 export type WatermarkRegion = z.infer<typeof watermarkRegionSchema>
 
@@ -270,6 +293,19 @@ export const watermarkDocSchema = z.object({
   temporalSmoothing: z.boolean(),
   /** timestamp of user authorization confirmation; null = not authorized */
   authorizedAt: z.number().int().positive().nullable(),
+  /** v1.2.0 detection mode: auto star-mask, guided fine-tune, or manual box region */
+  detectionMode: z.enum(['auto', 'guided', 'manual']).optional(),
+  /** Optical reverse-blending finish preset */
+  starFinish: z.enum(['balanced', 'optical', 'textured', 'smooth']).optional(),
+  /** Optional user fine-tune adjustments over the auto-detected sparkle matte */
+  starAdjustment: z
+    .object({
+      dx: z.number().min(-40).max(40),
+      dy: z.number().min(-40).max(40),
+      scale: z.number().min(0.55).max(1.8),
+      strength: z.number().min(0.25).max(1.65),
+    })
+    .optional(),
 })
 export type WatermarkDoc = z.infer<typeof watermarkDocSchema>
 

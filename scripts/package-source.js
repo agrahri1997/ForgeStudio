@@ -49,11 +49,11 @@ const zipPath = join(outDir, zipName)
 /* ------------------------------- Exclusions ------------------------------- */
 
 const EXCLUDE_DIRS = new Set([
-  'node_modules', 'dist', '.git', 'playwright-report', 'test-results',
-  '.tmp', '.tmp-packager-test', '.vercel', '.planning', 'coverage', '.vite', '.cache',
+  'node_modules', 'dist', 'dist-extension', 'dist-cli', 'dist-mcp', '.git', 'playwright-report', 'test-results',
+  '.tmp', '.tmp-packager-test', '.vercel', '.planning', 'coverage', '.vite', '.cache', 'artifacts', 'graft',
 ])
 const EXCLUDE_FILES = new Set([
-  '.DS_Store', 'Thumbs.db', 'tsconfig.tsbuildinfo', '.env', '.env.local', 'node_modules',
+  '.DS_Store', 'Thumbs.db', 'tsconfig.tsbuildinfo', '.env', '.env.local', 'node_modules', '.ignore',
 ])
 // Generated test artifacts are rebuilt by `npm run fixtures` — never shipped.
 // (favicon-32.png is NOT excluded: it is a real referenced brand asset.)

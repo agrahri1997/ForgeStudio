@@ -1,37 +1,20 @@
 /**
  * Shared LRU decoded bitmap & first-frame preview cache (framework-free).
- * Reused across ImageStudio, WatermarkStudio, and GifMaker so decoded
- * ImageBitmaps are bounded, deduplicated across renders, and evicted cleanly.
+ * Backed by MediaResourceManager so decoded ImageBitmaps obey centralized count
+ * and memory budgets cleanly without breaking existing studio callers.
  */
 import { getAssetBlob } from '@/engine/projects/io'
-
-const bitmapCache = new Map<string, ImageBitmap>()
-const MAX_CACHED_BITMAPS = 24
-
-function cachePut(key: string, bitmap: ImageBitmap): void {
-  if (bitmapCache.size >= MAX_CACHED_BITMAPS) {
-    const oldest = bitmapCache.keys().next().value
-    if (oldest) {
-      bitmapCache.get(oldest)?.close()
-      bitmapCache.delete(oldest)
-    }
-  }
-  bitmapCache.set(key, bitmap)
-}
+import { mediaResourceManager } from '@/engine/resources/manager'
 
 /** Decode and LRU-cache an image asset's ImageBitmap by assetId. */
 export async function getSourceBitmap(assetId: string): Promise<ImageBitmap | undefined> {
-  const existing = bitmapCache.get(assetId)
-  if (existing) {
-    bitmapCache.delete(assetId)
-    bitmapCache.set(assetId, existing)
-    return existing
-  }
+  const existing = mediaResourceManager.getBitmap(assetId)
+  if (existing) return existing
   const blob = await getAssetBlob(assetId)
   if (!blob) return undefined
   try {
     const bmp = await createImageBitmap(blob)
-    cachePut(assetId, bmp)
+    mediaResourceManager.putBitmap(assetId, bmp)
     return bmp
   } catch {
     return undefined
@@ -40,15 +23,7 @@ export async function getSourceBitmap(assetId: string): Promise<ImageBitmap | un
 
 /** Evict a single assetId (or clear all bitmaps when storage/projects reset). */
 export function clearBitmapCache(assetId?: string): void {
-  if (assetId) {
-    bitmapCache.get(assetId)?.close()
-    bitmapCache.delete(assetId)
-    return
-  }
-  for (const bmp of bitmapCache.values()) {
-    bmp.close()
-  }
-  bitmapCache.clear()
+  mediaResourceManager.clearBitmaps(assetId)
 }
 
 /** Decode a single video frame from a local Blob for studio preview (e.g. Watermark Studio). */

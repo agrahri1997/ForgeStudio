@@ -1,42 +1,95 @@
 /// <reference lib="webworker" />
 /**
- * Watermark inpainting worker: keeps heavy pixel math off the UI thread.
+ * Watermark processing worker: keeps optical sparkle detection, temporal video
+ * calibration, reverse alpha blending, and diffusion/patch inpainting off the UI thread.
  * Message schema validated on both ends (see worker-protocol.ts).
  */
 import { inpaintRegions, type InpaintRegion, type RawImageData } from '@/engine/watermark/inpaint-core'
+import { detectImageSparkle, calibrateVideoSparkle, removeWithAlphaMap } from '@/engine/watermark/star-alpha'
 import type { InpaintMethod } from '@/engine/watermark/types'
-import type { InpaintRequest, InpaintResponse } from '@/engine/watermark/worker-protocol'
+import type { WatermarkWorkerRequest, WatermarkWorkerResponse } from '@/engine/watermark/worker-protocol'
 
-self.onmessage = (ev: MessageEvent<InpaintRequest>) => {
+function mapPixelRegions(
+  regions: { x: number; y: number; w: number; h: number; feather: number }[],
+  width: number,
+  height: number,
+): InpaintRegion[] {
+  return regions.map((r) => ({
+    x: r.x * width,
+    y: r.y * height,
+    w: r.w * width,
+    h: r.h * height,
+    feather: r.feather * width,
+  }))
+}
+
+self.onmessage = (ev: MessageEvent<WatermarkWorkerRequest>) => {
   const msg = ev.data
-  if (msg.type !== 'inpaint') return
+  const sw = self as unknown as Worker
   try {
-    const t0 = performance.now()
-    const regions: InpaintRegion[] = msg.regions.map((r) => ({
-      x: r.x * msg.width,
-      y: r.y * msg.height,
-      w: r.w * msg.width,
-      h: r.h * msg.height,
-      feather: r.feather * msg.width,
-    }))
-    const image: RawImageData = { data: msg.pixels, width: msg.width, height: msg.height }
-    inpaintRegions(image, regions, msg.method as InpaintMethod)
-    const response: InpaintResponse = {
-      type: 'inpaint:done',
-      id: msg.id,
-      width: msg.width,
-      height: msg.height,
-      pixels: msg.pixels,
-      elapsedMs: performance.now() - t0,
+    if (msg.type === 'inpaint') {
+      const t0 = performance.now()
+      const regions = mapPixelRegions(msg.regions, msg.width, msg.height)
+      const image: RawImageData = { data: msg.pixels, width: msg.width, height: msg.height }
+      inpaintRegions(image, regions, msg.method as InpaintMethod)
+      const response: WatermarkWorkerResponse = {
+        type: 'inpaint:done',
+        id: msg.id,
+        width: msg.width,
+        height: msg.height,
+        pixels: msg.pixels,
+        elapsedMs: performance.now() - t0,
+      }
+      sw.postMessage(response, [msg.pixels.buffer])
+      return
     }
-    const sw = self as unknown as Worker
-    sw.postMessage(response, [msg.pixels.buffer])
+
+    if (msg.type === 'detect-star') {
+      const result = detectImageSparkle({ data: msg.pixels, width: msg.width, height: msg.height }, msg.corner)
+      const transfer: Transferable[] = result.mask ? [result.mask.alpha.buffer] : []
+      const response: WatermarkWorkerResponse = { type: 'detect-star:done', id: msg.id, result }
+      sw.postMessage(response, transfer)
+      return
+    }
+
+    if (msg.type === 'calibrate-video-star') {
+      const result = calibrateVideoSparkle({
+        frames: msg.frames.map((data) => ({ data, width: msg.frameWidth, height: msg.frameHeight })),
+        roiOffsetX: msg.roiOffsetX,
+        roiOffsetY: msg.roiOffsetY,
+        fullWidth: msg.fullWidth,
+        fullHeight: msg.fullHeight,
+      })
+      const transfer: Transferable[] = result.mask ? [result.mask.alpha.buffer] : []
+      const response: WatermarkWorkerResponse = { type: 'calibrate-video-star:done', id: msg.id, result }
+      sw.postMessage(response, transfer)
+      return
+    }
+
+    if (msg.type === 'clean-star') {
+      const t0 = performance.now()
+      const image: RawImageData = { data: msg.pixels, width: msg.width, height: msg.height }
+      removeWithAlphaMap(image, msg.mask, msg.strength, msg.finish)
+      if (msg.extraRegions.length > 0) {
+        inpaintRegions(image, mapPixelRegions(msg.extraRegions, msg.width, msg.height), msg.method)
+      }
+      const response: WatermarkWorkerResponse = {
+        type: 'inpaint:done',
+        id: msg.id,
+        width: msg.width,
+        height: msg.height,
+        pixels: msg.pixels,
+        elapsedMs: performance.now() - t0,
+      }
+      sw.postMessage(response, [msg.pixels.buffer])
+      return
+    }
   } catch (err) {
-    const response: InpaintResponse = {
+    const response: WatermarkWorkerResponse = {
       type: 'inpaint:error',
       id: msg.id,
-      message: err instanceof Error ? err.message : 'Inpainting failed',
+      message: err instanceof Error ? err.message : 'Watermark worker processing failed',
     }
-    ;(self as unknown as Worker).postMessage(response)
+    sw.postMessage(response)
   }
 }

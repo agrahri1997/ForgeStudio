@@ -80,6 +80,12 @@ const requiredPairs = [
   ['timeline-clip-text', 'timeline-clip', 4.5, 'timeline clip label'],
   ['overlay-clip-text', 'overlay-clip', 4.5, 'overlay clip label'],
   ['audio-clip-text', 'audio-clip', 4.5, 'audio clip label'],
+  ['topbar-fg', 'topbar-bg', 4.5, 'topbar & rail text on Deep Forest anchor'],
+  ['topbar-muted', 'topbar-bg', 4.5, 'topbar & rail muted label on Deep Forest anchor'],
+  ['heading', 'background', 4.5, 'heading ink on canvas'],
+  ['heading', 'surface', 4.5, 'heading ink on card'],
+  ['accent-ink', 'accent-soft', 4.5, 'accent pill text on soft accent'],
+  ['sage', 'sage-soft', 4.5, 'sage label on soft sage'],
 ]
 
 let failures = 0
