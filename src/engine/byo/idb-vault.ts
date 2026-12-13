@@ -5,7 +5,7 @@
  */
 import type { ByokVaultStore, EncryptedVaultRecord } from './vault'
 
-const VAULT_DB_NAME = 'forgestudio-byok-vault'
+const VAULT_DB_NAME = 'fg-byok-vault'
 const VAULT_STORE = 'encrypted_keys'
 
 const memoryFallback = new Map<string, EncryptedVaultRecord>()
@@ -49,6 +49,16 @@ export async function saveEncryptedVaultRecord(record: EncryptedVaultRecord): Pr
 export async function listEncryptedVaultRecords(): Promise<EncryptedVaultRecord[]> {
   if (!hasIndexedDb()) {
     return Array.from(memoryFallback.values())
+  }
+  if (typeof indexedDB.databases === 'function') {
+    try {
+      const dbs = await indexedDB.databases()
+      if (!dbs.some((d) => d.name === VAULT_DB_NAME)) {
+        return []
+      }
+    } catch {
+      /* proceed with open */
+    }
   }
   const db = await openVaultDb()
   try {

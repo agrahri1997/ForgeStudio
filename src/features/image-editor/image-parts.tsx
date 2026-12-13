@@ -226,10 +226,13 @@ export function ImageInspector({
                       onClick={() => {
                         onCommitEnhanced?.()
                         mutate((d) => {
-                          if (d.imageDoc) d.imageDoc.adjustments.sharpen = Math.min(1, Number(enhanceStrength.toFixed(2)))
+                          if (d.imageDoc) {
+                            d.imageDoc.adjustments.sharpen = Math.min(1, Number(enhanceStrength.toFixed(2)))
+                            d.imageDoc.adjustments.denoise = Math.min(0.5, Number(enhanceDenoise.toFixed(2)))
+                          }
                         })
                         onClearEnhancedPreview?.()
-                        toast('success', 'Applied WebGPU/WebGL2 sharpen parameter cleanly (undoable).')
+                        toast('success', 'Applied WebGPU/WebGL2 sharpen & denoise cleanly to image document (undoable).')
                       }}
                     >
                       Commit

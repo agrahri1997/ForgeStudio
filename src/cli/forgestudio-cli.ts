@@ -9,6 +9,8 @@
  *   forgestudio packs list [--json]
  */
 import { parseArgs } from 'node:util'
+import { realpathSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { WORKFLOW_PACKS } from '@/engine/workflows/packs'
 import {
   exportReportCertificateFile,
@@ -151,7 +153,13 @@ export async function runCli(
   }
 }
 
-const isEntrypoint = typeof process !== 'undefined' && process.argv[1]?.includes('forgestudio')
+const isEntrypoint = (() => {
+  try {
+    return typeof process !== 'undefined' && Boolean(process.argv[1]) && pathToFileURL(realpathSync(process.argv[1]!)).href === import.meta.url
+  } catch {
+    return false
+  }
+})()
 if (isEntrypoint) {
   const controller = new AbortController()
   const onSigInt = () => controller.abort()

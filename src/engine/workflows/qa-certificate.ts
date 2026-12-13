@@ -36,7 +36,11 @@ export function renderClientQaCertificateHtml(
   opts: { title?: string; generatedAtIso?: string } = {},
 ): string {
   const title = escapeHtml(opts.title ?? 'ForgeStudio Client QA Delivery Certificate')
-  const generatedIso = escapeHtml(opts.generatedAtIso ?? new Date(report.finishedAt).toISOString())
+  const safeIso =
+    Number.isFinite(report.finishedAt) && Math.abs(report.finishedAt) <= 8.64e15
+      ? new Date(report.finishedAt).toISOString()
+      : 'Invalid timestamp'
+  const generatedIso = escapeHtml(opts.generatedAtIso ?? safeIso)
   const durationMs = Math.max(0, report.finishedAt - report.startedAt)
 
   const totalItems = report.items.length

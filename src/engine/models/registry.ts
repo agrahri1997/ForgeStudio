@@ -367,8 +367,8 @@ export class LocalModelRegistry {
     if (parsedUrl.protocol !== 'https:' || !ALLOWED_MODEL_HOSTS.has(parsedUrl.hostname)) {
       throw new ModelVerificationError(`Manifest "${manifest.id}" URL host "${parsedUrl.hostname}" is not allowlisted.`)
     }
-    if (!manifest.url.includes(manifest.revision)) {
-      throw new ModelVerificationError(`Manifest "${manifest.id}" URL must contain immutable pinned revision "${manifest.revision}".`)
+    if (!parsedUrl.pathname.includes(`/resolve/${manifest.revision}/`)) {
+      throw new ModelVerificationError(`Manifest "${manifest.id}" URL path must pin "/resolve/${manifest.revision}/".`)
     }
     if (!manifest.noticeText.trim()) {
       throw new ModelVerificationError(`Manifest "${manifest.id}" requires non-empty license NOTICE text.`)

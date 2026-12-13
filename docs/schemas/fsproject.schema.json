@@ -381,6 +381,11 @@
                   "minimum": 0,
                   "maximum": 1
                 },
+                "denoise": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 0.5
+                },
                 "blur": {
                   "type": "number",
                   "minimum": 0,

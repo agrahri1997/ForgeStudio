@@ -30,6 +30,7 @@ import {
   type EgressPreview,
 } from '@/engine/byo/vault'
 import { idbByokVaultStore, listEncryptedVaultRecords, saveEncryptedVaultRecord } from '@/engine/byo/idb-vault'
+import { callByokWorker, wipeAndTerminateByokWorker } from '@/engine/byo/byok-client'
 import { DriveByocClient, REQUIRED_DRIVE_SCOPE } from '@/engine/byo/drive-byoc'
 import { recordUploadedBytes } from '@/engine/render/backend-state'
 import { formatBytes } from '@/shared/utils'
@@ -60,31 +61,9 @@ export function SettingsView() {
   const [egressPreview, setEgressPreview] = useState<EgressPreview | null>(null)
   const [driveTokenInput, setDriveTokenInput] = useState('')
   const [driveConnected, setDriveConnected] = useState(false)
-  const byokWorkerRef = useRef<Worker | null>(null)
-  const workerReqIdRef = useRef(0)
   const driveClientRef = useRef<DriveByocClient | null>(null)
   const pwa = usePwaInstall()
   const activeRenderer = getActiveRenderBackend()
-
-  const callByokWorker = useCallback(async (payload: { type: 'storeKey' | 'hasKey' | 'wipeAll' | 'getMasked'; keyId?: string; apiKey?: string }) => {
-    const w = byokWorkerRef.current ?? new Worker(new URL('../../workers/byok.worker.ts', import.meta.url), { type: 'module' })
-    byokWorkerRef.current = w
-    workerReqIdRef.current += 1
-    const id = workerReqIdRef.current
-    return new Promise<{ ok: boolean; masked?: string; hasKey?: boolean; wipedCount?: number; error?: string }>((resolve, reject) => {
-      const onMsg = (ev: MessageEvent<{ id: number; ok: boolean; masked?: string; hasKey?: boolean; wipedCount?: number; error?: string }>) => {
-        if (ev.data.id !== id) return
-        w.removeEventListener('message', onMsg)
-        resolve(ev.data)
-      }
-      w.addEventListener('message', onMsg)
-      w.postMessage({ id, ...payload })
-      setTimeout(() => {
-        w.removeEventListener('message', onMsg)
-        reject(new Error('BYOK worker timed out'))
-      }, 5000)
-    })
-  }, [])
 
   const getDriveClient = useCallback(() => {
     if (!driveClientRef.current) {
@@ -104,7 +83,16 @@ export function SettingsView() {
     void listEncryptedVaultRecords()
       .then((recs) => setVaultSavedCount(recs.length))
       .catch(() => setVaultSavedCount(0))
-  }, [])
+    void Promise.all(BUILTIN_MODEL_MANIFESTS.map((m) => sharedModelRegistry.restoreFromCache(m.id))).then(() =>
+      setModelTick((n) => n + 1),
+    )
+    void callByokWorker({ type: 'getMasked', keyId: byokProvider })
+      .then((res) => {
+        if (res.ok && res.hasKey && res.masked) setWorkerKeyMasked(res.masked)
+        else setWorkerKeyMasked(null)
+      })
+      .catch(() => setWorkerKeyMasked(null))
+  }, [byokProvider])
 
   const refresh = useCallback(async (opts: { silent?: boolean } = {}) => {
     await Promise.resolve()
@@ -372,7 +360,10 @@ export function SettingsView() {
                       const next = v as NetworkMode
                       sharedModelRegistry.setNetworkMode(next)
                       setNetworkModeState(next)
-                      if (next === 'offline-strict') setDriveConnected(false)
+                      if (next === 'offline-strict') {
+                        setDriveConnected(false)
+                        void driveClientRef.current?.disconnectAndRevoke()
+                      }
                       toast('info', `Network mode switched to ${next}.`)
                     }}
                   />
@@ -386,7 +377,7 @@ export function SettingsView() {
                     await wipeKeysAndLockOffline({
                       vaultStore: idbByokVaultStore,
                       workerWipe: async () => {
-                        await callByokWorker({ type: 'wipeAll' })
+                        await wipeAndTerminateByokWorker()
                       },
                       driveClient: driveClientRef.current ?? undefined,
                       registry: sharedModelRegistry,
@@ -600,7 +591,9 @@ export function SettingsView() {
                         if (!match) throw new Error('No encrypted vault record found.')
                         const key = await decryptKeyFromVault(match, vaultPassphrase)
                         const res = await callByokWorker({ type: 'storeKey', keyId: match.keyId, apiKey: key })
+                        if (!res.ok) throw new Error(res.error ?? 'Failed to load unlocked key into Worker RAM')
                         setWorkerKeyMasked(res.masked ?? '••••••••')
+                        setVaultPassphrase('')
                         toast('success', `Unlocked ${match.keyId} into isolated Worker RAM.`)
                       } catch (err) {
                         toast('error', err instanceof Error ? err.message : 'Wrong passphrase or tampered vault')
@@ -773,6 +766,7 @@ export function SettingsView() {
               releasePreviewMedia()
               clearBitmapCache()
               await wipeAllData()
+              await idbByokVaultStore.wipeAll()
               clearHeartbeat()
               useProjectStore.getState().close({ discard: true })
               toast('success', 'All local data deleted.')

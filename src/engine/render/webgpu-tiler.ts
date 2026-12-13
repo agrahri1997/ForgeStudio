@@ -408,11 +408,22 @@ export async function createWebGl2TileBackend(): Promise<EnhanceTileBackend | nu
   }
 }
 
+let cachedWebGpuBackend: EnhanceTileBackend | null = null
+let cachedWebGl2Backend: EnhanceTileBackend | null = null
+
 export async function selectBestEnhanceBackend(): Promise<EnhanceTileBackend> {
-  const gpu = await createWebGpuTileBackend()
-  if (gpu) return gpu
-  const gl2 = await createWebGl2TileBackend()
-  if (gl2) return gl2
+  if (!cachedWebGpuBackend) {
+    cachedWebGpuBackend = await createWebGpuTileBackend({
+      onDeviceLost() {
+        cachedWebGpuBackend = null
+      },
+    })
+  }
+  if (cachedWebGpuBackend) return cachedWebGpuBackend
+  if (!cachedWebGl2Backend) {
+    cachedWebGl2Backend = await createWebGl2TileBackend()
+  }
+  if (cachedWebGl2Backend) return cachedWebGl2Backend
   return cpuTiledEnhanceBackend
 }
 
@@ -429,7 +440,7 @@ export async function runThreeSecondEnhancePreview(
 ): Promise<EnhancePreviewBenchmark> {
   const tier = opts.tier ?? 'Tier A'
   const plan = planHeavyEnhanceJob(source.width, source.height, tier, 1)
-  const backend = opts.backend ?? (await selectBestEnhanceBackend())
+  let activeBackend = opts.backend ?? (await selectBestEnhanceBackend())
   const tileW = Math.min(source.width, plan.tileSizePx)
   const tileH = Math.min(source.height, plan.tileSizePx)
   const tileBuf = new Uint8ClampedArray(tileW * tileH * 4)
@@ -444,16 +455,23 @@ export async function runThreeSecondEnhancePreview(
   const targetIterations = Math.min(3, Math.max(1, plan.tilesPerFrame))
   for (let i = 0; i < targetIterations; i++) {
     throwIfCancelled(opts.cancelToken)
-    await backend.enhanceTile(sampleTile, opts.strength ?? 0.35, i, opts.denoise ?? 0.08)
+    try {
+      await activeBackend.enhanceTile(sampleTile, opts.strength ?? 0.35, i, opts.denoise ?? 0.08)
+    } catch {
+      if (activeBackend.name === 'webgpu') cachedWebGpuBackend = null
+      if (activeBackend.name === 'webgl2') cachedWebGl2Backend = null
+      activeBackend = cpuTiledEnhanceBackend
+      await activeBackend.enhanceTile(sampleTile, opts.strength ?? 0.35, i, opts.denoise ?? 0.08)
+    }
     tilesDone++
     if (performance.now() - start >= 2800) break
   }
   const elapsed = Math.max(0.5, performance.now() - start)
   const msPerTile = elapsed / Math.max(1, tilesDone)
   const msPerFrame = msPerTile * plan.tilesPerFrame
-  recordComputeBenchmark(msPerFrame, backend.name)
+  recordComputeBenchmark(msPerFrame, activeBackend.name)
   return {
-    backend: backend.name,
+    backend: activeBackend.name,
     msPerFrame: Number(msPerFrame.toFixed(2)),
     msPerTile: Number(msPerTile.toFixed(2)),
     estimatedTotalMs: Number(msPerFrame.toFixed(2)),

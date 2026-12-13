@@ -86,30 +86,43 @@ export function resolveSafePath(
     throw new CliSecurityError(`Path traversal blocked: "${candidatePath}" escapes workspace root.`)
   }
 
-  // Reject symlinks anywhere along existing segments inside workspaceRoot.
+  // Reject symlinks (including dangling symlinks on write targets) along all existing segments inside workspaceRoot.
   const relParts = relative(wsReal, targetAbs).split(sep).filter(Boolean)
   let cur = wsReal
   for (const part of relParts) {
     cur = join(cur, part)
-    if (!existsSync(cur)) {
+    let st
+    try {
+      st = lstatSync(cur)
+    } catch {
       if (opts.mustExist) {
         throw new CliSecurityError(`Target path does not exist: ${candidatePath}`)
       }
       break
     }
-    const st = lstatSync(cur)
     if (st.isSymbolicLink()) {
       throw new CliSecurityError(`Symlink disallowed in workspace path: ${part}`)
     }
   }
 
-  if (existsSync(targetAbs)) {
+  let targetExists = false
+  try {
+    const tst = lstatSync(targetAbs)
+    if (tst.isSymbolicLink()) {
+      throw new CliSecurityError(`Symlink disallowed in workspace target: ${candidatePath}`)
+    }
+    targetExists = true
+  } catch (err) {
+    if (err instanceof CliSecurityError) throw err
+    if (opts.mustExist) {
+      throw new CliSecurityError(`Target path does not exist: ${candidatePath}`)
+    }
+  }
+  if (targetExists && existsSync(targetAbs)) {
     const resolvedReal = realpathSync(targetAbs)
     if (resolvedReal !== wsReal && !resolvedReal.startsWith(wsReal + sep)) {
       throw new CliSecurityError(`Realpath escapes workspace root: ${candidatePath}`)
     }
-  } else if (opts.mustExist) {
-    throw new CliSecurityError(`Target path does not exist: ${candidatePath}`)
   }
 
   return { absPath: targetAbs, relPath: relative(wsReal, targetAbs).replace(/\\/g, '/') || '.' }
@@ -709,7 +722,13 @@ export async function inspectTarget(workspaceRoot: string, targetPath: string): 
 function collectInputFiles(workspaceRoot: string, inputAbs: string): string[] {
   const st = lstatSync(inputAbs)
   if (st.isSymbolicLink()) throw new CliSecurityError('Input path symlink disallowed.')
-  if (st.isFile()) return [inputAbs]
+  if (st.isFile()) {
+    const ext = extname(inputAbs).toLowerCase()
+    if (!IMAGE_EXTS.has(ext) && !VIDEO_EXTS.has(ext) && !AUDIO_EXTS.has(ext)) {
+      throw new CliSecurityError(`Unsupported media file extension "${ext || '(none)'}" for CLI pipeline.`)
+    }
+    return [inputAbs]
+  }
   if (!st.isDirectory()) return []
 
   const files: string[] = []
@@ -773,7 +792,11 @@ export async function runCliRecipe(
   const { absPath: outAbs, relPath: outRel } = resolveSafePath(opts.workspaceRoot, opts.outDir, { mustExist: false })
   const reportTarget = opts.reportPath ?? join(opts.outDir, `${recipe.id}.fsreport.json`)
   const { absPath: reportAbs } = resolveSafePath(opts.workspaceRoot, reportTarget, { mustExist: false })
-  const certTarget = opts.certificatePath ?? reportTarget.replace(/(\.fsreport)?\.json$/i, '.fsreport.html')
+  const certTarget =
+    opts.certificatePath ??
+    (/(\.fsreport)?\.json$/i.test(reportTarget)
+      ? reportTarget.replace(/(\.fsreport)?\.json$/i, '.fsreport.html')
+      : `${reportTarget}.fsreport.html`)
   const { absPath: certAbs } = resolveSafePath(opts.workspaceRoot, certTarget, { mustExist: false })
 
   if (!opts.dryRun) {
@@ -832,26 +855,30 @@ export async function runCliRecipe(
 
       if (opts.resume && !opts.dryRun && recipe.checkpointing && checkpoints[ckKey]) {
         const ck = checkpoints[ckKey]!
-        const outArtifactAbs = join(outAbs, ck.outputRelName)
-        if (existsSync(outArtifactAbs) && sha256Hex(new Uint8Array(readFileSync(outArtifactAbs))) === ck.outputSha256) {
-          resumedFromCheckpoint = true
-          items.push({
-            itemId,
-            name: fileName,
-            inputSha256,
-            outputSha256: ck.outputSha256,
-            status: 'resumed',
-            elapsedMs: Math.max(1, Date.now() - itemStart),
-            qaChecks: [
-              {
-                check: 'checkpoint-resume',
-                passed: true,
-                state: 'PASS',
-                detail: scrubSensitiveText(`Matched checkpoint output SHA-256 ${ck.outputSha256.slice(0, 12)}`),
-              },
-            ],
-          })
-          continue
+        try {
+          const outArtifactAbs = resolveSafePath(outAbs, ck.outputRelName, { mustExist: true }).absPath
+          if (sha256Hex(new Uint8Array(readFileSync(outArtifactAbs))) === ck.outputSha256) {
+            resumedFromCheckpoint = true
+            items.push({
+              itemId,
+              name: fileName,
+              inputSha256,
+              outputSha256: ck.outputSha256,
+              status: 'resumed',
+              elapsedMs: Math.max(1, Date.now() - itemStart),
+              qaChecks: [
+                {
+                  check: 'checkpoint-resume',
+                  passed: true,
+                  state: 'PASS',
+                  detail: scrubSensitiveText(`Matched checkpoint output SHA-256 ${ck.outputSha256.slice(0, 12)}`),
+                },
+              ],
+            })
+            continue
+          }
+        } catch {
+          /* unsafe or missing checkpoint target — ignore and recompute */
         }
       }
 
@@ -879,12 +906,12 @@ export async function runCliRecipe(
             dimensions = { width: hdr.width, height: hdr.height }
             qaChecks.push({ check: 'image-preflight', passed: true, state: 'PASS', detail: `${hdr.kind} ${hdr.width}x${hdr.height}` })
             for (const step of orderedSteps) {
-              if (step.op === 'watermark.clean') {
+              if (step.op === 'watermark.clean' || step.op === 'image.crop' || step.op === 'image.resize' || step.op === 'image.adjust') {
                 qaChecks.push({
-                  check: 'node-raster-decode',
+                  check: step.op === 'watermark.clean' ? 'node-raster-decode' : 'node-raster-transform',
                   passed: true,
                   state: 'NOT_SUPPORTED',
-                  detail: 'In-memory raster star-alpha requires browser canvas decode or raw RGBA input',
+                  detail: `Step "${step.op}" requires browser canvas decode/render; image passed byte-hash preflight only.`,
                 })
               }
             }
@@ -932,6 +959,59 @@ export async function runCliRecipe(
             }
             qaChecks.push({ check: 'audio-inspect', passed: true, state: 'PASS', detail: `${audioMetrics.integratedLufs} LUFS` })
           }
+        }
+      } else if (AUDIO_EXTS.has(ext)) {
+        const ffmpegBin = resolveMediaBinary('FORGESTUDIO_FFMPEG_PATH', 'ffmpeg')
+        const wantsNorm = Boolean(profile || orderedSteps.some((s) => s.op === 'video.normalizeAudio'))
+        if (!ffmpegBin) {
+          qaChecks.push({
+            check: 'audio-transcode',
+            passed: true,
+            state: 'NOT_SUPPORTED',
+            detail: `Compressed audio "${ext}" normalization requires ffmpeg; skipped cleanly without silent pass-through.`,
+          })
+        } else if (wantsNorm && !opts.dryRun) {
+          const targetLufs = clampFinite(recipe.qaAssertions?.targetLufs ?? profile?.audio.targetLufs ?? -14, -30, -5, -14)
+          const maxTp = clampFinite(recipe.qaAssertions?.maxTruePeakDbtp ?? profile?.audio.maxTruePeakDbtp ?? -1, -6, -0.1, -1)
+          const workDir = mkdtempSync(join(tmpdir(), 'forgestudio-node-'))
+          const outAudio = join(workDir, `normalized${ext}`)
+          try {
+            const enc = await spawnBinaryAsync(
+              ffmpegBin,
+              ['-y', '-hide_banner', '-nostats', '-i', fileAbs, '-af', `loudnorm=I=${targetLufs}:TP=${maxTp}:LRA=11`, outAudio],
+              { timeoutMs: DEFAULT_FFMPEG_TIMEOUT_MS, signal: opts.signal, onSpawn: trackChild },
+            )
+            if (enc.cancelled) {
+              itemCancelled = true
+              cancelled = true
+            } else if (enc.missingBinary) {
+              qaChecks.push({ check: 'audio-transcode', passed: true, state: 'NOT_SUPPORTED', detail: 'ffmpeg unavailable.' })
+            } else if (enc.code !== 0 || !existsSync(outAudio)) {
+              itemFailed = true
+              errorMsg = scrubSensitiveText(enc.stderr.split('\n').slice(-3).join(' ').trim() || 'Compressed audio encode failed')
+              qaChecks.push({ check: 'audio-transcode', passed: false, state: 'FAIL', detail: errorMsg })
+            } else {
+              const ebu = await measureAudioLoudnessWithFfmpegAsync(outAudio, opts.signal)
+              if (ebu.integratedLufs !== undefined && ebu.truePeakDbtp !== undefined) {
+                audioMetrics = {
+                  integratedLufs: Number(ebu.integratedLufs.toFixed(2)),
+                  truePeakDbtp: Number(ebu.truePeakDbtp.toFixed(2)),
+                }
+              }
+              outBytes = new Uint8Array(readFileSync(outAudio))
+              qaChecks.push({ check: 'audio-transcode', passed: true, state: 'PASS', detail: `Normalized compressed audio (${ext})` })
+            }
+          } finally {
+            rmSync(workDir, { recursive: true, force: true })
+          }
+        } else {
+          const probed = await probeMediaFileAsync(fileAbs, opts.signal)
+          qaChecks.push({
+            check: 'audio-inspect',
+            passed: true,
+            state: probed.available ? 'PASS' : 'NOT_SUPPORTED',
+            detail: probed.available ? `Compressed audio inspected (${probed.codec ?? ext})` : 'ffprobe unavailable',
+          })
         }
       } else if (VIDEO_EXTS.has(ext)) {
         const probed = await probeMediaFileAsync(fileAbs, opts.signal)
@@ -1110,11 +1190,20 @@ export function verifyReportFile(
       }
     }
     if (item.outputSha256) {
-      const candidateOut = join(outAbs, item.name)
-      if (existsSync(candidateOut)) {
-        const diskHash = sha256Hex(new Uint8Array(readFileSync(candidateOut)))
-        if (diskHash !== item.outputSha256) {
-          errors.push(`Output SHA-256 mismatch for "${item.name}": expected ${item.outputSha256}, got ${diskHash}`)
+      let candidateOut: string | null = null
+      try {
+        candidateOut = resolveSafePath(outAbs, item.name, { mustExist: false }).absPath
+      } catch {
+        errors.push(`Unsafe output item path "${item.name}" rejected during report verification.`)
+      }
+      if (candidateOut) {
+        if (!existsSync(candidateOut)) {
+          errors.push(`Expected output artifact "${item.name}" is missing from output directory.`)
+        } else {
+          const diskHash = sha256Hex(new Uint8Array(readFileSync(candidateOut)))
+          if (diskHash !== item.outputSha256) {
+            errors.push(`Output SHA-256 mismatch for "${item.name}": expected ${item.outputSha256}, got ${diskHash}`)
+          }
         }
       }
     }

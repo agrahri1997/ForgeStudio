@@ -26,8 +26,8 @@ function inferTierFromRuntime(backend: RenderBackendKind, caps: ReturnType<typeo
   const ram = typeof navigator !== 'undefined' && 'deviceMemory' in navigator ? Number((navigator as { deviceMemory?: number }).deviceMemory ?? 4) : 4
   const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator
   if (ram < 2) return 'Tier B'
-  if (hasWebGpu && ram >= 4) return 'Tier S'
-  if ((backend === 'webgl2' || Boolean(caps?.webCodecs)) && ram >= 4) return 'Tier A'
+  if (hasWebGpu && ram >= 6 && backend === 'webgl2') return 'Tier S'
+  if (hasWebGpu || (backend === 'webgl2' && ram >= 4) || Boolean(caps?.webCodecs && ram >= 4)) return 'Tier A'
   return backend === 'canvas2d' ? 'Tier B' : 'Tier A'
 }
 
@@ -100,8 +100,8 @@ export function TelemetryPill({ inStudio }: { inStudio: boolean }) {
       <Dialog
         open={open}
         onOpenChange={setOpen}
-        title="Engineering Telemetry & Zero-Egress Proof HUD"
-        description="Live runtime metrics from MediaResourceManager, hardware tiering, and outbound egress counters."
+        title="Local Privacy & Resource Telemetry"
+        description="Engineering Telemetry & Zero-Egress Proof HUD — live runtime tier, ms/frame, headroom, and egress proof."
         footer={
           <Button variant="primary" small onClick={() => setOpen(false)}>
             Close
@@ -115,15 +115,15 @@ export function TelemetryPill({ inStudio }: { inStudio: boolean }) {
                 <ShieldCheck key="s" size={14} style={{ color: 'var(--success)' }} aria-hidden />,
                 'Network Mode & Egress',
                 `${computeSnap.uploadedBytes} bytes uploaded`,
-                `Mode: ${modeLabel} · Strict client CSP active.`,
+                `${computeSnap.uploadedBytes === 0 ? '0 external calls' : 'Opt-in only'} · Mode: ${modeLabel}`,
                 'telemetry-uploaded-bytes',
                 'telemetry-network-mode',
               ],
               [
                 <Activity key="a" size={14} aria-hidden />,
                 'Capability Tier & Frame Time',
-                `${capTier} · ${backend.toUpperCase()}`,
-                `${frameMetric} · WebCodecs: ${caps?.webCodecs ? 'Yes' : 'No'}`,
+                `${backend.toUpperCase()} · ${caps?.webCodecs ? 'WebCodecs' : 'Canvas2D'}`,
+                `${capTier} · ${frameMetric}`,
                 'telemetry-backend',
                 'telemetry-frame-ms',
               ],

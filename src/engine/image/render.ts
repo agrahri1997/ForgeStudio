@@ -100,7 +100,8 @@ function isNeutral(a: Adjustments): boolean {
     a.exposure === 0 &&
     a.temperature === 0 &&
     a.tint === 0 &&
-    a.sharpen === 0
+    a.sharpen === 0 &&
+    (a.denoise ?? 0) === 0
   )
 }
 
@@ -189,9 +190,9 @@ export function renderImageDoc(
       actx.restore()
     }
     ctx.drawImage(adj, 0, 0)
-    // Sharpen: unsharp mask on ImageData (only when requested)
-    if (a.sharpen > 0) {
-      applyUnsharpMask(ctx, W, H, a.sharpen)
+    // Sharpen + Denoise: exact Preview=Export parity
+    if (a.sharpen > 0 || (a.denoise ?? 0) > 0) {
+      applyUnsharpMask(ctx, W, H, a.sharpen, a.denoise ?? 0)
     }
   }
 
@@ -474,14 +475,15 @@ export function roundRect(ctx: Canvas2D, x: number, y: number, w: number, h: num
   ctx.closePath()
 }
 
-/** Unsharp mask applied in place on the target context. */
-function applyUnsharpMask(ctx: Canvas2D, w: number, h: number, amount: number): void {
+/** Unsharp mask + optional spatial denoise applied in place on the target context. */
+function applyUnsharpMask(ctx: Canvas2D, w: number, h: number, amount: number, denoise = 0): void {
   const src = ctx.getImageData(0, 0, w, h)
   const out = ctx.createImageData(w, h)
   const s = src.data
   const d = out.data
-  const k = amount * 1.6
-  // 3x3 unsharp kernel: center 1+8k, neighbors -k
+  const k = Math.max(0, amount) * 1.6
+  const dn = Math.min(0.5, Math.max(0, denoise))
+  // 3x3 unsharp + denoise kernel matching Preview = Export parity
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4
@@ -498,7 +500,8 @@ function applyUnsharpMask(ctx: Canvas2D, w: number, h: number, amount: number): 
           s[i - 4 + c]! + s[i + 4 + c]! + s[i - w * 4 + c]! + s[i + w * 4 + c]! +
           s[i - w * 4 - 4 + c]! + s[i - w * 4 + 4 + c]! + s[i + w * 4 - 4 + c]! + s[i + w * 4 + 4 + c]!
         const avg = sum / 8
-        const v = center + k * (center - avg)
+        const base = center * (1 - dn) + avg * dn
+        const v = base + k * (center - avg)
         d[i + c] = v < 0 ? 0 : v > 255 ? 255 : v
       }
       d[i + 3] = s[i + 3]!

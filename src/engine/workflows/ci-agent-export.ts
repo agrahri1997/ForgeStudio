@@ -11,14 +11,29 @@ function sanitizeSlug(raw: string): string {
   return s || 'forgestudio-recipe'
 }
 
+function sanitizeSafePathSegment(raw: string, fallback: string): string {
+  const trimmed = raw.trim()
+  if (
+    !trimmed ||
+    trimmed.length > 160 ||
+    trimmed.includes('..') ||
+    trimmed.startsWith('/') ||
+    trimmed.includes('\\') ||
+    !/^[a-zA-Z0-9._/-]+$/.test(trimmed)
+  ) {
+    return fallback
+  }
+  return trimmed
+}
+
 export function generateGithubActionsWorkflowYaml(
   recipe: FsRecipe,
   opts: { recipeFileName?: string; inputDir?: string; outDir?: string } = {},
 ): string {
   const slug = sanitizeSlug(recipe.id)
-  const recipeFile = opts.recipeFileName ?? `${slug}.fsrecipe.json`
-  const inputDir = opts.inputDir ?? 'media-in'
-  const outDir = opts.outDir ?? 'media-out'
+  const recipeFile = sanitizeSafePathSegment(opts.recipeFileName ?? `${slug}.fsrecipe.json`, `${slug}.fsrecipe.json`)
+  const inputDir = sanitizeSafePathSegment(opts.inputDir ?? 'media-in', 'media-in')
+  const outDir = sanitizeSafePathSegment(opts.outDir ?? 'media-out', 'media-out')
 
   return `name: ForgeStudio Local QA (${slug})
 
@@ -38,7 +53,7 @@ jobs:
         with:
           node-version: "22"
       - name: Install ffmpeg for video QA
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo-apt-get install -y ffmpeg || sudo apt-get install -y ffmpeg
       - name: Validate & Run ForgeStudio Recipe
         run: |
           npx --yes forgestudio@2.0.0 validate "${recipeFile}"
@@ -56,7 +71,8 @@ jobs:
 }
 
 export function generateScopedMcpClientConfig(opts: { workspacePlaceholder?: string } = {}): string {
-  const ws = opts.workspacePlaceholder ?? '${workspaceFolder}'
+  const rawWs = (opts.workspacePlaceholder ?? '${workspaceFolder}').trim()
+  const ws = !rawWs || /[\0\r\n]/.test(rawWs) || rawWs.length > 240 ? '${workspaceFolder}' : rawWs
   return `${JSON.stringify(
     {
       mcpServers: {

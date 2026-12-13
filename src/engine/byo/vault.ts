@@ -127,7 +127,11 @@ export async function encryptKeyForVault(opts: {
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12))
   const aesKey = await deriveAesKey(opts.passphrase, salt, iterations)
   const ct = await globalThis.crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv: toArrayBuffer(iv) },
+    {
+      name: 'AES-GCM',
+      iv: toArrayBuffer(iv),
+      additionalData: new TextEncoder().encode(`${opts.keyId}::${opts.provider}`),
+    },
     aesKey,
     new TextEncoder().encode(cleanKey),
   )
@@ -160,7 +164,11 @@ export async function decryptKeyFromVault(record: EncryptedVaultRecord, passphra
   const aesKey = await deriveAesKey(passphrase, salt, record.iterations)
   try {
     const plain = await globalThis.crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: toArrayBuffer(iv) },
+      {
+        name: 'AES-GCM',
+        iv: toArrayBuffer(iv),
+        additionalData: new TextEncoder().encode(`${record.keyId}::${record.provider}`),
+      },
       aesKey,
       toArrayBuffer(ct),
     )
@@ -292,8 +300,13 @@ export async function wipeKeysAndLockOffline(opts: {
     }
   } finally {
     const reg = opts.registry ?? sharedModelRegistry
-    reg.purgeModelCache()
-    reg.setNetworkMode('offline-strict')
+    try {
+      await reg.purgeModelCacheAsync()
+    } catch (err) {
+      errors.push(err)
+    } finally {
+      reg.setNetworkMode('offline-strict')
+    }
   }
   if (errors.length > 0) {
     throw errors[0] instanceof Error ? errors[0] : new ByokSecurityError('Partial cleanup error while locking offline.')

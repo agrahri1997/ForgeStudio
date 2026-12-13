@@ -1291,9 +1291,26 @@ function CaptionsInspector({
   const [whisperProgress, setWhisperProgress] = useState<string | null>(null)
   const workerRef = useRef<Worker | null>(null)
   const activeJobIdRef = useRef<number>(0)
+  const [, setRegistryTick] = useState(0)
   const captions = doc?.captions ?? []
   const verifiedWhisper =
     sharedModelRegistry.getActiveModel('whisper-tiny-en-q8') ?? sharedModelRegistry.getActiveModel('whisper-base-en-q8')
+
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      await Promise.all([
+        sharedModelRegistry.restoreFromCache('whisper-tiny-en-q8'),
+        sharedModelRegistry.restoreFromCache('whisper-base-en-q8'),
+      ])
+      if (alive) setRegistryTick((n) => n + 1)
+    })()
+    return () => {
+      alive = false
+      workerRef.current?.terminate()
+      workerRef.current = null
+    }
+  }, [])
 
   const add = () => {
     if (!doc || !text.trim() || duration === 0) return
@@ -1367,7 +1384,9 @@ function CaptionsInspector({
     setWhisperProgress('Preparing 16 kHz audio…')
     try {
       const blob = await getAssetBlob(firstClip.assetId)
-      if (!blob) throw new Error('Source media missing locally.')
+      if (!blob || blob.size > 100 * 1024 * 1024) {
+        throw new Error(blob ? 'Clip exceeds 100 MB AudioContext limit.' : 'Source media missing locally.')
+      }
       const actx = new AudioContext()
       let channels: Float32Array[]
       let sampleRate: number
@@ -1380,31 +1399,63 @@ function CaptionsInspector({
       }
       const w = workerRef.current ?? new Worker(new URL('../../workers/whisper.worker.ts', import.meta.url), { type: 'module' })
       workerRef.current = w
-      const jobId = activeJobIdRef.current + 1
-      activeJobIdRef.current = jobId
-      await new Promise<void>((resolve, reject) => {
-        const onMsg = (ev: MessageEvent<{ id: number; ok: boolean; type: string; done?: number; total?: number; cues?: Caption[]; error?: string }>) => {
-          const d = ev.data
-          if (d.id !== jobId) return
-          if (d.type === 'progress') {
-            setWhisperProgress(`Transcribing ${d.done}/${d.total}…`)
-            return
+
+      const runWorkerMsg = <T extends { id: number; ok: boolean; type: string; error?: string }>(
+        msg: Record<string, unknown>,
+        onProgressMsg?: (d: T) => void,
+      ) => {
+        activeJobIdRef.current += 1
+        const msgId = activeJobIdRef.current
+        return new Promise<T>((resolve, reject) => {
+          const onMsg = (ev: MessageEvent<T>) => {
+            if (ev.data.id !== msgId) return
+            if (ev.data.type === 'progress') {
+              onProgressMsg?.(ev.data)
+              return
+            }
+            w.removeEventListener('message', onMsg)
+            w.removeEventListener('error', onErr)
+            if (!ev.data.ok) {
+              reject(new Error(ev.data.error ?? 'Whisper worker failed'))
+              return
+            }
+            resolve(ev.data)
           }
-          w.removeEventListener('message', onMsg)
-          if (!d.ok) {
-            reject(new Error(d.error ?? 'Whisper worker failed'))
-            return
+          const onErr = (ev: ErrorEvent) => {
+            w.removeEventListener('message', onMsg)
+            w.removeEventListener('error', onErr)
+            reject(new Error(ev.message || 'Whisper worker error'))
           }
-          if (d.cues && d.cues.length > 0) {
-            editDoc((vd) => {
-              vd.captions.push(...d.cues!)
-            }, 'Generate Whisper captions')
-          }
-          resolve()
-        }
-        w.addEventListener('message', onMsg)
-        w.postMessage({ id: jobId, type: 'transcribe', modelId: verifiedWhisper.manifest.id, sampleRate, channels })
+          w.addEventListener('message', onMsg)
+          w.addEventListener('error', onErr)
+          w.postMessage({ id: msgId, ...msg })
+        })
+      }
+
+      // Synchronize verified model into isolated Worker registry via OPFS restore or transferred copy
+      const restored = await runWorkerMsg<{ id: number; ok: boolean; type: string; activatedModelId?: string }>({
+        type: 'restoreCached',
+        modelId: verifiedWhisper.manifest.id,
       })
+      if (!restored.activatedModelId) {
+        const bufCopy = verifiedWhisper.bytes.slice().buffer
+        await runWorkerMsg({
+          type: 'activateModel',
+          modelId: verifiedWhisper.manifest.id,
+          bytes: bufCopy,
+          customManifest: verifiedWhisper.manifest,
+        })
+      }
+
+      const res = await runWorkerMsg<{ id: number; ok: boolean; type: string; done?: number; total?: number; cues?: Caption[] }>(
+        { type: 'transcribe', modelId: verifiedWhisper.manifest.id, sampleRate, channels },
+        (d) => setWhisperProgress(`Transcribing ${d.done}/${d.total}…`),
+      )
+      if (res.cues && res.cues.length > 0) {
+        editDoc((vd) => {
+          vd.captions.push(...res.cues!)
+        }, 'Generate Whisper captions')
+      }
     } catch (err) {
       toast('error', err instanceof Error ? err.message : 'Whisper transcription failed.')
     } finally {

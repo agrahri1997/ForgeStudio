@@ -53,9 +53,9 @@ function makeSparkleImage(width = 320, height = 240): RawImageData {
 }
 
 describe('M2: Built-in Templates (.fstemplate.json) & Profiles', () => {
-  it('ships 4 valid built-in template packs and 3 profiles with clean remix & import/export round-trip', () => {
+  it('ships 4 valid built-in template packs and 5 profiles with clean remix & import/export round-trip', () => {
     expect(BUILTIN_TEMPLATES).toHaveLength(4)
-    expect(BUILTIN_PROFILES).toHaveLength(3)
+    expect(BUILTIN_PROFILES).toHaveLength(5)
 
     const p = createProject({ id: 'vid_tpl', name: 'Demo', kind: 'video' })
     const saas = BUILTIN_TEMPLATES.find((t) => t.category === 'saas-demo')!

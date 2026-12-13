@@ -140,17 +140,29 @@ describe('Stage 1 Native Node CLI, FFmpeg Pipeline, Golden QA & Certificates', (
     expect(parsed.map((p) => p.id)).toContain('social-landscape-pack')
   })
 
-  it('blocks path traversal and workspace-escaping symlinks cleanly', () => {
+  it('blocks path traversal, dangling symlinks, and unsupported single files cleanly', async () => {
     expect(() => resolveSafePath(wsDir, '../outside.json', { mustExist: false })).toThrow(CliSecurityError)
     expect(() => resolveSafePath(wsDir, join(wsDir, '..', 'escape.wav'), { mustExist: false })).toThrow(CliSecurityError)
 
     const linkPath = join(wsDir, 'inputs', 'sym-bad.wav')
+    const danglingPath = join(wsDir, 'inputs', 'dangling-out.json')
     try {
       symlinkSync(join(wsDir, 'inputs', 'tone.wav'), linkPath)
       expect(() => resolveSafePath(wsDir, 'inputs/sym-bad.wav', { mustExist: true })).toThrow(CliSecurityError)
+      symlinkSync(join(wsDir, '..', 'nonexistent-escape.json'), danglingPath)
+      expect(() => resolveSafePath(wsDir, 'inputs/dangling-out.json', { mustExist: false })).toThrow(CliSecurityError)
     } catch {
-      // Symlink creation may require Developer Mode on Windows hosts; skip link creation cleanly if EPERM.
+      // ignore if symlinks disabled
     }
+    writeFileSync(join(wsDir, 'notes.txt'), 'not media')
+    await expect(
+      runCliRecipe({
+        workspaceRoot: wsDir,
+        recipePath: 'recipe.fsrecipe.json',
+        inputPath: 'notes.txt',
+        outDir: 'out',
+      }),
+    ).rejects.toThrow(CliSecurityError)
   })
 
   it('validates both .fsproject and .fsproject.json identically alongside SVG/secret guards', async () => {

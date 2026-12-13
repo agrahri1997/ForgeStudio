@@ -98,6 +98,8 @@ describe('Stage 4 OWASP-Hardened Async 10-Tool Local MCP & CI/Agent Export', () 
     )
     await expect(srv.callTool('inspect_media', { path: '../outside.wav' })).rejects.toThrow(/traversal/i)
     await expect(srv.callTool('validate_recipe', { path: 'C:\\Windows\\win.ini' })).rejects.toThrow()
+    await expect(srv.callTool('list_workspace', { subpath: '.git' })).rejects.toThrow(ForgeShieldPolicyError)
+    await expect(srv.callTool('inspect_media', { path: '.env' })).rejects.toThrow(ForgeShieldPolicyError)
 
     const symPath = join(wsDir, 'media', 'link.wav')
     try {
@@ -141,6 +143,14 @@ describe('Stage 4 OWASP-Hardened Async 10-Tool Local MCP & CI/Agent Export', () 
 
     const rep = (await srv.callTool('get_report', { path: runRes.reportPath, outDir: 'single-out' })) as { ok: boolean }
     expect(rep.ok).toBe(true)
+
+    // Finished jobs cannot be retroactively rewritten by cancel_job
+    const alreadyDone = (await srv.callTool('cancel_job', { jobId: runRes.jobId })) as {
+      status: string
+      alreadyCompleted?: boolean
+    }
+    expect(alreadyDone.status).toBe('SUCCEEDED')
+    expect(alreadyDone.alreadyCompleted).toBe(true)
 
     // Real async job + mid-flight cancel_job killing active ffmpeg & leaving zero leaked temp dirs
     if (hasFfmpeg()) {
