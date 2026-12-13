@@ -1,11 +1,70 @@
 /**
  * Studio top bar: project name (editable), undo/redo, save state, back to hub.
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useProjectStore } from '@/app/project-store'
 import { useAppStore } from '@/app/app-store'
-import { Button, Tooltip } from '@/design-system/components'
-import { ArrowLeft, Redo2, Save, Undo2, Check, CloudOff, Loader2, TriangleAlert } from 'lucide-react'
+import { Dialog, Tooltip } from '@/design-system/components'
+import { ArrowLeft, Redo2, Save, Undo2, Check, Keyboard, Loader2, AlertTriangle } from 'lucide-react'
+
+const STUDIO_TITLES: Record<string, string> = {
+  watermark: 'Watermark Studio',
+  video: 'Video Studio',
+  image: 'Image Studio',
+  gif: 'GIF Maker',
+}
+
+const VIDEO_SHORTCUTS = [
+  ['Space', 'Play or pause'],
+  ['J', 'Step back 0.5 seconds'],
+  ['K', 'Pause'],
+  ['L', 'Step forward 0.5 seconds'],
+  ['S', 'Split at the playhead'],
+  ['Delete / Backspace', 'Remove the selected clip'],
+  ['Ctrl/Cmd + K', 'Open the command palette'],
+  ['Ctrl/Cmd + Z', 'Undo'],
+  ['Ctrl/Cmd + Shift + Z or Ctrl/Cmd + Y', 'Redo'],
+] as const
+
+function VideoShortcutHelp() {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+
+  return (
+    <>
+      <Tooltip label="Keyboard shortcuts">
+        <button
+          ref={trigger}
+          type="button"
+          className="topbar-btn flex h-8 w-8 shrink-0 items-center justify-center"
+          aria-label="Keyboard shortcuts"
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+        >
+          <Keyboard size={16} aria-hidden />
+        </button>
+      </Tooltip>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next)
+          if (!next) requestAnimationFrame(() => trigger.current?.focus())
+        }}
+        title="Video Studio keyboard shortcuts"
+        description="Use these shortcuts while editing a video."
+      >
+        <dl className="grid grid-cols-[1fr_1fr] items-baseline gap-x-4 gap-y-2 text-sm">
+          {VIDEO_SHORTCUTS.map(([keys, action]) => (
+            <div key={keys} className="contents">
+              <dt>{action}</dt>
+              <dd><kbd className="text-xs font-semibold">{keys}</kbd></dd>
+            </div>
+          ))}
+        </dl>
+      </Dialog>
+    </>
+  )
+}
 
 export function StudioHeader() {
   const project = useProjectStore((s) => s.project)
@@ -14,32 +73,58 @@ export function StudioHeader() {
   const undo = useProjectStore((s) => s.undo)
   const redo = useProjectStore((s) => s.redo)
   const save = useProjectStore((s) => s.save)
+  const view = useAppStore((s) => s.route.view)
   const navigate = useAppStore((s) => s.navigate)
   const toast = useAppStore((s) => s.toast)
   const [editingName, setEditingName] = useState(false)
   const [nameDraft, setNameDraft] = useState('')
 
+  const activeProject = project && project.kind === view ? project : null
+
   const [prevProjectId, setPrevProjectId] = useState<string | null>(null)
-  if ((project?.id ?? null) !== prevProjectId) {
-    setPrevProjectId(project?.id ?? null)
+  if ((activeProject?.id ?? null) !== prevProjectId) {
+    setPrevProjectId(activeProject?.id ?? null)
     if (editingName) setEditingName(false)
   }
 
-  if (!project) return null
+  if (!activeProject) {
+    return (
+      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+        <button
+          type="button"
+          className="topbar-btn flex h-10 w-10 shrink-0 items-center justify-center"
+          onClick={() => navigate({ view: 'hub' })}
+          aria-label="Back to project hub"
+        >
+          <ArrowLeft size={17} aria-hidden />
+        </button>
+        <div className="hidden h-5 w-px md:block" style={{ background: 'var(--topbar-border)' }} />
+        <span className="truncate text-sm font-semibold" style={{ color: 'var(--topbar-fg)' }}>
+          {STUDIO_TITLES[view] ?? 'Studio'}
+        </span>
+        {view === 'video' ? <VideoShortcutHelp /> : null}
+      </div>
+    )
+  }
 
   const saveIndicator = {
-    saved: { icon: <Check size={13} aria-hidden />, label: 'Saved locally', color: 'var(--success)' },
-    dirty: { icon: <CloudOff size={13} aria-hidden />, label: 'Unsaved changes — autosaving…', color: 'var(--warning)' },
-    saving: { icon: <Loader2 size={13} className="animate-spin" aria-hidden />, label: 'Saving…', color: 'var(--muted-foreground)' },
-    error: { icon: <TriangleAlert size={13} aria-hidden />, label: 'Save failed — storage may be full', color: 'var(--danger)' },
+    saved: { icon: <Check size={13} aria-hidden />, label: 'Saved locally', color: '#86c896' },
+    dirty: { icon: <Save size={13} aria-hidden />, label: 'Unsaved changes — autosaving…', color: '#fcd34d' },
+    saving: { icon: <Loader2 size={13} className="animate-spin" aria-hidden />, label: 'Saving…', color: 'var(--topbar-muted)' },
+    error: { icon: <AlertTriangle size={13} aria-hidden />, label: 'Save failed — storage may be full', color: '#fca5a5' },
   }[saveState]
 
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <Button variant="ghost" iconOnly onClick={() => navigate({ view: 'hub' })} aria-label="Back to project hub">
-        <ArrowLeft size={16} aria-hidden />
-      </Button>
-      <div className="hidden h-5 w-px md:block" style={{ background: 'var(--border)' }} />
+    <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+      <button
+        type="button"
+        className="topbar-btn flex h-10 w-10 shrink-0 items-center justify-center"
+        onClick={() => navigate({ view: 'hub' })}
+        aria-label="Back to project hub"
+      >
+        <ArrowLeft size={17} aria-hidden />
+      </button>
+      <div className="hidden h-5 w-px md:block" style={{ background: 'var(--topbar-border)' }} />
       {editingName ? (
         <form
           onSubmit={(e) => {
@@ -50,7 +135,7 @@ export function StudioHeader() {
           }}
         >
           <input
-            className="input max-w-[220px]"
+            className="input max-w-36 sm:max-w-56"
             value={nameDraft}
             onChange={(e) => setNameDraft(e.target.value)}
             autoFocus
@@ -60,35 +145,49 @@ export function StudioHeader() {
         </form>
       ) : (
         <button
-          className="max-w-[220px] truncate rounded-md px-2 py-0.5 text-sm font-medium"
+          className="topbar-btn max-w-36 truncate px-2 py-1 text-sm font-medium sm:max-w-56"
           onClick={() => {
-            setNameDraft(project.name)
+            setNameDraft(activeProject.name)
             setEditingName(true)
           }}
           title="Rename project"
         >
-          {project.name}
+          {activeProject.name}
         </button>
       )}
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-0.5 sm:gap-1">
         <Tooltip label="Undo (Ctrl+Z)">
-          <Button variant="ghost" iconOnly onClick={undo} disabled={!(useProjectStore.getState().canUndo())} aria-label="Undo">
+          <button
+            type="button"
+            className="topbar-btn flex h-8 w-8 items-center justify-center disabled:opacity-40"
+            onClick={undo}
+            disabled={!(useProjectStore.getState().canUndo())}
+            aria-label="Undo"
+          >
             <Undo2 size={15} aria-hidden />
-          </Button>
+          </button>
         </Tooltip>
         <Tooltip label="Redo (Ctrl+Shift+Z / Ctrl+Y)">
-          <Button variant="ghost" iconOnly onClick={redo} disabled={!(useProjectStore.getState().canRedo())} aria-label="Redo">
+          <button
+            type="button"
+            className="topbar-btn flex h-8 w-8 items-center justify-center disabled:opacity-40"
+            onClick={redo}
+            disabled={!(useProjectStore.getState().canRedo())}
+            aria-label="Redo"
+          >
             <Redo2 size={15} aria-hidden />
-          </Button>
+          </button>
         </Tooltip>
       </div>
+      {view === 'video' ? <VideoShortcutHelp /> : null}
       <span className="hidden items-center gap-1.5 text-xs md:inline-flex" style={{ color: saveIndicator.color }} title={saveIndicator.label}>
         {saveIndicator.icon}
         {saveIndicator.label}
       </span>
-      <Button
-        variant="ghost"
-        small
+      <button
+        type="button"
+        className="topbar-btn inline-flex h-8 items-center gap-1 px-2 text-xs font-medium"
+        title="Save project locally (Ctrl+S)"
         onClick={async () => {
           try {
             await save()
@@ -98,8 +197,8 @@ export function StudioHeader() {
           }
         }}
       >
-        <Save size={13} aria-hidden /> Save
-      </Button>
+        <Save size={13} aria-hidden /> <span className="sr-only sm:not-sr-only">Save</span>
+      </button>
     </div>
   )
 }

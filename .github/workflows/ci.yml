@@ -27,7 +27,7 @@ jobs:
           cache: npm
 
       - name: Install system media tools
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg python3-pil unzip
 
       - name: Install dependencies
         run: npm ci
@@ -46,6 +46,9 @@ jobs:
 
       - name: Bundle size budgets
         run: npm run test:size
+
+      - name: Build CLI & Local MCP Bundles
+        run: npm run build:cli && npm run build:mcp
 
       - name: Unit tests
         run: npm run test:unit
@@ -66,7 +69,7 @@ jobs:
           cache: npm
 
       - name: Install system media tools
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg python3-pil
 
       - name: Install dependencies
         run: npm ci
@@ -76,6 +79,9 @@ jobs:
 
       - name: Generate deterministic media fixtures
         run: npm run fixtures
+
+      - name: Build Chrome Extension Companion
+        run: npm run build:extension
 
       - name: Run E2E suite
         run: npm run test:e2e

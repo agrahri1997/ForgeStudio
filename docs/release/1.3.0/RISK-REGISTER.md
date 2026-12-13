@@ -1,0 +1,11 @@
+# ForgeStudio 1.3.0 — Technical Risk Register (`RISK-REGISTER.md`)
+
+| ID | Risk | Severity | Mitigation | Verification |
+| --- | --- | :---: | --- | --- |
+| `R-01` | **Bundle Size Budget Overflow (`dist/` > `1500 KB` or `app core` > `400 KB`)** | P1 | Zero new npm deps; clean shared helpers; `React.lazy()` code-splitting for Template Gallery, Recipe Runner, Command Palette; isolate Chrome Extension into `dist-extension/`. | `npm run test:size` after every milestone. |
+| `R-02` | **Headless Browser WebGPU Unavailability** | P1 | Clean capability probe (`WebGPU → WebGL2 → Canvas2D`); automatic runtime fallback to `WebGL2` / `Canvas2D`; honest capability reporting in Settings & Telemetry Pill without claiming hardware GPU everywhere. | Multi-backend unit/visual equivalence tests + graceful fallback tests. |
+| `R-03` | **Untrusted `.fstemplate.json` / `.fsrecipe.json` Abuse** | P0 | Strict `zod` (`jitless: true`) schemas, byte/depth/node limits, prototype key rejection, DAG cycle guard, strict operation allowlist, zero `eval`/HTML/remote fetch. | Hardened fuzzing test suite (`workflow-security.test.ts`). |
+| `R-04` | **Audio Peak Clipping & Inaccurate LUFS Math** | P1 | Exact ITU-R BS.1770-4 stage-1/stage-2 biquad K-weighting filters + 400ms gated blocks (-70 LKFS abs, -10 LU rel) + 4× Catmull-Rom/sinc oversampled lookahead limiter to `-1.0 dBTP`. | Sine/multi-channel synthetic reference vector unit tests. |
+| `R-05` | **GPU Device Loss / IndexedDB Quota Exhaustion Mid-Batch** | P1 | Centralized `MediaResourceManager` quota headroom check before export, LRU bitmap eviction, `device.lost` recovery hook falling back to WebGL2/Canvas2D cleanly, OPFS scratch journal unlink in `finally`. | Fault-injection stress tests in `M4`. |
+| `R-06` | **False Rollback Claims on Disk Exports** | P2 | Explicitly track `rollbackBoundary: 'state' | 'opfs-scratch' | 'external-committed'` on `CommandResult` (`externalRollback: false` once saved to user disk). | `CommandBus` rollback unit assertions. |
+| `R-07` | **Chrome Extension Over-Privileged Permissions or Broken Assets** | P1 | Minimal MV3 manifest (`activeTab`, `contextMenus`, `downloads`, `storage`), shared `star-alpha.ts`, clean CSP (`script-src 'self'; object-src 'self'`), automated manifest audit + Chromium extension test in `M5`. | Manifest validator test + live Chromium extension smoke test. |

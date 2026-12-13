@@ -25,7 +25,7 @@ test.describe('project round-trip matrix', () => {
   test('save → close → reopen → edit state fully recovered → export again', async ({ page }) => {
     test.setTimeout(180_000)
     // Create an image project with an annotation layer.
-    await page.getByRole('button', { name: /Annotate a screenshot/i }).first().click()
+    await page.getByRole('button', { name: /Screenshot Annotation/i }).first().click()
     await uploadFiles(page, [{ name: 'keep.png', type: 'image/png', buffer: fixture('gradient-640x360.png') }])
     await expect(page.getByText('Imported 1 file').first()).toBeVisible({ timeout: 20_000 })
     await page.getByRole('button', { name: /blur/i }).first().click()
@@ -42,7 +42,7 @@ test.describe('project round-trip matrix', () => {
     await expect(page.getByText(/Screenshot annotation/i).first()).toBeVisible({ timeout: 10_000 })
 
     // Reopen: the canvas renders and the layer list shows the blur layer.
-    await page.getByRole('button', { name: /Screenshot annotation/i }).first().click()
+    await page.getByRole('button', { name: /^Screenshot annotations/i }).first().click()
     await expect(page.locator('canvas').first()).toBeVisible({ timeout: 20_000 })
     await expect(page.getByText(/blur/i).first()).toBeVisible({ timeout: 10_000 })
 
@@ -58,7 +58,7 @@ test.describe('project round-trip matrix', () => {
   })
 
   test('browser refresh recovers the open project (heartbeat)', async ({ page }) => {
-    await page.getByRole('button', { name: /Annotate a screenshot/i }).first().click()
+    await page.getByRole('button', { name: /Screenshot Annotation/i }).first().click()
     await uploadFiles(page, [{ name: 'keep.png', type: 'image/png', buffer: fixture('gradient-640x360.png') }])
     await expect(page.getByText('Imported 1 file').first()).toBeVisible({ timeout: 20_000 })
     await page.waitForTimeout(2500) // autosave flush
@@ -69,7 +69,7 @@ test.describe('project round-trip matrix', () => {
 
   test('project bundle export + import round-trip with embedded media', async ({ page }) => {
     test.setTimeout(120_000)
-    await page.getByRole('button', { name: /Annotate a screenshot/i }).first().click()
+    await page.getByRole('button', { name: /Screenshot Annotation/i }).first().click()
     await uploadFiles(page, [{ name: 'keep.png', type: 'image/png', buffer: fixture('gradient-640x360.png') }])
     await expect(page.getByText('Imported 1 file').first()).toBeVisible({ timeout: 20_000 })
     await page.waitForTimeout(2500)
@@ -149,7 +149,7 @@ test.describe('project round-trip matrix', () => {
   })
 
   test('clear project data and full local wipe work', async ({ page }) => {
-    await page.getByRole('button', { name: /Annotate a screenshot/i }).first().click()
+    await page.getByRole('button', { name: /Screenshot Annotation/i }).first().click()
     await uploadFiles(page, [{ name: 'keep.png', type: 'image/png', buffer: fixture('gradient-640x360.png') }])
     await expect(page.getByText('Imported 1 file').first()).toBeVisible({ timeout: 20_000 })
     await page.getByRole('button', { name: 'ForgeStudio home' }).click()

@@ -1,0 +1,298 @@
+{
+  "server": "forgestudio-mcp",
+  "version": "2.0.0",
+  "toolCount": 10,
+  "schemaBytes": 4278,
+  "estimatedTokens": 1070,
+  "toolsSha256": "ec8c603a081c9fd978e4c2043009a1ed94d4af1ac19817df1fc0b83a55108930",
+  "tools": [
+    {
+      "name": "list_workspace",
+      "description": "List files inside the approved workspace.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "subpath": {
+            "type": "string",
+            "maxLength": 180
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "inspect_media",
+      "description": "Inspect media headers, SHA-256, or contract metadata.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_capabilities",
+      "description": "Read local runtime mode and tier limits.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "validate_recipe",
+      "description": "Validate a .fsrecipe, .fsproject, .fsprofile, or .fstemplate JSON file.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_job_status",
+      "description": "Read status of a tracked local recipe job.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_report",
+      "description": "Verify and return a .fsreport.json QA summary.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "outDir": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "create_project",
+      "description": "Create a validated .fsproject.json inside the workspace.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "video",
+              "gif",
+              "watermark"
+            ]
+          },
+          "confirmOverwrite": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "id",
+          "name",
+          "kind"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "run_recipe",
+      "description": "Execute a validated .fsrecipe.json locally and write .fsreport.json.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "recipePath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "inputPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "outDir": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "profile": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "resume": {
+            "type": "boolean"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "async": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recipePath",
+          "inputPath",
+          "outDir"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "export_media",
+      "description": "Export a single workspace file through an approved recipe.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "recipePath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "inputFile": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "outDir": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recipePath",
+          "inputFile",
+          "outDir"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "cancel_job",
+      "description": "Cancel an active tracked local job.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

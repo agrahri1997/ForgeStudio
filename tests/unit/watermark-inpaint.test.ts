@@ -78,6 +78,51 @@ describe('inpaintRegions', () => {
     const img = markedImage()
     expect(() => inpaintRegions(img, [{ x: 60, y: 60, w: 30, h: 30, feather: 2 }], 'diffusion')).not.toThrow()
   })
+
+  it('produces measurably different pixels for patch match vs diffusion on textured patterns', () => {
+    const w = 64
+    const h = 64
+    const makeTextured = (): RawImageData => {
+      const data = new Uint8ClampedArray(w * h * 4)
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4
+          const stripe = ((x + y) % 6 < 3 ? 35 : -35) + ((x * 7) % 19)
+          data[i] = Math.max(0, Math.min(255, 80 + y + stripe))
+          data[i + 1] = Math.max(0, Math.min(255, 110 + (x >> 1) - stripe))
+          data[i + 2] = Math.max(0, Math.min(255, 140 + ((x + y) >> 1)))
+          data[i + 3] = 255
+        }
+      }
+      for (let y = 24; y < 40; y++) {
+        for (let x = 24; x < 40; x++) {
+          const i = (y * w + x) * 4
+          data[i] = 250
+          data[i + 1] = 250
+          data[i + 2] = 250
+        }
+      }
+      return { data, width: w, height: h }
+    }
+
+    const diffImg = makeTextured()
+    const patchImg = makeTextured()
+    const region = [{ x: 22, y: 22, w: 20, h: 20, feather: 1 }]
+    inpaintRegions(diffImg, region, 'diffusion')
+    inpaintRegions(patchImg, region, 'patch')
+
+    let sumAbsDiff = 0
+    for (let y = 22; y < 42; y++) {
+      for (let x = 22; x < 42; x++) {
+        const i = (y * w + x) * 4
+        sumAbsDiff +=
+          Math.abs(diffImg.data[i]! - patchImg.data[i]!) +
+          Math.abs(diffImg.data[i + 1]! - patchImg.data[i + 1]!) +
+          Math.abs(diffImg.data[i + 2]! - patchImg.data[i + 2]!)
+      }
+    }
+    expect(sumAbsDiff).toBeGreaterThan(200)
+  })
 })
 
 describe('estimateConfidence', () => {
@@ -172,7 +217,7 @@ describe('region presets', () => {
     expect(r.preset).toBe('manual')
   })
 
-  it('covers the two documented preset ids', () => {
-    expect(REGION_PRESETS.map((p) => p.id).sort()).toEqual(['gemini-image', 'gemini-video'])
+  it('covers the three documented preset ids', () => {
+    expect(REGION_PRESETS.map((p) => p.id).sort()).toEqual(['bottom-left', 'gemini-image', 'gemini-video'])
   })
 })
