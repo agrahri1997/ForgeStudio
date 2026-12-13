@@ -33,6 +33,9 @@ const LazyTemplateGalleryModal = lazy(() =>
 const LazyRecipeRunnerModal = lazy(() =>
   import('@/features/workflows/RecipeRunnerPanel').then((m) => ({ default: m.RecipeRunnerModal })),
 )
+const LazyMcpQuickExportModal = lazy(() =>
+  import('@/features/workflows/RecipeRunnerPanel').then((m) => ({ default: m.McpQuickExportModal })),
+)
 const LazyCommandPaletteModal = lazy(() =>
   import('@/features/workflows/CommandPalette').then((m) => ({ default: m.CommandPaletteModal })),
 )
@@ -49,6 +52,7 @@ export function App() {
   const dismissToast = useAppStore((s) => s.dismissToast)
   const templatesOpen = useAppStore((s) => s.templatesOpen)
   const batchRunnerOpen = useAppStore((s) => s.batchRunnerOpen)
+  const mcpExportOpen = useAppStore((s) => s.mcpExportOpen)
   const paletteOpen = useAppStore((s) => s.paletteOpen)
   const setPaletteOpen = useAppStore((s) => s.setPaletteOpen)
 
@@ -364,6 +368,7 @@ export function App() {
         <Suspense fallback={null}>
           {templatesOpen ? <LazyTemplateGalleryModal /> : null}
           {batchRunnerOpen ? <LazyRecipeRunnerModal /> : null}
+          {mcpExportOpen ? <LazyMcpQuickExportModal /> : null}
           {paletteOpen ? <LazyCommandPaletteModal /> : null}
         </Suspense>
       </div>

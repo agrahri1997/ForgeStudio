@@ -201,13 +201,18 @@ describe('Stage 4 OWASP-Hardened Async 10-Tool Local MCP & CI/Agent Export', () 
   it('generates clean GitHub Actions CI & scoped local MCP client configurations', () => {
     const pack = getWorkflowPack('social-vertical-pack')!
     const yml = generateGithubActionsWorkflowYaml(pack.recipe)
-    expect(yml).toContain('npx --yes forgestudio@2.0.0 validate')
+    expect(yml).toContain('sudo apt-get update && sudo apt-get install -y ffmpeg')
+    expect(yml).not.toContain('sudo-apt-get')
+    expect(yml).toContain('npm ci && npm run build:cli')
+    expect(yml).toContain('node dist-cli/forgestudio.mjs validate')
+    expect(yml).not.toContain('npx --yes forgestudio@2.0.0')
     expect(yml).toContain('forgestudio-qa-report')
 
     const cfg = JSON.parse(generateScopedMcpClientConfig({ workspacePlaceholder: '/workspace' })) as {
-      mcpServers: { forgestudio: { command: string; env: { FORGESTUDIO_WORKSPACE: string } } }
+      mcpServers: { forgestudio: { command: string; args: string[]; env: { FORGESTUDIO_WORKSPACE: string } } }
     }
-    expect(cfg.mcpServers.forgestudio.command).toBe('npx')
+    expect(cfg.mcpServers.forgestudio.command).toBe('node')
+    expect(cfg.mcpServers.forgestudio.args).toEqual(['<repo-path>/dist-mcp/forgestudio-mcp.mjs'])
     expect(cfg.mcpServers.forgestudio.env.FORGESTUDIO_WORKSPACE).toBe('/workspace')
   })
 

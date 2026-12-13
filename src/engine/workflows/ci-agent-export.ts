@@ -53,12 +53,14 @@ jobs:
         with:
           node-version: "22"
       - name: Install ffmpeg for video QA
-        run: sudo apt-get update && sudo-apt-get install -y ffmpeg || sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install dependencies & build ForgeStudio CLI
+        run: npm ci && npm run build:cli
       - name: Validate & Run ForgeStudio Recipe
         run: |
-          npx --yes forgestudio@2.0.0 validate "${recipeFile}"
-          npx --yes forgestudio@2.0.0 run "${recipeFile}" --input "${inputDir}" --out "${outDir}" --report "${outDir}/${slug}.fsreport.json"
-          npx --yes forgestudio@2.0.0 report verify "${outDir}/${slug}.fsreport.json" --out "${outDir}"
+          node dist-cli/forgestudio.mjs validate "${recipeFile}"
+          node dist-cli/forgestudio.mjs run "${recipeFile}" --input "${inputDir}" --out "${outDir}" --report "${outDir}/${slug}.fsreport.json"
+          node dist-cli/forgestudio.mjs report verify "${outDir}/${slug}.fsreport.json" --out "${outDir}"
       - name: Upload Client QA Certificate (.fsreport.html + .fsreport.json)
         if: always()
         uses: actions/upload-artifact@v4
@@ -70,15 +72,19 @@ jobs:
 `
 }
 
-export function generateScopedMcpClientConfig(opts: { workspacePlaceholder?: string } = {}): string {
+export function generateScopedMcpClientConfig(
+  opts: { workspacePlaceholder?: string; repoPathPlaceholder?: string } = {},
+): string {
   const rawWs = (opts.workspacePlaceholder ?? '${workspaceFolder}').trim()
   const ws = !rawWs || /[\0\r\n]/.test(rawWs) || rawWs.length > 240 ? '${workspaceFolder}' : rawWs
+  const rawRepo = (opts.repoPathPlaceholder ?? '<repo-path>').trim().replace(/\/+$/, '')
+  const repoPath = !rawRepo || /[\0\r\n]/.test(rawRepo) || rawRepo.length > 240 ? '<repo-path>' : rawRepo
   return `${JSON.stringify(
     {
       mcpServers: {
         forgestudio: {
-          command: 'npx',
-          args: ['-y', 'forgestudio-mcp'],
+          command: 'node',
+          args: [`${repoPath}/dist-mcp/forgestudio-mcp.mjs`],
           env: {
             FORGESTUDIO_WORKSPACE: ws,
           },

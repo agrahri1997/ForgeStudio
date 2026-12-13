@@ -8,6 +8,7 @@
  *   - Least-Privilege Google Drive BYOC (`drive.file` scope only)
  */
 import { describe, expect, it } from 'vitest'
+import { applyUnsharpMask, UNSHARP_STRENGTH_SCALE, type Canvas2D } from '@/engine/image/render'
 import { LocalModelRegistry, OfflineModeBlockedError } from '@/engine/models/registry'
 import { getComputeTelemetry, resetActiveRenderBackendForTest } from '@/engine/render/backend-state'
 import {
@@ -108,19 +109,35 @@ function makeSimWebGpuDevice(opts: { lostAfterTiles?: number } = {}): {
           const d = new DataView(uniformBytes.buffer).getFloat32(12, true)
           lastDstBytes = new Uint8Array(w * h * 4)
           for (let py = 0; py < h; py++) {
-            const ym = Math.max(0, py - 1)
-            const yp = Math.min(h - 1, py + 1)
             for (let px = 0; px < w; px++) {
-              const xm = Math.max(0, px - 1)
-              const xp = Math.min(w - 1, px + 1)
               const idx = (py * w + px) * 4
-              const n = (ym * w + px) * 4
-              const sIdx = (yp * w + px) * 4
-              const wIdx = (py * w + xm) * 4
-              const eIdx = (py * w + xp) * 4
+              if (px === 0 || py === 0 || px === w - 1 || py === h - 1) {
+                lastDstBytes[idx] = srcBytes[idx]!
+                lastDstBytes[idx + 1] = srcBytes[idx + 1]!
+                lastDstBytes[idx + 2] = srcBytes[idx + 2]!
+                lastDstBytes[idx + 3] = srcBytes[idx + 3]!
+                continue
+              }
+              const n = ((py - 1) * w + px) * 4
+              const sIdx = ((py + 1) * w + px) * 4
+              const wIdx = (py * w + (px - 1)) * 4
+              const eIdx = (py * w + (px + 1)) * 4
+              const nwIdx = ((py - 1) * w + (px - 1)) * 4
+              const neIdx = ((py - 1) * w + (px + 1)) * 4
+              const swIdx = ((py + 1) * w + (px - 1)) * 4
+              const seIdx = ((py + 1) * w + (px + 1)) * 4
               for (let c = 0; c < 3; c++) {
                 const center = srcBytes[idx + c]!
-                const avg = (srcBytes[n + c]! + srcBytes[sIdx + c]! + srcBytes[wIdx + c]! + srcBytes[eIdx + c]!) * 0.25
+                const avg =
+                  (srcBytes[n + c]! +
+                    srcBytes[sIdx + c]! +
+                    srcBytes[wIdx + c]! +
+                    srcBytes[eIdx + c]! +
+                    srcBytes[nwIdx + c]! +
+                    srcBytes[neIdx + c]! +
+                    srcBytes[swIdx + c]! +
+                    srcBytes[seIdx + c]!) *
+                  0.125
                 const denoised = center * (1 - d) + avg * d
                 lastDstBytes[idx + c] = Math.min(255, Math.max(0, Math.round(denoised + (center - avg) * s)))
               }
@@ -182,6 +199,34 @@ describe('Stage 3 WebGPU Compute, Telemetry HUD, BYOK Vault & BYOC Drive', () =>
     }
     expect(maxDiff).toBeLessThanOrEqual(1)
     expect(changedFromSrc).toBeGreaterThan(100)
+  })
+
+  it('matches Preview Enhance (8-neighbor + UNSHARP_STRENGTH_SCALE) pixel-for-pixel with committed applyUnsharpMask()', async () => {
+    const src = makeTestFrame(64, 48, 7)
+    const sharpen = 0.45
+    const denoise = 0.08
+    const previewRes = await enhanceImageTiled(src, {
+      tier: 'Tier B',
+      backend: cpuTiledEnhanceBackend,
+      strength: sharpen * UNSHARP_STRENGTH_SCALE,
+      denoise,
+    })
+
+    let committedData: Uint8ClampedArray = new Uint8ClampedArray(src.data)
+    const fakeCtx = {
+      getImageData: () => ({ width: src.width, height: src.height, data: new Uint8ClampedArray(src.data) }),
+      createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+      putImageData: (img: { data: Uint8ClampedArray }) => {
+        committedData = img.data
+      },
+    } as unknown as Canvas2D
+    applyUnsharpMask(fakeCtx, src.width, src.height, sharpen, denoise)
+
+    let maxDiff = 0
+    for (let i = 0; i < committedData.length; i++) {
+      maxDiff = Math.max(maxDiff, Math.abs(previewRes.imageData.data[i]! - committedData[i]!))
+    }
+    expect(maxDiff).toBeLessThanOrEqual(1)
   })
 
   it('plans heavy tiled jobs cleanly and recovers seamlessly from WebGPU device loss on images and video frames', async () => {

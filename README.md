@@ -14,19 +14,19 @@
     <img src="https://img.shields.io/badge/License-MIT-D94A21?style=for-the-badge" alt="MIT License" />
   </a>
   <img src="https://img.shields.io/badge/Privacy-Zero%20Uploads-5F7452?style=for-the-badge" alt="Zero Uploads" />
-  <img src="https://img.shields.io/badge/Version-1.3.2-26201A?style=for-the-badge" alt="ForgeStudio 1.3.2" />
+  <img src="https://img.shields.io/badge/Version-2.0.0-26201A?style=for-the-badge" alt="ForgeStudio 2.0.0" />
 </p>
 
 <p align="center">
   <a href="https://studio.forgegrowai.com"><strong>Launch ForgeStudio Live →</strong></a>
   &nbsp;·&nbsp;
-  <a href="#4-active-studios--roadmap-v132">Studios</a>
+  <a href="#8-active-studios--runtime-modules-v200">Modules (8 Active)</a>
   &nbsp;·&nbsp;
   <a href="#chrome-extension-companion">Chrome Extension</a>
   &nbsp;·&nbsp;
   <a href="COMPARISONS.md">Comparisons</a>
   &nbsp;·&nbsp;
-  <a href="#local-quick-start">Quick Start</a>
+  <a href="#local-quick-start">Quick Start &amp; CLI/MCP</a>
   &nbsp;·&nbsp;
   <a href="docs/architecture/SYSTEM-ARCHITECTURE.md">Architecture</a>
 </p>
@@ -37,7 +37,7 @@
 
 - **Zero uploads, zero accounts, zero paywalls:** Every decode, corner-mark solve, loudness normalization, and MP4/WebM/PNG/GIF encode executes locally inside your browser — verified by strict CSP (`default-src 'self'`) and Playwright zero-egress tests.
 - **Exact optical mark cleanup (not blurry boxes):** Visible Gemini and Veo corner marks are isolated pixel-by-pixel via algebraic reverse alpha-blending ([`star-alpha.ts`](src/engine/watermark/star-alpha.ts)) + `Balanced` 2px H.264 rim polish + **`4× Corner Loupe`**, leaving surrounding textures and backside text crisp.
-- **Programmable & extensible:** Built on a Zod-validated `CommandBus`, unified scene graph, declarative `.fstemplate.json` / `.fsrecipe.json` workflows, and an isolated 51.2 KB Manifest V3 Chrome extension — with `mediabunny` isolated cleanly off Home boot (`-673.5 KB` raw critical-path reduction).
+- **Programmable & extensible:** Built on a Zod-validated `CommandBus`, unified scene graph, declarative `.fstemplate.json` / `.fsrecipe.json` / `.fsreport.json` / `.fsreport.html` workflows, native `ffmpeg` CLI (`dist-cli/forgestudio.mjs`), hardened 10-tool local stdio MCP server (`dist-mcp/forgestudio-mcp.mjs`), WebGPU/WebGL2 tiled enhance compute, and an isolated 51.2 KB Manifest V3 Chrome extension — with `mediabunny` isolated cleanly off Home boot.
 
 *(See [COMPARISONS.md](COMPARISONS.md) for an honest side-by-side matrix against CapCut Web, Canva, Descript, Remotion, OpenCut, and web watermark tools.)*
 
@@ -48,7 +48,7 @@
 </p>
 
 <p align="center">
-  <sub>Full walkthrough (<a href="docs/media/forgestudio-demo.mp4">1280×720 H.264 MP4 demo</a>). Screenshots below illustrate studio workflows; live app features the <code>v1.3.2</code> Deep Forest + Warm Oat / Obsidian Espresso PWA shell and <code>4 Active · 4 Upcoming</code> Product Hub.</sub>
+  <sub>Full walkthrough (<a href="docs/media/forgestudio-demo.mp4">1280×720 H.264 MP4 demo</a>). Screenshots illustrate studio workflows; live <code>v2.0.0</code> ships the Deep Forest + Warm Oat / Obsidian Espresso PWA shell and <code>8 ACTIVE · 0 UPCOMING</code> Runtime &amp; Automation Hub.</sub>
 </p>
 
 ---
@@ -86,45 +86,39 @@
 
 ---
 
-## Verified Performance &amp; Quality Architecture (`v1.3.2`)
+## Verified Performance &amp; Quality Architecture (`v2.0.0`)
 
-| Gate / Budget | Measured `v1.3.2` Output | Target / Policy |
+| Gate / Budget | Measured `v2.0.0` Output | Target / Policy |
 | --- | --- | --- |
-| **Static Home Boot Graph (`/` before media)** | **`625.0 KB` raw** (`192.6 KB` gz) — **down `-673.5 KB` (`-51.9%`)** from `1,298.52 KB` in `v1.3.1` (`0` `mediabunny` bytes loaded on `/`) | `Tier 1b <= 680 KB` raw |
-| **Home App Core (`Home JS + CSS + HTML`)** | **`167.3 KB` raw** (`48.3 KB` gz) | `Tier 1 <= 450 KB` raw |
+| **Static Home Boot Graph (`/` before media)** | **`638.3 KB` raw** (`197.2 KB` gz) — `0` `mediabunny` bytes loaded on `/` | `Tier 1b <= 680 KB` raw |
+| **Home App Core (`Home JS + CSS + HTML`)** | **`180.0 KB` raw** (`52.7 KB` gz) | `Tier 1 <= 450 KB` raw |
 | **Lazy Media Chunk (`vendor-media`)** | **`745.8 KB` raw** (`189.0 KB` gz) — loaded only when opening media/video studio | `Tier 2 <= 800 KB` raw |
-| **Production Build (`JS + CSS + HTML`)** | **`1,666.7 KB` raw** (`485.5 KB` gz) | `Tier 3 <= 2500 KB` raw |
-| **Unit, Packaging &amp; Security Audit** | **`194/194`** Vitest unit tests, **`7/7`** ZIP package checks, **`0`** `npm audit` highs | `0` failures / skips |
-| **Cross-Browser E2E &amp; Privacy** | **`112/112`** Playwright (`56` Chromium + `56` Firefox), **`0` external network requests** | `0` external egress |
+| **Production Build (`JS + CSS + HTML`)** | **`1,973.3 KB` raw** (`575.1 KB` gz) | `Tier 3 <= 2500 KB` raw |
+| **Unit, Packaging &amp; Security Audit** | **`222/222`** Vitest unit tests (`26` files), **`7/7`** ZIP package checks, **`0`** `npm audit` highs | `0` failures / skips |
+| **Cross-Browser E2E &amp; Privacy** | **`114/114`** Playwright (`57` Chromium + `57` Firefox), **`0` external network requests** | `0` external egress |
 | **Accessibility Contrast** | **`74/74`** WCAG 2.2 AA token pairs passing across Light &amp; Dark themes | `0` contrast failures |
+| **CLI, MCP &amp; Chrome Extension** | Standalone `dist-cli/forgestudio.mjs`, 10-tool `dist-mcp/forgestudio-mcp.mjs`, &amp; `ForgeStudio-Chrome-Extension-2.0.0.zip` (`51.2 KB`) | `0` errors |
 
 ---
 
-## 4 Active Studios &amp; Roadmap (`v1.3.2`)
+## 8 Active Studios &amp; Runtime Modules (`v2.0.0`)
 
-| Active Studio | What It Does | Output &amp; Verification |
+| Active Studio / Module | What It Does | Output &amp; Verification |
 | --- | --- | --- |
 | **Watermark Studio** | Optical reverse alpha-blending (`star-alpha.ts`) across **Images &amp; Videos**, `Balanced` / `Optical` / `Textured` / `Smooth` finishes, `4× Corner Loupe`, Guided/Manual modes (`Diffusion` / `Patch match`), synchronized playback, rights confirmation gate | PNG/JPEG/WebP, batch ZIP, or WebCodecs MP4/WebM via shared compositor |
-| **Video Studio** | Multi-clip timeline (`mp4`, `webm`, `mov`, `m4v`), immediate shell mount with lazy `mediabunny` load + retry state, Spring Zoom keyframes, RMS silence trimmer, two-pass ITU-R BS.1770 loudness (`-14 / -16 / -23 LUFS`) + `-1.0 dBTP` true-peak limiter, `WebGL2 → Canvas2D` compositor, NLE shortcuts (`Space`, `J/K/L`, `S`, `?` help dialog), Pre-Export QA Gate | Disk-streamed via `showSaveFilePicker` or bounded `<= 512 MB` memory fallback, verified by `verifyOutput()` |
-| **Image Studio** | Crop, rotate/flip, exposure/contrast/saturation/warmth/sharpness/vignette, layered text/shape/arrows/blur/mosaic, zoom/fit, before/after (`B`), undo/redo (`Ctrl+Z` / `Ctrl+Y`) | PNG, JPEG, or WebP verified via `verifyImageBlob()` |
+| **Video Studio &amp; Captions** | Multi-clip timeline (`mp4`, `webm`, `mov`, `m4v`), Spring Zoom keyframes, RMS silence trimmer &amp; undoable Silence Review, two-pass ITU-R BS.1770 loudness (`-14 / -16 / -23 LUFS`) + `-1.0 dBTP` true-peak limiter, `WebGL2 → Canvas2D` compositor, NLE shortcuts (`Space`, `J/K/L`, `S`, `?`), Pre-Export QA Gate, `.srt` import/export, and SHA-256 verified local Whisper OPFS worker | Disk-streamed via `showSaveFilePicker` or bounded `<= 512 MB` memory fallback, verified by `verifyOutput()` |
+| **Image Studio &amp; WebGPU Enhance** | Crop, rotate/flip, exposure/contrast/saturation/warmth/sharpness/vignette, WebGPU (`WGSL` `ENHANCE_TILE_WGSL`) / `WebGL2` / CPU 8-neighbor tiled sharpen + denoise (`Before/After` split slider matching `applyUnsharpMask()`), 3s preview benchmark, layered overlays, PII redaction | PNG, JPEG, or WebP verified via `verifyImageBlob()` |
 | **GIF Maker** | Frame extraction from video or multi-image import, touch-safe reordering, delay/loop/scale/Bayer dithering controls | Off-main-thread Web Worker (`gif.worker.ts`) verified by `verifyOutput()` |
-| **Workflows &amp; Command Palette** | `Cmd/Ctrl + K` quick launcher, 4 built-in templates (`.fstemplate.json`), `Visual-to-Code` compiler, local **image/watermark** batch runner (`.fsrecipe.json`) with `.fsreport.json` verification | Validated via strict Zod v4 (`z.config({ jitless: true })`) cycle &amp; fuzz guards (`4096` max nodes) |
-| **Native Mobile PWA &amp; Hub** | Standalone installable PWA (`manifest.webmanifest`, network-first same-origin `sw.js`, frosted mobile bottom tabs, `MobileBottomSheet`), `4 ACTIVE · 4 UPCOMING` Hub, IndexedDB storage + `.forgestudio.zip` | Hardened archive validation via `src/engine/zip/hardened.ts` |
-
-### Upcoming Roadmap (`Planned / In Development`)
-
-| Target | Planned Capability | Status |
-| --- | --- | --- |
-| **`v1.4`** | **Workflow Recipes &amp; Native CLI** — Canonical `.fsproject` / `.fsrecipe` / `.fsreport` schemas, headless `npx forgestudio` execution, and Golden QA verification | Planned / In Development |
-| **`v1.5`** | **Local Whisper Captions** — SHA-256 verified model registry, on-device Whisper speech-to-text, silence review, and local folder workspace | Planned / In Development |
-| **`v1.6`** | **WebGPU Enhance &amp; BYOK Vault** — Tiled WebGPU enhancement, encrypted worker-isolated BYOK vault, and least-privilege Google Drive BYOC (`drive.file`) | Planned / In Development |
-| **`v2.0`** | **Hardened Local MCP** — Recipe-first `forgestudio-mcp` exposing 10 permission-scoped stdio tools with workspace sandboxing | Planned / In Development |
+| **Workflow Recipes, CLI &amp; QA Certs** | `Cmd/Ctrl + K` launcher, `.fstemplate.json` / `.fsrecipe.json` / `.fsproject.json` import-export, native async `ffmpeg` CLI (`social-vertical-pack`, `social-square-pack`, `social-landscape-pack`, `saas-demo-pack`), and printable `.fsreport.html` Client QA Certificates | Hardened Zod v4 (`z.config({ jitless: true })`) validation, SHA-256 provenance &amp; `AbortSignal` cleanup |
+| **Local Whisper Registry** | Commit-pinned Whisper manifests (`whisper-tiny-en-q8`, `whisper-base-en-q8`, `whisper-tiny-en-onnx-enc/dec`) verified via SHA-256 and cached in OPFS with 1-click purge (`0 KB` weights shipped in initial `dist/`) | Browser builds verify SHA-256 local weights in OPFS and require an attached local ONNX/WASM decoder engine; use `.srt` import/export or the native silence trimmer otherwise |
+| **Opt-In BYOK Vault &amp; BYOC Drive** | Worker-isolated RAM key store (`byok.worker.ts`), PBKDF2-600k `AES-256-GCM` IndexedDB vault, Pre-Flight Egress Preview, `drive.file` Drive adapter, `"Wipe Keys & Lock Offline"` kill switch, and live Telemetry HUD | Hosted web builds keep `connect-src 'self' blob: data:` locked by design (zero-egress guarantee); BYOK/BYOC supplies vault, pre-flight gate &amp; adapter layer while live outbound transport runs via local CLI, Chrome extension, or a user-configured proxy |
+| **Hardened Local MCP &amp; CI Export** | Async cancellable 10-tool `stdio` MCP server (`forgestudio-mcp`, `FORGESTUDIO_WORKSPACE` containment) + 1-click repo-checkout GitHub Actions CI (`forgestudio-qa.yml`) and `forgestudio-mcp.json` quick-export | `node dist-cli/forgestudio.mjs` + `node <repo-path>/dist-mcp/forgestudio-mcp.mjs` verified cleanly |
 
 ---
 
 ## Chrome Extension Companion
 
-`ForgeStudio Companion` (`extensions/chrome/`, Manifest V3) is built independently (`npm run build:extension` → `dist-extension/` &amp; `ForgeStudio-Chrome-Extension-1.3.2.zip`, `51.2 KB`) and adds `0 KB` to the web bundle:
+`ForgeStudio Companion` (`extensions/chrome/`, Manifest V3) is built independently (`npm run build:extension` → `dist-extension/` &amp; `ForgeStudio-Chrome-Extension-2.0.0.zip`, `51.2 KB`) and adds `0 KB` to the web bundle:
 
 - Directly shares [`src/engine/watermark/star-alpha.ts`](src/engine/watermark/star-alpha.ts) with the web app (`Balanced` / `Optical` / `Textured` / `Smooth` + `Cleaned / Original / Split` view) and reuses pre-decode header/pixel-cap validation (`<= 40 MP`) before bitmap decode.
 - Instant local PNG ↔ WebP ↔ JPEG conversion and max-width resizing.
@@ -154,7 +148,7 @@ Every cap is enforced explicitly at module boundaries without silent truncation 
 - **Zero backend &amp; zero network egress:** All decoding, rendering, audio DSP, inpainting, and encoding run strictly on your device (`connect-src 'self' blob: data:`). Asserted by Playwright network-interception tests across Chromium and Firefox.
 - **Preview equals export by construction:** Video frames render through `drawVideoFrame()` ([src/engine/video/video-frame.ts](src/engine/video/video-frame.ts)); images render through `renderImageDoc()` ([src/engine/image/render.ts](src/engine/image/render.ts)).
 - **Hardened archive &amp; schema validation:** `.forgestudio.zip` bundles flow through [src/engine/zip/hardened.ts](src/engine/zip/hardened.ts) (rejecting path traversal, symlinks, encrypted/data-descriptor flags, prototype-pollution keys, and decompression bombs), and project/workflow schemas use `zod@^4.6.7` (`z.config({ jitless: true })`).
-- **Strict HTTP security headers &amp; same-origin offline shell:** `vercel.json` enforces `Content-Security-Policy` (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`), `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Permissions-Policy`. Production `public/sw.js` (`forgestudio-shell-1.3.2`) caches same-origin shell assets network-first and evicts older versions automatically on update.
+- **Strict HTTP security headers &amp; same-origin offline shell:** `vercel.json` enforces `Content-Security-Policy` (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`), `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Permissions-Policy`. Production `public/sw.js` (`forgestudio-shell-2.0.0`) caches same-origin shell assets network-first with clean offline `503`/`504` responses and evicts older versions automatically on update.
 - **Honest watermark disclosure:** Watermark Studio cleans **visible** corner overlays deterministically on media you own or have rights to edit. It **never** removes or alters invisible provenance metadata/signals such as **SynthID** or **C2PA**.
 - **Security disclosures:** See [SECURITY.md](SECURITY.md) (`admin@forgegrowai.com` or GitHub Private Vulnerability Reporting).
 
@@ -192,6 +186,8 @@ npm run test:size        # Verify production raw-byte bundle size budgets
 npm run test:unit        # Generate ffmpeg test fixtures + run Vitest unit suite
 npm run test:package     # Create & test deterministic ZIP packaging + SHA-256 verification
 npm run test:e2e         # Build preview & run Playwright Chromium + Firefox E2E suite
+npm run build:cli        # Build native CLI -> dist-cli/forgestudio.mjs
+npm run build:mcp        # Build hardened stdio MCP server -> dist-mcp/forgestudio-mcp.mjs
 npm run build:extension  # Build isolated MV3 extension -> dist-extension/ + extension ZIP
 npm run package:zip      # Create deterministic source archive + SHA-256 + manifest
 ```

@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react'
 import type { ImageDoc, Layer, Adjustments } from '@/engine/projects/schema'
 import type { ImageExportFormat } from '@/engine/image/render'
-import { exportImageDoc, verifyImageBlob } from '@/engine/image/render'
+import { exportImageDoc, verifyImageBlob, UNSHARP_STRENGTH_SCALE } from '@/engine/image/render'
 import { runThreeSecondEnhancePreview, enhanceImageTiled, selectBestEnhanceBackend, type EnhancePreviewBenchmark } from '@/engine/render/webgpu-tiler'
 import type { RawImageData } from '@/engine/watermark/inpaint-core'
 import { Button, Dialog, Slider, Select, Field, Tabs, ForgeSocialCallout } from '@/design-system/components'
@@ -159,7 +159,7 @@ export function ImageInspector({
                   Adaptive tiled WGSL compute sharpen &amp; denoise with automatic WebGL2 / CPU device-loss fallback.
                 </p>
                 <Field label={`Detail strength (${Math.round(enhanceStrength * 100)}%)`}>
-                  <Slider ariaLabel="Enhance detail strength" min={0} max={1.2} step={0.05} value={enhanceStrength} disabled={!controlsEnabled} onValueChange={setEnhanceStrength} />
+                  <Slider ariaLabel="Enhance detail strength" min={0} max={1} step={0.05} value={enhanceStrength} disabled={!controlsEnabled} onValueChange={setEnhanceStrength} />
                 </Field>
                 <Field label={`Denoise (${Math.round(enhanceDenoise * 100)}%)`}>
                   <Slider ariaLabel="Enhance denoise" min={0} max={0.4} step={0.02} value={enhanceDenoise} disabled={!controlsEnabled} onValueChange={setEnhanceDenoise} />
@@ -173,7 +173,7 @@ export function ImageInspector({
                       const raw = sourceRawProvider?.()
                       if (!raw) return
                       setEnhanceBusy(true)
-                      void runThreeSecondEnhancePreview(raw, { strength: enhanceStrength, denoise: enhanceDenoise })
+                      void runThreeSecondEnhancePreview(raw, { strength: enhanceStrength * UNSHARP_STRENGTH_SCALE, denoise: enhanceDenoise })
                         .then((b) => {
                           setEnhanceBench(b)
                           toast('info', `Benchmark: ${b.msPerFrame} ms/frame on ${b.backend} (${b.totalTiles} tile(s))`)
@@ -197,7 +197,7 @@ export function ImageInspector({
                           const backend = await selectBestEnhanceBackend()
                           const res = await enhanceImageTiled(raw, {
                             backend,
-                            strength: enhanceStrength,
+                            strength: enhanceStrength * UNSHARP_STRENGTH_SCALE,
                             denoise: enhanceDenoise,
                           })
                           onEnhancedPreview?.(res.imageData, `${res.backendUsed} (${res.elapsedMs}ms)`)

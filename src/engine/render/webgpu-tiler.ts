@@ -13,8 +13,9 @@ import { clamp, throwIfCancelled, type CancelToken } from '@/shared/utils'
 import { recordComputeBenchmark } from './backend-state'
 
 /**
- * Executable WGSL compute kernel performing luminance-aware spatial noise softening
- * (`denoise`) + 4-neighbor unsharp detail enhancement (`strength`), preserving alpha.
+ * Executable WGSL compute kernel performing 8-neighbor 3x3 spatial noise softening
+ * (`denoise`) + unsharp detail enhancement (`strength`), preserving alpha and 1px tile borders
+ * to match `applyUnsharpMask()` in `src/engine/image/render.ts`.
  * Labeled accurately as deterministic sharpen/denoise (NOT hallucinated neural super-res).
  */
 export const ENHANCE_TILE_WGSL = /* wgsl */ `
@@ -44,21 +45,28 @@ fn loadRgb(x: u32, y: u32) -> vec3<f32> {
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (gid.x >= params.width || gid.y >= params.height) { return; }
-  let xm = select(gid.x - 1u, 0u, gid.x == 0u);
-  let xp = min(params.width - 1u, gid.x + 1u);
-  let ym = select(gid.y - 1u, 0u, gid.y == 0u);
-  let yp = min(params.height - 1u, gid.y + 1u);
-
   let idx = gid.y * params.width + gid.x;
   let centerRaw = srcPx[idx];
+  if (gid.x == 0u || gid.y == 0u || gid.x == params.width - 1u || gid.y == params.height - 1u) {
+    dstPx[idx] = centerRaw;
+    return;
+  }
+  let xm = gid.x - 1u;
+  let xp = gid.x + 1u;
+  let ym = gid.y - 1u;
+  let yp = gid.y + 1u;
+
   let center = vec3<f32>(
     unpackChannel(centerRaw, 0u),
     unpackChannel(centerRaw, 8u),
     unpackChannel(centerRaw, 16u)
   );
-  let avg = (loadRgb(gid.x, ym) + loadRgb(gid.x, yp) + loadRgb(xm, gid.y) + loadRgb(xp, gid.y)) * 0.25;
+  let avg = (
+    loadRgb(xm, gid.y) + loadRgb(xp, gid.y) + loadRgb(gid.x, ym) + loadRgb(gid.x, yp) +
+    loadRgb(xm, ym) + loadRgb(xp, ym) + loadRgb(xm, yp) + loadRgb(xp, yp)
+  ) * 0.125;
   let denoised = mix(center, avg, clamp(params.denoise, 0.0, 0.5));
-  let sharpened = clamp(denoised + (center - avg) * clamp(params.strength, 0.0, 1.5), vec3<f32>(0.0), vec3<f32>(255.0));
+  let sharpened = clamp(denoised + (center - avg) * clamp(params.strength, 0.0, 1.6), vec3<f32>(0.0), vec3<f32>(255.0));
 
   let r = u32(round(sharpened.x)) & 255u;
   let g = u32(round(sharpened.y)) & 255u;
@@ -154,28 +162,38 @@ export function planHeavyEnhanceJob(
   }
 }
 
-/** Deterministic clean-room CPU unsharp-mask + noise softening kernel matching `ENHANCE_TILE_WGSL` semantics. */
+/** Deterministic clean-room CPU 8-neighbor unsharp-mask + noise softening kernel matching `ENHANCE_TILE_WGSL` and `applyUnsharpMask()`. */
 export const cpuTiledEnhanceBackend: EnhanceTileBackend = {
   name: 'cpu-tiled',
   async enhanceTile(tile: RawImageData, strength: number, _idx: number, denoise = 0.08): Promise<RawImageData> {
     const { width, height, data } = tile
     const out = new Uint8ClampedArray(data.length)
-    const s = clamp(strength, 0, 1.5)
+    const s = clamp(strength, 0, 1.6)
     const d = clamp(denoise, 0, 0.5)
     for (let y = 0; y < height; y++) {
-      const ym = Math.max(0, y - 1)
-      const yp = Math.min(height - 1, y + 1)
       for (let x = 0; x < width; x++) {
-        const xm = Math.max(0, x - 1)
-        const xp = Math.min(width - 1, x + 1)
         const idx = (y * width + x) * 4
-        const nIdx = (ym * width + x) * 4
-        const sIdx = (yp * width + x) * 4
-        const wIdx = (y * width + xm) * 4
-        const eIdx = (y * width + xp) * 4
+        if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+          out[idx] = data[idx]!
+          out[idx + 1] = data[idx + 1]!
+          out[idx + 2] = data[idx + 2]!
+          out[idx + 3] = data[idx + 3]!
+          continue
+        }
+        const nIdx = ((y - 1) * width + x) * 4
+        const sIdx = ((y + 1) * width + x) * 4
+        const wIdx = (y * width + (x - 1)) * 4
+        const eIdx = (y * width + (x + 1)) * 4
+        const nwIdx = ((y - 1) * width + (x - 1)) * 4
+        const neIdx = ((y - 1) * width + (x + 1)) * 4
+        const swIdx = ((y + 1) * width + (x - 1)) * 4
+        const seIdx = ((y + 1) * width + (x + 1)) * 4
         for (let c = 0; c < 3; c++) {
           const center = data[idx + c]!
-          const avg = (data[nIdx + c]! + data[sIdx + c]! + data[wIdx + c]! + data[eIdx + c]!) * 0.25
+          const avg = (
+            data[nIdx + c]! + data[sIdx + c]! + data[wIdx + c]! + data[eIdx + c]! +
+            data[nwIdx + c]! + data[neIdx + c]! + data[swIdx + c]! + data[seIdx + c]!
+          ) * 0.125
           const base = center * (1 - d) + avg * d
           out[idx + c] = Math.round(clamp(base + (center - avg) * s, 0, 255))
         }
@@ -282,7 +300,7 @@ export async function createWebGpuTileBackend(opts: {
         const f32View = new Float32Array(uniformRaw, 8, 2)
         u32View[0] = width
         u32View[1] = height
-        f32View[0] = clamp(strength, 0, 1.5)
+        f32View[0] = clamp(strength, 0, 1.6)
         f32View[1] = clamp(denoise, 0, 0.5)
 
         device.queue.writeBuffer(uniformBuf, 0, uniformRaw)
@@ -347,11 +365,19 @@ export async function createWebGl2TileBackend(): Promise<EnhanceTileBackend | nu
   out vec4 outColor;
   void main() {
     vec4 center = texture(u_tex, v_uv);
-    vec3 n = texture(u_tex, v_uv + vec2(0.0, -u_px.y)).rgb;
-    vec3 s = texture(u_tex, v_uv + vec2(0.0,  u_px.y)).rgb;
-    vec3 w = texture(u_tex, v_uv + vec2(-u_px.x, 0.0)).rgb;
-    vec3 e = texture(u_tex, v_uv + vec2( u_px.x, 0.0)).rgb;
-    vec3 avg = (n + s + w + e) * 0.25;
+    if (v_uv.x <= u_px.x || v_uv.x >= 1.0 - u_px.x || v_uv.y <= u_px.y || v_uv.y >= 1.0 - u_px.y) {
+      outColor = center;
+      return;
+    }
+    vec3 n  = texture(u_tex, v_uv + vec2(0.0, -u_px.y)).rgb;
+    vec3 s  = texture(u_tex, v_uv + vec2(0.0,  u_px.y)).rgb;
+    vec3 w  = texture(u_tex, v_uv + vec2(-u_px.x, 0.0)).rgb;
+    vec3 e  = texture(u_tex, v_uv + vec2( u_px.x, 0.0)).rgb;
+    vec3 nw = texture(u_tex, v_uv + vec2(-u_px.x, -u_px.y)).rgb;
+    vec3 ne = texture(u_tex, v_uv + vec2( u_px.x, -u_px.y)).rgb;
+    vec3 sw = texture(u_tex, v_uv + vec2(-u_px.x,  u_px.y)).rgb;
+    vec3 se = texture(u_tex, v_uv + vec2( u_px.x,  u_px.y)).rgb;
+    vec3 avg = (n + s + w + e + nw + ne + sw + se) * 0.125;
     vec3 denoised = mix(center.rgb, avg, u_denoise);
     vec3 sharp = clamp(denoised + (center.rgb - avg) * u_strength, 0.0, 1.0);
     outColor = vec4(sharp, center.a);
@@ -398,7 +424,7 @@ export async function createWebGl2TileBackend(): Promise<EnhanceTileBackend | nu
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, tile.width, tile.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, tile.data)
       gl.uniform1i(gl.getUniformLocation(prog, 'u_tex'), 0)
       gl.uniform2f(gl.getUniformLocation(prog, 'u_px'), 1 / tile.width, 1 / tile.height)
-      gl.uniform1f(gl.getUniformLocation(prog, 'u_strength'), clamp(strength, 0, 1.5))
+      gl.uniform1f(gl.getUniformLocation(prog, 'u_strength'), clamp(strength, 0, 1.6))
       gl.uniform1f(gl.getUniformLocation(prog, 'u_denoise'), clamp(denoise, 0, 0.5))
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
       const out = new Uint8Array(tile.width * tile.height * 4)
@@ -497,7 +523,7 @@ export async function enhanceImageTiled(
   }
   const start = performance.now()
   const tier = opts.tier ?? 'Tier A'
-  const strength = clamp(opts.strength ?? 0.35, 0, 1.5)
+  const strength = clamp(opts.strength ?? 0.35, 0, 1.6)
   const denoise = clamp(opts.denoise ?? 0.08, 0, 0.5)
   const plan = planHeavyEnhanceJob(source.width, source.height, tier, 1)
   const tileSize = Math.min(plan.tileSizePx, Math.max(source.width, source.height, 16))

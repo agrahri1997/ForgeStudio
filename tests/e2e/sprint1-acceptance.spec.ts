@@ -167,6 +167,12 @@ test.describe('Sprint 1 adoption blockers & CWS readiness', () => {
     await expect(page.getByTestId('ci-agent-export-panel')).toBeVisible()
     await page.getByRole('button', { name: /Close/i }).first().click()
 
+    // Click Local MCP Server Hub card -> opens dedicated MCP / CLI Quick-Export directly
+    await page.getByTestId('roadmap-local-mcp').click()
+    await expect(page.getByTestId('mcp-quick-export-dialog')).toBeVisible()
+    await expect(page.getByTestId('mcp-quick-export-dialog')).toContainText('dist-mcp/forgestudio-mcp.mjs')
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+
     // Image Studio WebGPU/WebGL2 Enhance benchmark + Before/After split slider
     await page.getByTestId('roadmap-webgpu-byok').click()
     await page.getByRole('button', { name: 'Try Sample' }).click()

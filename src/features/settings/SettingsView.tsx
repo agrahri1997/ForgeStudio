@@ -498,6 +498,9 @@ export function SettingsView() {
             <p className="text-muted mb-3 text-xs">
               Off by default in Offline-Strict. Plaintext keys never enter localStorage or URL logs — held in Worker RAM or PBKDF2 (600k) AES-256-GCM IndexedDB vault. Raw video/audio never leaves your device.
             </p>
+            <p className="text-muted mb-3 rounded border px-2.5 py-2 text-[11px] leading-snug" style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}>
+              <strong>CSP &amp; Transport Scope:</strong> Production web CSP keeps <span className="font-mono">connect-src &apos;self&apos; blob: data:</span> locked by design (zero-egress guarantee). In the hosted web app, BYOK/BYOC provides the isolated key vault, pre-flight egress gate, and adapter layer; live outbound provider/Drive transport uses the local CLI, Chrome extension, or a user-configured local proxy.
+            </p>
             <div className="space-y-2.5">
               <Field label="Provider">
                 <Select
@@ -646,7 +649,7 @@ export function SettingsView() {
               <Cloud size={15} aria-hidden /> Opt-In BYOC Google Drive (`drive.file`)
             </h2>
             <p className="text-muted mb-3 text-xs">
-              Sync `.fsproject.json` &amp; `.fsreport.json` directly to user-owned Drive using least-privilege `drive.file` scope (`$0` ForgeGrow servers). Blocked in Offline-Strict mode.
+              Sync <span className="font-mono">.fsproject.json</span> &amp; <span className="font-mono">.fsreport.json</span> to user-owned Drive using least-privilege <span className="font-mono">drive.file</span> scope (<span className="font-mono">$0</span> ForgeGrow servers). Blocked in Offline-Strict mode; hosted web builds keep <span className="font-mono">connect-src &apos;self&apos; blob: data:</span> locked, while live Drive transport runs via local CLI, extension, or user-configured proxy.
             </p>
             <div className="space-y-2.5">
               <Field label={`Session OAuth Access Token (${REQUIRED_DRIVE_SCOPE})`}>

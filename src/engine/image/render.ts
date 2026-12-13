@@ -475,13 +475,16 @@ export function roundRect(ctx: Canvas2D, x: number, y: number, w: number, h: num
   ctx.closePath()
 }
 
+/** Strength multiplier matching committed `applyUnsharpMask()` to pre-commit GPU/CPU enhance preview. */
+export const UNSHARP_STRENGTH_SCALE = 1.6
+
 /** Unsharp mask + optional spatial denoise applied in place on the target context. */
-function applyUnsharpMask(ctx: Canvas2D, w: number, h: number, amount: number, denoise = 0): void {
+export function applyUnsharpMask(ctx: Canvas2D, w: number, h: number, amount: number, denoise = 0): void {
   const src = ctx.getImageData(0, 0, w, h)
   const out = ctx.createImageData(w, h)
   const s = src.data
   const d = out.data
-  const k = Math.max(0, amount) * 1.6
+  const k = Math.max(0, amount) * UNSHARP_STRENGTH_SCALE
   const dn = Math.min(0.5, Math.max(0, denoise))
   // 3x3 unsharp + denoise kernel matching Preview = Export parity
   for (let y = 0; y < h; y++) {

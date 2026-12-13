@@ -16,19 +16,56 @@ import {
   type ComputeTelemetrySnapshot,
   type RenderBackendKind,
 } from '@/engine/render/backend-state'
+import { classifyHardwareCapabilityTier } from '@/engine/models/registry'
 import { useAppStore } from './app-store'
 
 function fmtMb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-function inferTierFromRuntime(backend: RenderBackendKind, caps: ReturnType<typeof useAppStore.getState>['capabilities']): string {
-  const ram = typeof navigator !== 'undefined' && 'deviceMemory' in navigator ? Number((navigator as { deviceMemory?: number }).deviceMemory ?? 4) : 4
-  const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator
-  if (ram < 2) return 'Tier B'
-  if (hasWebGpu && ram >= 6 && backend === 'webgl2') return 'Tier S'
-  if (hasWebGpu || (backend === 'webgl2' && ram >= 4) || Boolean(caps?.webCodecs && ram >= 4)) return 'Tier A'
-  return backend === 'canvas2d' ? 'Tier B' : 'Tier A'
+let gpuProbeCache: Promise<{ hasWebGpu: boolean; hasShaderF16: boolean }> | null = null
+
+function probeWebGpuTierSupport(): Promise<{ hasWebGpu: boolean; hasShaderF16: boolean }> {
+  if (gpuProbeCache) return gpuProbeCache
+  gpuProbeCache = (async () => {
+    const navGpu =
+      typeof navigator !== 'undefined'
+        ? (navigator as unknown as {
+            gpu?: { requestAdapter?: () => Promise<{ features?: { has?: (feat: string) => boolean } } | null> }
+          }).gpu
+        : undefined
+    if (!navGpu?.requestAdapter) return { hasWebGpu: false, hasShaderF16: false }
+    try {
+      const adapter = await navGpu.requestAdapter()
+      if (!adapter) return { hasWebGpu: false, hasShaderF16: false }
+      return {
+        hasWebGpu: true,
+        hasShaderF16: Boolean(adapter.features?.has?.('shader-f16')),
+      }
+    } catch {
+      return { hasWebGpu: false, hasShaderF16: false }
+    }
+  })()
+  return gpuProbeCache
+}
+
+function inferTierFromRuntime(
+  backend: RenderBackendKind,
+  caps: ReturnType<typeof useAppStore.getState>['capabilities'],
+  gpuCaps: { hasWebGpu: boolean; hasShaderF16: boolean },
+): string {
+  const ram =
+    typeof navigator !== 'undefined' && 'deviceMemory' in navigator
+      ? Number((navigator as { deviceMemory?: number }).deviceMemory ?? caps?.deviceMemoryGB ?? 4)
+      : (caps?.deviceMemoryGB ?? 4)
+  const cores = caps?.hardwareConcurrency ?? (typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4)
+  return classifyHardwareCapabilityTier({
+    hasWebGpu: gpuCaps.hasWebGpu,
+    hasShaderF16: gpuCaps.hasShaderF16,
+    hasWebGl2: backend === 'webgl2',
+    deviceMemoryGb: ram,
+    cores,
+  })
 }
 
 export function TelemetryPill({ inStudio }: { inStudio: boolean }) {
@@ -37,6 +74,10 @@ export function TelemetryPill({ inStudio }: { inStudio: boolean }) {
   const [quota, setQuota] = useState<QuotaStatus | null>(null)
   const [backend, setBackend] = useState<RenderBackendKind>(() => getActiveRenderBackend())
   const [computeSnap, setComputeSnap] = useState<ComputeTelemetrySnapshot>(() => getComputeTelemetry())
+  const [gpuCaps, setGpuCaps] = useState<{ hasWebGpu: boolean; hasShaderF16: boolean }>({
+    hasWebGpu: false,
+    hasShaderF16: false,
+  })
   const caps = useAppStore((s) => s.capabilities)
 
   useEffect(() => {
@@ -55,16 +96,23 @@ export function TelemetryPill({ inStudio }: { inStudio: boolean }) {
 
   useEffect(() => {
     if (!open) return
+    let cancelled = false
     void mediaResourceManager.getQuotaStatus().then(setQuota)
+    void probeWebGpuTierSupport().then((res) => {
+      if (!cancelled) setGpuCaps(res)
+    })
     const id = setInterval(() => {
       setSnap(mediaResourceManager.snapshot())
       setBackend(getActiveRenderBackend())
       setComputeSnap(getComputeTelemetry())
     }, 1000)
-    return () => clearInterval(id)
+    return () => {
+      cancelled = true
+      clearInterval(id)
+    }
   }, [open])
 
-  const capTier = inferTierFromRuntime(backend, caps)
+  const capTier = inferTierFromRuntime(backend, caps, gpuCaps)
   const modeLabel =
     computeSnap.networkMode === 'offline-strict'
       ? 'Offline-Strict'

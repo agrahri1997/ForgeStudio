@@ -549,11 +549,27 @@ export function ImageStudio() {
   const getCurrentCanvasRaw = useCallback((): RawImageData | null => {
     const c = canvasRef.current
     if (!c || c.width === 0 || c.height === 0) return null
+    if (doc && source && (doc.adjustments.sharpen > 0 || (doc.adjustments.denoise ?? 0) > 0 || doc.layers.length > 0)) {
+      const out = computeOutputSize(doc, source.width, source.height)
+      const scale = c.width / Math.max(1, out.w)
+      const scratch = document.createElement('canvas')
+      renderImageDoc(
+        scratch,
+        { ...doc, adjustments: { ...doc.adjustments, sharpen: 0, denoise: 0 }, layers: [] },
+        source,
+        { scale },
+      )
+      const sctx = scratch.getContext('2d')
+      if (sctx) {
+        const id = sctx.getImageData(0, 0, scratch.width, scratch.height)
+        return { width: id.width, height: id.height, data: new Uint8ClampedArray(id.data) }
+      }
+    }
     const ctx = c.getContext('2d')
     if (!ctx) return null
     const id = ctx.getImageData(0, 0, c.width, c.height)
     return { width: id.width, height: id.height, data: new Uint8ClampedArray(id.data) }
-  }, [])
+  }, [doc, source])
 
   useEffect(() => {
     const ec = enhancedCanvasRef.current

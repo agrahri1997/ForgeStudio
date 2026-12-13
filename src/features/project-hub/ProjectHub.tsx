@@ -108,6 +108,7 @@ export function ProjectHub() {
   const capabilities = useAppStore((s) => s.capabilities)
   const setTemplatesOpen = useAppStore((s) => s.setTemplatesOpen)
   const setBatchRunnerOpen = useAppStore((s) => s.setBatchRunnerOpen)
+  const setMcpExportOpen = useAppStore((s) => s.setMcpExportOpen)
   const openProject = useProjectStore((s) => s.open)
   const { importAndToast } = useImportFiles()
 
@@ -256,8 +257,12 @@ export function ProjectHub() {
 
   const launchRoadmapModule = (id: string) => {
     void useProjectStore.getState().flushSave()
-    if (id === 'roadmap-recipes-cli' || id === 'roadmap-local-mcp') {
+    if (id === 'roadmap-recipes-cli') {
       setBatchRunnerOpen(true)
+      return
+    }
+    if (id === 'roadmap-local-mcp') {
+      setMcpExportOpen(true)
       return
     }
     if (id === 'roadmap-whisper-captions') {

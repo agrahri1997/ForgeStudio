@@ -413,3 +413,91 @@ export function RecipeRunnerModal() {
     </Dialog>
   )
 }
+
+/** Focused Local MCP Server & CLI Quick-Export modal launched directly from the Hub MCP card. */
+export function McpQuickExportModal() {
+  const open = useAppStore((s) => s.mcpExportOpen)
+  const setOpen = useAppStore((s) => s.setMcpExportOpen)
+  const setBatchRunnerOpen = useAppStore((s) => s.setBatchRunnerOpen)
+  const toast = useAppStore((s) => s.toast)
+  const mcpJson = generateScopedMcpClientConfig()
+  const ciYaml = generateGithubActionsWorkflowYaml(DEFAULT_BATCH_RECIPE)
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      title="Hardened Local MCP & CLI Quick-Export"
+      description="Zero-secret stdio MCP server (forgestudio-mcp) and repo-checkout CLI workflow config."
+      footer={
+        <>
+          <Button
+            variant="ghost"
+            small
+            onClick={() => {
+              setOpen(false)
+              setBatchRunnerOpen(true)
+            }}
+          >
+            Open Batch Runner
+          </Button>
+          <Button variant="primary" small onClick={() => setOpen(false)}>
+            Close
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3 text-xs" data-testid="mcp-quick-export-dialog">
+        <p className="text-muted">
+          10 schema-pinned <span className="font-mono">stdio</span> tools with <span className="font-mono">FORGESTUDIO_WORKSPACE</span> containment, async cancellable <span className="font-mono">run_recipe</span> / <span className="font-mono">cancel_job</span>, and <span className="font-mono">0</span> outbound network access.
+        </p>
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold">Scoped MCP Client Config (`forgestudio-mcp.json`)</span>
+            <div className="flex gap-1.5">
+              <Button
+                variant="outline"
+                small
+                onClick={() => {
+                  void navigator.clipboard?.writeText(mcpJson).then(
+                    () => toast('success', 'Copied forgestudio-mcp.json to clipboard.'),
+                    () => toast('info', 'Use Download to save forgestudio-mcp.json.'),
+                  )
+                }}
+              >
+                Copy JSON
+              </Button>
+              <Button
+                variant="secondary"
+                small
+                onClick={() => downloadBlob(new Blob([mcpJson], { type: 'application/json' }), 'forgestudio-mcp.json')}
+              >
+                <Download size={12} aria-hidden /> forgestudio-mcp.json
+              </Button>
+            </div>
+          </div>
+          <pre className="max-h-40 overflow-auto rounded border p-2 font-mono text-[11px]" style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}>
+            {mcpJson}
+          </pre>
+        </div>
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold">Repo-Checkout CLI &amp; GitHub Actions Workflow (`forgestudio-qa.yml`)</span>
+            <Button
+              variant="outline"
+              small
+              onClick={() =>
+                downloadBlob(new Blob([ciYaml], { type: 'text/yaml;charset=utf-8' }), 'forgestudio-qa.yml')
+              }
+            >
+              <Download size={12} aria-hidden /> forgestudio-qa.yml
+            </Button>
+          </div>
+          <pre className="rounded border p-2 font-mono text-[11px]" style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}>
+            {`npm ci && npm run build:cli && npm run build:mcp\nnode dist-cli/forgestudio.mjs run clean-sparkle-qa-batch.fsrecipe.json --input media-in --out media-out`}
+          </pre>
+        </div>
+      </div>
+    </Dialog>
+  )
+}

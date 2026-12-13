@@ -1502,6 +1502,9 @@ function CaptionsInspector({
             <Download size={12} aria-hidden /> Export .srt
           </Button>
         </div>
+        <p className="text-muted mt-1.5 text-[11px] leading-snug">
+          Browser builds verify SHA-256 local weights in OPFS and require an attached local ONNX/WASM decoder engine (zero bundled binary bloat; use <span className="font-mono">.srt</span> import/export or the silence trimmer below otherwise).
+        </p>
       </div>
 
       <div className="border-edge rounded-lg border p-2.5">
