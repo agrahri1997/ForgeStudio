@@ -3,7 +3,7 @@
  * Everything here reflects REAL runtime detection and measured usage; nothing
  * is assumed from the browser name.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAppStore } from '@/app/app-store'
 import { useProjectStore } from '@/app/project-store'
 import { detectCapabilities, ENCODE_TARGETS, type MediaCapabilities } from '@/engine/capabilities'
@@ -13,10 +13,16 @@ import { clearHeartbeat, listProjects } from '@/engine/projects/io'
 import { releasePreviewMedia } from '@/features/video-editor/preview-media'
 import { usePwaInstall } from '@/app/pwa'
 import { getActiveRenderBackend } from '@/engine/render/backend-state'
+import {
+  BUILTIN_MODEL_MANIFESTS,
+  CAPABILITY_TIER_BENCHMARKS,
+  sharedModelRegistry,
+  type ModelManifestEntry,
+} from '@/engine/models/registry'
 import { formatBytes } from '@/shared/utils'
 import { Button, ConfirmDialog, Progress } from '@/design-system/components'
 import { ExtensionCard } from '@/design-system/ExtensionCard'
-import { ShieldCheck, Cpu, HardDrive, Trash2, RotateCcw, Check, X, Info, Scale, ExternalLink, Smartphone } from 'lucide-react'
+import { ShieldCheck, Cpu, HardDrive, Trash2, RotateCcw, Check, X, Info, Scale, ExternalLink, Smartphone, Upload } from 'lucide-react'
 
 export function SettingsView() {
   const toast = useAppStore((s) => s.toast)
@@ -29,6 +35,10 @@ export function SettingsView() {
   const [projectCount, setProjectCount] = useState<number | null>(null)
   const [confirmWipe, setConfirmWipe] = useState(false)
   const [rechecking, setRechecking] = useState(false)
+  const [networkMode] = useState(() => sharedModelRegistry.getNetworkMode())
+  const [modelTick, setModelTick] = useState(0)
+  const [verifyingModelId, setVerifyingModelId] = useState<ModelManifestEntry['id'] | null>(null)
+  const modelFileInputRef = useRef<HTMLInputElement>(null)
   const pwa = usePwaInstall()
   const activeRenderer = getActiveRenderBackend()
 
@@ -269,6 +279,113 @@ export function SettingsView() {
           <div className="lg:col-span-2">
             <ExtensionCard compact />
           </div>
+
+          {/* Local AI Model Registry */}
+          <section className="panel p-4 lg:col-span-2" aria-labelledby="model-registry-heading" data-model-tick={modelTick}>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 id="model-registry-heading" className="flex items-center gap-2 text-sm font-semibold">
+                <ShieldCheck size={15} aria-hidden /> Local AI Model Registry
+              </h2>
+              <span
+                className="rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase"
+                style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
+              >
+                {networkMode}
+              </span>
+            </div>
+            <p className="text-muted mb-3 text-xs">
+              Immutable commit-pinned model metadata with verified Hugging Face LFS SHA-256 digests and OSS notices. Zero AI weights ship in initial dist/; remote downloads remain blocked in Offline-Strict mode.
+            </p>
+            <input
+              ref={modelFileInputRef}
+              type="file"
+              accept=".bin,.onnx"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                const targetId = verifyingModelId
+                setVerifyingModelId(null)
+                if (!file || !targetId) return
+                void (async () => {
+                  try {
+                    const bytes = new Uint8Array(await file.arrayBuffer())
+                    const record = await sharedModelRegistry.verifyAndActivateModel(targetId, bytes, { persistToCache: true })
+                    setModelTick((n) => n + 1)
+                    toast('success', `Verified ${record.manifest.name}`, `SHA-256 ${record.verifiedSha256.slice(0, 12)} cached in OPFS.`)
+                  } catch (err) {
+                    toast('error', 'Model SHA-256 verification failed', err instanceof Error ? err.message : undefined)
+                  }
+                })()
+              }}
+            />
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="text-muted">
+                    <th className="py-1 pr-3 font-medium">Model & Notice</th>
+                    <th className="py-1 pr-3 font-medium">Pinned Revision</th>
+                    <th className="py-1 pr-3 font-medium">Size · Tier</th>
+                    <th className="py-1 pr-3 font-medium">Pinned SHA-256</th>
+                    <th className="py-1 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {BUILTIN_MODEL_MANIFESTS.map((m) => {
+                    const active = sharedModelRegistry.isVerifiedActive(m.id)
+                    return (
+                      <tr key={m.id} className="border-edge border-t">
+                        <td className="py-1.5 pr-3">
+                          <div className="font-medium">{m.name}</div>
+                          <div className="text-muted text-[11px]">{m.publisher} · {m.license}</div>
+                        </td>
+                        <td className="py-1.5 pr-3 font-mono text-[11px]">
+                          {m.revision.slice(0, 12)}
+                        </td>
+                        <td className="py-1.5 pr-3 tabular-nums">{formatBytes(m.byteSize)} · {m.recommendedTier}</td>
+                        <td className="py-1.5 pr-3 font-mono text-[11px]" title={m.sha256}>{m.sha256.slice(0, 16)}…</td>
+                        <td className="py-1.5">
+                          <div className="flex items-center gap-1.5">
+                            {active ? (
+                              <span className="status-success text-[11px] font-semibold">Verified</span>
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                small
+                                onClick={() => {
+                                  setVerifyingModelId(m.id)
+                                  modelFileInputRef.current?.click()
+                                }}
+                              >
+                                <Upload size={11} aria-hidden /> Verify local file
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="text-muted mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span>
+                Tiers: {CAPABILITY_TIER_BENCHMARKS.map((t) => `${t.tier} (${t.whisperSpeedFactor})`).join(' · ')}
+              </span>
+              <Button
+                variant="outline"
+                small
+                onClick={() => {
+                  void sharedModelRegistry.purgeModelCacheAsync().then((removed) => {
+                    setModelTick((n) => n + 1)
+                    toast('info', removed > 0 ? `Purged ${removed} cached model buffer(s) from RAM & OPFS.` : 'Model cache is already empty.')
+                  })
+                }}
+              >
+                Purge model cache
+              </Button>
+            </div>
+          </section>
 
           {/* Danger zone */}
           <section className="panel p-4 lg:col-span-2" aria-labelledby="danger-heading" style={{ borderColor: 'var(--danger-muted-bg)' }}>
