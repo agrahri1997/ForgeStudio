@@ -10,6 +10,7 @@
  *  - Purge clears in-memory AND OPFS cached model weights atomically (`0 KB` in initial `dist/`).
  */
 import { createSha256, sha256Final, sha256Update, toHex } from '@/engine/media/sha256'
+import { setTelemetryNetworkMode } from '@/engine/render/backend-state'
 
 export type NetworkMode = 'offline-strict' | 'opt-in-models' | 'byok-assisted'
 export type ModelLicense = 'MIT' | 'Apache-2.0' | 'BSD-3-Clause'
@@ -316,6 +317,7 @@ export class LocalModelRegistry {
   private manifests = new Map<string, ModelManifestEntry>()
   private activeModels = new Map<string, ActivatedModelRecord>()
   private cache: ModelCacheStorage
+  private modeListeners = new Set<(mode: NetworkMode) => void>()
 
   constructor(
     initialManifests: readonly ModelManifestEntry[] = BUILTIN_MODEL_MANIFESTS,
@@ -334,7 +336,16 @@ export class LocalModelRegistry {
   }
 
   setNetworkMode(mode: NetworkMode): void {
-    this.networkMode = mode
+    if (this.networkMode !== mode) {
+      this.networkMode = mode
+      setTelemetryNetworkMode(mode)
+      for (const cb of this.modeListeners) cb(mode)
+    }
+  }
+
+  subscribeNetworkMode(cb: (mode: NetworkMode) => void): () => void {
+    this.modeListeners.add(cb)
+    return () => this.modeListeners.delete(cb)
   }
 
   registerManifest(manifest: ModelManifestEntry): void {

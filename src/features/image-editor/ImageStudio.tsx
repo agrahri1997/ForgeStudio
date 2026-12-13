@@ -18,6 +18,7 @@ import {
 import { getSourceBitmap } from '@/engine/media/bitmap-cache'
 import { ImageInspector, ImageExportDialog } from './image-parts'
 import { useImportFiles } from '@/features/import/use-import'
+import type { RawImageData } from '@/engine/watermark/inpaint-core'
 import { createSampleScreenshotFile } from '@/features/import/sample-media'
 import { uid, clamp } from '@/shared/utils'
 import { Button, Dialog, Tooltip, Select, MobileBottomSheet } from '@/design-system/components'
@@ -111,8 +112,11 @@ export function ImageStudio() {
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false)
   const [inspectorTab, setInspectorTab] = useState('adjust')
   const [textEditModal, setTextEditModal] = useState<{ id: string; text: string } | null>(null)
+  const [enhancedPreview, setEnhancedPreview] = useState<{ img: RawImageData; label: string } | null>(null)
+  const [splitPct, setSplitPct] = useState(50)
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const enhancedCanvasRef = useRef<HTMLCanvasElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{
     mode: 'create' | 'move' | 'crop' | 'crop-move'
@@ -542,6 +546,33 @@ export function ImageStudio() {
     { id: 'crop', icon: Crop, label: 'Crop the image', key: 'K' },
   ]
 
+  const getCurrentCanvasRaw = useCallback((): RawImageData | null => {
+    const c = canvasRef.current
+    if (!c || c.width === 0 || c.height === 0) return null
+    const ctx = c.getContext('2d')
+    if (!ctx) return null
+    const id = ctx.getImageData(0, 0, c.width, c.height)
+    return { width: id.width, height: id.height, data: new Uint8ClampedArray(id.data) }
+  }, [])
+
+  useEffect(() => {
+    const ec = enhancedCanvasRef.current
+    const orig = canvasRef.current
+    if (!ec || !orig || !enhancedPreview) return
+    ec.width = enhancedPreview.img.width
+    ec.height = enhancedPreview.img.height
+    ec.style.width = orig.style.width
+    ec.style.height = orig.style.height
+    const ctx = ec.getContext('2d')
+    if (ctx) {
+      ctx.putImageData(
+        new ImageData(new Uint8ClampedArray(enhancedPreview.img.data), enhancedPreview.img.width, enhancedPreview.img.height),
+        0,
+        0,
+      )
+    }
+  }, [enhancedPreview])
+
   const inspectorProps = {
     doc,
     selectedLayerId,
@@ -550,6 +581,10 @@ export function ImageStudio() {
     brandColors: activeProject?.brand.colors ?? ['#14281D', '#C7401A', '#FAF7F1'],
     tab: inspectorTab,
     onTabChange: setInspectorTab,
+    sourceRawProvider: getCurrentCanvasRaw,
+    enhancedPreviewActive: Boolean(enhancedPreview),
+    onEnhancedPreview: (img: RawImageData, label: string) => setEnhancedPreview({ img, label }),
+    onClearEnhancedPreview: () => setEnhancedPreview(null),
   }
 
   return (
@@ -793,6 +828,32 @@ export function ImageStudio() {
                   aria-label="Image preview"
                   role="img"
                 />
+                {enhancedPreview ? (
+                  <>
+                    <canvas
+                      ref={enhancedCanvasRef}
+                      aria-label="Enhanced split preview"
+                      className="pointer-events-none absolute inset-0 block max-w-none"
+                      style={{ clipPath: `inset(0 0 0 ${splitPct}%)` }}
+                    />
+                    <div
+                      className="pointer-events-none absolute inset-y-0 w-0.5 bg-[#D94A21]"
+                      style={{ left: `${splitPct}%` }}
+                    />
+                    <div className="glass-dock border-edge absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border px-3 py-1 text-[11px]">
+                      <span>Before / After ({enhancedPreview.label})</span>
+                      <input
+                        type="range"
+                        aria-label="Enhance Before/After split"
+                        min={0}
+                        max={100}
+                        value={splitPct}
+                        onChange={(e) => setSplitPct(Number(e.target.value))}
+                        className="w-24 accent-[#D94A21]"
+                      />
+                    </div>
+                  </>
+                ) : null}
                 {tool === 'crop' && cropRect && doc && source ? (
                   <CropOverlay cropRect={cropRect} outW={computeOutputSize(doc, source.width, source.height).w} canvasRef={canvasRef} />
                 ) : null}
