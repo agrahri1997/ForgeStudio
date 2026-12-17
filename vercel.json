@@ -6,7 +6,55 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!assets/|icons/|manifest\\.webmanifest$|sw\\.js$|THIRD_PARTY_NOTICES\\.txt$|robots\\.txt$|sitemap\\.xml$|llms\\.txt$|privacy\\.html$).*)",
+      "source": "/gemini-watermark-remover",
+      "destination": "/gemini-watermark-remover.html"
+    },
+    {
+      "source": "/gemini-watermark-remover/",
+      "destination": "/gemini-watermark-remover.html"
+    },
+    {
+      "source": "/local-video-editor",
+      "destination": "/local-video-editor.html"
+    },
+    {
+      "source": "/local-video-editor/",
+      "destination": "/local-video-editor.html"
+    },
+    {
+      "source": "/gif-maker",
+      "destination": "/gif-maker.html"
+    },
+    {
+      "source": "/gif-maker/",
+      "destination": "/gif-maker.html"
+    },
+    {
+      "source": "/image-studio",
+      "destination": "/image-studio.html"
+    },
+    {
+      "source": "/image-studio/",
+      "destination": "/image-studio.html"
+    },
+    {
+      "source": "/extension",
+      "destination": "/extension.html"
+    },
+    {
+      "source": "/extension/",
+      "destination": "/extension.html"
+    },
+    {
+      "source": "/cli-mcp",
+      "destination": "/cli-mcp.html"
+    },
+    {
+      "source": "/cli-mcp/",
+      "destination": "/cli-mcp.html"
+    },
+    {
+      "source": "/((?!assets/|icons/|manifest\\.webmanifest$|sw\\.js$|THIRD_PARTY_NOTICES\\.txt$|robots\\.txt$|sitemap\\.xml$|llms\\.txt$|privacy\\.html$|4f9c2a8e7b1d4063a5e8c92f1d7b3a40\\.txt$|gemini-watermark-remover(?:\\.html)?$|local-video-editor(?:\\.html)?$|gif-maker(?:\\.html)?$|image-studio(?:\\.html)?$|extension(?:\\.html)?$|cli-mcp(?:\\.html)?$).*)",
       "destination": "/index.html"
     }
   ],
@@ -152,6 +200,32 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/4f9c2a8e7b1d4063a5e8c92f1d7b3a40.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/(gemini-watermark-remover|local-video-editor|gif-maker|image-studio|extension|cli-mcp)(?:\\.html)?",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/html; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
         }
       ]
     }

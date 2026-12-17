@@ -25,8 +25,16 @@
 ## Links
 
 - Live Workspace: https://studio.forgegrowai.com/
+- Gemini & Veo Visible Watermark Remover: https://studio.forgegrowai.com/gemini-watermark-remover
+- Local Browser Video Editor: https://studio.forgegrowai.com/local-video-editor
+- Local Browser GIF Maker: https://studio.forgegrowai.com/gif-maker
+- On-Device Image Studio: https://studio.forgegrowai.com/image-studio
+- ForgeStudio Companion Extension (Overview): https://studio.forgegrowai.com/extension
+- Local CLI & MCP Automation Runtime: https://studio.forgegrowai.com/cli-mcp
+- Microsoft Edge Add-ons Store (v1.3.1 Live): https://microsoftedge.microsoft.com/addons/detail/jekojadjbnfkpligiiddpahkdnhfooio
 - GitHub Repository: https://github.com/agrahri1997/ForgeStudio
 - Releases (Source & Chrome Extension): https://github.com/agrahri1997/ForgeStudio/releases
 - Product Comparisons: https://github.com/agrahri1997/ForgeStudio/blob/main/COMPARISONS.md
 - MIT License: https://github.com/agrahri1997/ForgeStudio/blob/main/LICENSE
 - ForgeGrow AI: https://www.forgegrowai.com/
+- ForgeGrow Products: https://www.forgegrowai.com/products

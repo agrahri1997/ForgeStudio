@@ -34,9 +34,20 @@
             "@type": "SoftwareApplication",
             "@id": "https://studio.forgegrowai.com/#software",
             "name": "ForgeStudio",
+            "alternateName": [
+              "ForgeStudio",
+              "Forge Studio",
+              "ForgeStudio AI",
+              "ForgeStudio Companion"
+            ],
             "url": "https://studio.forgegrowai.com/",
+            "installUrl": "https://microsoftedge.microsoft.com/addons/detail/jekojadjbnfkpligiiddpahkdnhfooio",
+            "sameAs": [
+              "https://github.com/agrahri1997/ForgeStudio",
+              "https://microsoftedge.microsoft.com/addons/detail/jekojadjbnfkpligiiddpahkdnhfooio"
+            ],
             "applicationCategory": "MultimediaApplication",
-            "operatingSystem": "Web, Chrome, Android, iOS",
+            "operatingSystem": "Web, Chrome, Edge, Android, iOS",
             "softwareVersion": "2.0.0",
             "isAccessibleForFree": true,
             "offers": {
@@ -46,18 +57,37 @@
             },
             "license": "https://github.com/agrahri1997/ForgeStudio/blob/main/LICENSE",
             "author": {
-              "@type": "Organization",
-              "name": "ForgeGrow AI",
-              "url": "https://www.forgegrowai.com/"
+              "@id": "https://www.forgegrowai.com/#organization"
             },
-            "description": "Remove visible Gemini and Veo watermarks locally in your browser with 0 uploads. Free MIT open-source video editor, image studio, GIF maker, and Chrome extension.",
+            "publisher": {
+              "@id": "https://www.forgegrowai.com/#organization"
+            },
+            "description": "Remove visible Gemini and Veo watermarks locally in your browser with 0 uploads. Free MIT open-source video editor, image studio, GIF maker, and Edge/Chrome extension.",
             "featureList": [
-              "Gemini and Veo visible corner watermark removal via optical reverse alpha-blending (images and videos)",
+              "Gemini and Veo visible corner watermark removal via optical reverse alpha-blending for user-owned or authorized images and videos",
               "Client-side WebCodecs MP4 and WebM video editing with Spring Zoom keyframes",
               "ITU-R BS.1770 loudness normalization, 4x true-peak limiter, and RMS silence trimming",
-              "Image annotation, crop/transform studio, and animated GIF maker",
-              "Declarative .fstemplate.json and .fsrecipe.json batch automation workflows",
-              "Installable offline-ready PWA and Manifest V3 Chrome extension"
+              "Image annotation, crop/transform studio, blur PII redaction, and animated GIF maker",
+              "Declarative .fstemplate.json and .fsrecipe.json workflows, local ffmpeg CLI, and 10-tool stdio MCP server",
+              "Installable PWA and least-privilege Manifest V3 Microsoft Edge Add-on (ForgeStudio Companion v1.3.1)"
+            ]
+          },
+          {
+            "@type": "BreadcrumbList",
+            "@id": "https://studio.forgegrowai.com/#breadcrumb",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "ForgeGrow AI",
+                "item": "https://www.forgegrowai.com/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "ForgeStudio",
+                "item": "https://studio.forgegrowai.com/"
+              }
             ]
           },
           {
@@ -69,7 +99,7 @@
                 "name": "How do I remove a Gemini or Veo watermark without uploading my file?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Open ForgeStudio Watermark Studio in your browser, drop your image or video, let the local star-mask solver detect the visible corner mark (or adjust Guided/Manual mode), choose Balanced, Optical, Textured, or Smooth finish, and export locally with zero server uploads."
+                  "text": "Open ForgeStudio Watermark Studio in your browser, drop your image or video, confirm you own or are authorized to edit it, let the local star-mask solver detect the visible corner mark (or adjust Guided/Manual mode), choose Balanced, Optical, Textured, or Smooth finish, and export locally with zero server uploads."
                 }
               },
               {
@@ -90,10 +120,10 @@
               },
               {
                 "@type": "Question",
-                "name": "Can I use ForgeStudio on mobile or as a Chrome extension?",
+                "name": "Can I use ForgeStudio on mobile or as an Edge/Chrome extension?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. ForgeStudio installs as a standalone PWA on Android, iOS, and desktop, and includes an isolated 51.2 KB Manifest V3 Chrome extension for 1-click local image watermark cleanup and format conversion."
+                  "text": "Yes. ForgeStudio installs as a standalone PWA on Android, iOS, and desktop, and ships ForgeStudio Companion v1.3.1 live on Microsoft Edge Add-ons (plus an unpacked MV3 build on GitHub Releases) for 1-click local image watermark cleanup and format conversion."
                 }
               }
             ]
@@ -108,14 +138,16 @@
     <noscript>
       <main>
         <h1>ForgeStudio — Free Gemini Watermark Remover &amp; Local Video Editor</h1>
-        <p>100% local-first, MIT open-source creative workspace by ForgeGrow AI. Zero uploads, zero accounts, zero external network requests.</p>
+        <p>100% local-first, MIT open-source creative workspace by <a href="https://www.forgegrowai.com/">ForgeGrow AI</a>. Zero uploads, zero accounts, zero external network requests.</p>
         <ul>
-          <li><strong>Watermark Studio:</strong> Optical reverse alpha-blending for visible Gemini and Veo corner marks on media you own (never removes invisible SynthID or C2PA signals).</li>
-          <li><strong>Video Studio:</strong> Client-side WebCodecs MP4/WebM timeline editing, Spring Zoom keyframes, and ITU-R BS.1770 audio loudness normalization.</li>
-          <li><strong>Image Studio:</strong> Layered annotations, cropping, color adjustments, and lossless PNG/WebP/JPEG export.</li>
-          <li><strong>GIF Maker:</strong> Frame sequencing, timing control, and local animated GIF encoding.</li>
+          <li><a href="/gemini-watermark-remover"><strong>Gemini &amp; Veo Watermark Remover:</strong></a> Optical reverse alpha-blending for visible corner marks on media you own or are authorized to edit (never removes invisible SynthID or C2PA signals).</li>
+          <li><a href="/local-video-editor"><strong>Local Video Editor:</strong></a> Client-side WebCodecs MP4/WebM timeline editing, Spring Zoom keyframes, and ITU-R BS.1770 audio loudness normalization.</li>
+          <li><a href="/image-studio"><strong>Image Studio:</strong></a> Layered annotations, cropping, color adjustments, PII blur redaction, and verified PNG/WebP/JPEG export.</li>
+          <li><a href="/gif-maker"><strong>GIF Maker:</strong></a> Frame sequencing, timing control, and local animated GIF encoding off the main thread.</li>
+          <li><a href="/extension"><strong>ForgeStudio Companion Extension:</strong></a> Live v1.3.1 Microsoft Edge Add-on with least-privilege Manifest V3 permissions.</li>
+          <li><a href="/cli-mcp"><strong>CLI &amp; MCP Runtime:</strong></a> Local ffmpeg CLI, 10-tool stdio MCP server, and declarative recipe automation.</li>
         </ul>
-        <p>Enable JavaScript to launch ForgeStudio in your browser, or view source at <a href="https://github.com/agrahri1997/ForgeStudio">github.com/agrahri1997/ForgeStudio</a>.</p>
+        <p>Enable JavaScript to launch ForgeStudio in your browser, explore <a href="https://www.forgegrowai.com/products">ForgeGrow Products</a>, or view source at <a href="https://github.com/agrahri1997/ForgeStudio">github.com/agrahri1997/ForgeStudio</a>.</p>
       </main>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>

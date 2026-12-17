@@ -16,7 +16,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/prerender-seo.mjs",
     "build:cli": "node scripts/build-cli.mjs",
     "build:mcp": "node scripts/build-mcp.mjs",
     "build:extension": "node scripts/build-extension.js",
@@ -29,6 +29,7 @@
     "test:e2e": "node scripts/generate-fixtures.js && npm run build && npm run build:extension && playwright test",
     "test:e2e:only": "npm run build && npm run build:extension && playwright test",
     "test:size": "npm run build && node scripts/check-size.js",
+    "test:seo": "node scripts/validate-seo.mjs",
     "contrast": "node scripts/contrast-check.js",
     "fixtures": "node scripts/generate-fixtures.js",
     "icons": "node scripts/generate-icons.js",

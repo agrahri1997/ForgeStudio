@@ -744,6 +744,28 @@ export function ProjectHub() {
 
         {/* Chrome & Edge Extension (MV3) */}
         <ExtensionCard />
+
+        {/* Studio Guides & ForgeGrow Ecosystem Cross-Links */}
+        <footer
+          className="mt-6 flex flex-col gap-2 border-t pt-4 text-xs"
+          style={{ borderColor: 'var(--border)' }}
+          aria-label="ForgeStudio guides and ForgeGrow ecosystem"
+        >
+          <nav aria-label="Use-case guides" className="text-muted flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-heading font-medium">Guides:</span>
+            <a href="/gemini-watermark-remover" className="text-accent-strong underline">Gemini &amp; Veo Watermark Remover</a>
+            <a href="/local-video-editor" className="text-accent-strong underline">Local Video Editor</a>
+            <a href="/gif-maker" className="text-accent-strong underline">GIF Maker</a>
+            <a href="/image-studio" className="text-accent-strong underline">Image Studio</a>
+            <a href="/extension" className="text-accent-strong underline">Edge &amp; Chrome Extension</a>
+            <a href="/cli-mcp" className="text-accent-strong underline">CLI &amp; MCP Runtime</a>
+          </nav>
+          <nav aria-label="ForgeGrow AI links" className="text-muted flex flex-wrap items-center gap-x-3 gap-y-1">
+            <a href="https://www.forgegrowai.com/" target="_blank" rel="noopener noreferrer" className="text-accent-strong underline">ForgeGrow AI</a>
+            <a href="https://www.forgegrowai.com/products" target="_blank" rel="noopener noreferrer" className="text-accent-strong underline">ForgeGrow Products</a>
+            <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-accent-strong underline">Privacy Policy</a>
+          </nav>
+        </footer>
       </div>
 
       {/* ------------------------- Dialogs ------------------------- */}

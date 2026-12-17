@@ -28,12 +28,20 @@ export function ExtensionCard({ compact = false }: { compact?: boolean }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <a
-            href="https://github.com/agrahri1997/ForgeStudio/releases/latest"
+            href="https://microsoftedge.microsoft.com/addons/detail/jekojadjbnfkpligiiddpahkdnhfooio"
             target="_blank"
             rel="noopener noreferrer"
             className="btn btn-primary btn-sm"
           >
-            <Download size={13} aria-hidden /> Download Extension (.zip) <ExternalLink size={12} aria-hidden />
+            <Download size={13} aria-hidden /> Edge Add-ons (v1.3.1) <ExternalLink size={12} aria-hidden />
+          </a>
+          <a
+            href="https://github.com/agrahri1997/ForgeStudio/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-outline btn-sm"
+          >
+            <Download size={13} aria-hidden /> Unpacked (.zip) <ExternalLink size={12} aria-hidden />
           </a>
           <button type="button" onClick={copyExtUrl} className="btn btn-outline btn-sm">
             {copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}
@@ -47,6 +55,9 @@ export function ExtensionCard({ compact = false }: { compact?: boolean }) {
           <ShieldCheck size={12} aria-hidden className="status-success shrink-0" />
           Permissions: <code>contextMenus</code>, <code>downloads</code>, <code>storage</code> (no <code>&lt;all_urls&gt;</code>)
         </span>
+        <a href="/extension" className="text-accent-strong font-medium underline">
+          Extension overview
+        </a>
         <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-accent-strong font-medium underline">
           Privacy Policy
         </a>
