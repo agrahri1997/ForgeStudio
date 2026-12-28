@@ -4,6 +4,19 @@ All notable changes to ForgeStudio are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-29
+
+### Added
+- **Hybrid Video Watermark Engine & Dark-Star Healing (`src/engine/watermark/temporal-engine.ts`, `src/features/watermark/WatermarkStudio.tsx`):** Stage 1 per-frame presence gate + adaptive gain solver (`dark-underflow` floor guard), Stage 2 motion-aware `TemporalFramePropagator` with dilated 1px halo exclusion & scene-cut resets, Stage 3 closed-loop residual QA validator (`Clean` / `Ghost` / `Burn-in Risk` / `Residual`), and opt-in `Heal pre-burned dark stars` using negative-polarity 4-ray symmetry validation + channel-clamped darkness inverse restoration (preserving crisp text crossing the star and reverting cleanly if `burn-in-risk` persists).
+- **Polarity-Consistent Top-Hat Text ROI & Criminisi Exemplar Inpainting (`src/engine/watermark/bounded-roi.ts`, `src/engine/watermark/masked-inpaint.ts`, `src/engine/watermark/process.ts`):** Dominant foreground polarity filtering (ignores dark building/mortar seams behind bright text), 3px island safety closure, native 1:1 analysis up to `80K px`/`480px` with bounded video downscale, multi-region manual silhouette detection, raised `CRIMINISI_MAX_ACTIVE_PIXELS` (`45,000`) with honest `confidenceNote` & preview captions, and worker offload for `'patch'` mode.
+- **Lossless Zero-Copy MP4 `avcC` Header Repair (`src/engine/media/mp4-header-repair.ts`, `src/engine/media/import.ts`):** 64-bit `largesize`-aware bounded `moov`/`avcC` scanner that splices mismatched SPS profile/level headers (`avc1.640003 → avc1.64001e`) in `O(1)` via `Blob.slice` with zero re-encoding, strict `offset + boxSize <= fileSize` framing, and exact `avc1.xxxx` diagnostics.
+- **Local 2× Edge-SR Upscaler (`src/engine/render/video-upscaler.ts`, `src/features/image-editor/image-parts.tsx`, `src/features/video-editor/VideoExportDialog.tsx`, `src/features/watermark/WatermarkStudio.tsx`):** `320×320` tiled Catmull-Rom + edge-directed 2× super-resolution (`webgpu-f32 → webgl2 → cpu`) with sparse overlap-only seam blending (~80% less peak RAM at 4K/8K), explicit `7680px / 40 MP` safety cap, `dispose()` + GL shader `COMPILE_STATUS` cleanup, `verifyImageBlob()` verification on Image Studio 2× PNG downloads, and inline `Local 2× Video Upscale` (`No API key required`) inside Watermark Studio and Video Studio.
+
+### Fixed & Hardened
+- **Strict 4-Arm Sparkle Symmetry (`src/engine/watermark/star-alpha.ts`, `extensions/chrome/popup.ts`):** Eliminates false locks on 2-arm neon ridges, dark river rocks, and wood planks (`peakAlpha >= 0.14` + balanced cardinal rays), and shares `computeRingLumaStats()` (`floorLuma` + `disableRimOnDark`) consistently across web, worker, and the `52.5 KB` MV3 Chrome extension.
+- **Independent Audit P1/P2/P3 Remediation:** `burn-in-risk` revert guard on dark-star heal; lazy `originalSnap` allocation (saves +160 MB on 40 MP still images); `optical` strict `0` outside-mask guarantee; per-region `prevFrameThumbs` scene-cut map in `export.ts`; eliminated 2 redundant full-frame copies during 2× video export; fixed nested interactive button/link in `ProjectHub.tsx`; fixed `very-low` bitrate preview estimate in `VideoExportDialog.tsx`; honored selected `videoUpscaleMode` on post-clean `Upscale 2×` button; explicit escaping in `qa-certificate.ts`.
+- **Atomic `2.1.0` Version Bump:** Updated `package.json`, `package-lock.json`, `index.html`, `public/sw.js` (`forgestudio-shell-2.1.0`), `public/THIRD_PARTY_NOTICES.txt`, `THIRD_PARTY_NOTICES.md`, `extensions/chrome/manifest.json`, CLI/MCP, and `scripts/prerender-seo.mjs`. *(Kept `src/engine/watermark/inpaint-core.ts` 100% untouched.)*
+
 ## [2.0.0] - 2026-12-13
 
 ### Added

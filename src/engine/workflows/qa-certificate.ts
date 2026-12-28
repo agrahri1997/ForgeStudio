@@ -82,6 +82,9 @@ export function renderClientQaCertificateHtml(
       const audio = item.audioMetrics
         ? `${item.audioMetrics.integratedLufs.toFixed(2)} LUFS / ${item.audioMetrics.truePeakDbtp.toFixed(2)} dBTP`
         : '—'
+      const wmQaHtml = item.watermarkQa
+        ? `<div class="check-row"><span class="pill ${item.watermarkQa.passed ? 'pill-pass' : 'pill-warn'}">WM QA ${escapeHtml(String(Number(item.watermarkQa.avgScore)))}/100</span> ${escapeHtml(String(Number(item.watermarkQa.cleanFrames)))}/${escapeHtml(String(Number(item.watermarkQa.framesEvaluated)))} clean · ${escapeHtml(String(Number(item.watermarkQa.burnInRiskFrames)))} burn-in risk · ${escapeHtml(String(Number(item.watermarkQa.bypassedFrames)))} bypassed · ${escapeHtml(String(Number(item.watermarkQa.escalatedFrames)))} escalated${(item.watermarkQa.healedDarkFrames ?? 0) > 0 ? ` · ${escapeHtml(String(Number(item.watermarkQa.healedDarkFrames)))} dark-star healed` : ''} · NCC≤${escapeHtml(Number(item.watermarkQa.maxAbsResidualNcc).toFixed(2))}</div>`
+        : ''
       const outHash = item.outputSha256 ? escapeHtml(item.outputSha256) : '—'
       const itemBadge =
         item.status === 'passed' || item.status === 'resumed'
@@ -104,7 +107,7 @@ export function renderClientQaCertificateHtml(
             <div><span class="muted">IN:</span> ${escapeHtml(item.inputSha256)}</div>
             <div><span class="muted">OUT:</span> ${outHash}</div>
           </td>
-          <td>${checksHtml}</td>
+          <td>${checksHtml}${wmQaHtml}</td>
         </tr>`
     })
     .join('\n')

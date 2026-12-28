@@ -6,6 +6,8 @@ import type { ImageDoc, Layer, Adjustments } from '@/engine/projects/schema'
 import type { ImageExportFormat } from '@/engine/image/render'
 import { exportImageDoc, verifyImageBlob, UNSHARP_STRENGTH_SCALE } from '@/engine/image/render'
 import { runThreeSecondEnhancePreview, enhanceImageTiled, selectBestEnhanceBackend, type EnhancePreviewBenchmark } from '@/engine/render/webgpu-tiler'
+import { upscaleImageTiled2x, UPSCALE_OPTIONS, type VideoUpscaleMode } from '@/engine/render/video-upscaler'
+import { IMPORT_LIMITS } from '@/engine/media/import'
 import type { RawImageData } from '@/engine/watermark/inpaint-core'
 import { Button, Dialog, Slider, Select, Field, Tabs, ForgeSocialCallout } from '@/design-system/components'
 import { useAppStore } from '@/app/app-store'
@@ -69,6 +71,8 @@ export function ImageInspector({
   const [enhanceDenoise, setEnhanceDenoise] = useState(0.08)
   const [enhanceBench, setEnhanceBench] = useState<EnhancePreviewBenchmark | null>(null)
   const [enhanceBusy, setEnhanceBusy] = useState(false)
+  const [upscaleMode, setUpscaleMode] = useState<Exclude<VideoUpscaleMode, 'off'>>('fast-2x')
+  const [upscaleResult, setUpscaleResult] = useState<{ blob: Blob; width: number; height: number; backend: string } | null>(null)
   const tab = controlledTab ?? internalTab
   const setTab = onTabChange ?? setInternalTab
   const layers = doc?.layers ?? []
@@ -154,9 +158,18 @@ export function ImageInspector({
               </Button>
 
               <div className="border-edge mt-4 space-y-2 rounded-lg border p-2.5">
-                <p className="section-title">WebGPU / WebGL2 Sharpen &amp; Denoise</p>
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <p className="section-title">Local GPU Upscale &amp; Enhance</p>
+                  <span
+                    data-testid="image-upscale-no-key-badge"
+                    className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                    style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
+                  >
+                    No API key · 0 uploads
+                  </span>
+                </div>
                 <p className="hint">
-                  Adaptive tiled WGSL compute sharpen &amp; denoise with automatic WebGL2 / CPU device-loss fallback.
+                  100% local WGSL compute sharpen, denoise &amp; 2× upscale with automatic WebGL2 / CPU fallback.
                 </p>
                 <Field label={`Detail strength (${Math.round(enhanceStrength * 100)}%)`}>
                   <Slider ariaLabel="Enhance detail strength" min={0} max={1} step={0.05} value={enhanceStrength} disabled={!controlsEnabled} onValueChange={setEnhanceStrength} />
@@ -242,6 +255,85 @@ export function ImageInspector({
                     </Button>
                   </div>
                 ) : null}
+
+                <div className="border-edge space-y-2 border-t pt-2.5">
+                  <Field label="2× Image Upscale (WGSL / WebGL2 / CPU)">
+                    <Select<Exclude<VideoUpscaleMode, 'off'>>
+                      value={upscaleMode}
+                      onValueChange={(v) => {
+                        setUpscaleMode(v)
+                        setUpscaleResult(null)
+                      }}
+                      ariaLabel="Image 2x upscale mode"
+                      options={UPSCALE_OPTIONS.filter((o) => o.value !== 'off').map((o) => ({
+                        value: o.value as Exclude<VideoUpscaleMode, 'off'>,
+                        label: o.label,
+                      }))}
+                    />
+                  </Field>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button
+                      variant="secondary"
+                      small
+                      disabled={!controlsEnabled || enhanceBusy || !sourceRawProvider}
+                      onClick={() => {
+                        const raw = sourceRawProvider?.()
+                        if (!raw) return
+                        const dstW = raw.width * 2
+                        const dstH = raw.height * 2
+                        if (dstW > IMPORT_LIMITS.imageMaxSide || dstH > IMPORT_LIMITS.imageMaxSide || dstW * dstH > IMPORT_LIMITS.imageMaxPixels) {
+                          toast('warning', `2× output (${dstW}×${dstH}) exceeds ${IMPORT_LIMITS.imageMaxSide}px / 40 MP safety cap. Crop or resize down first.`)
+                          return
+                        }
+                        setEnhanceBusy(true)
+                        void (async () => {
+                          try {
+                            const res = await upscaleImageTiled2x(raw, { mode: upscaleMode })
+                            const c = document.createElement('canvas')
+                            c.width = res.imageData.width
+                            c.height = res.imageData.height
+                            const cctx = c.getContext('2d')
+                            if (!cctx) throw new Error('Canvas unavailable')
+                            cctx.putImageData(
+                              new ImageData(new Uint8ClampedArray(res.imageData.data), res.imageData.width, res.imageData.height),
+                              0,
+                              0,
+                            )
+                            const blob = await new Promise<Blob | null>((resolve) => c.toBlob((b) => resolve(b), 'image/png'))
+                            if (!blob) throw new Error('PNG encoding failed')
+                            const verified = await verifyImageBlob(blob)
+                            if (!verified.ok || verified.width !== res.imageData.width || verified.height !== res.imageData.height) {
+                              throw new Error('2× PNG verification failed: decoded output did not match target dimensions.')
+                            }
+                            setUpscaleResult({ blob, width: res.imageData.width, height: res.imageData.height, backend: `${res.backendUsed}/${res.engineLabel}` })
+                            onEnhancedPreview?.(res.imageData, `2× ${res.backendUsed} (${res.elapsedMs}ms)`)
+                            toast('success', `Upscaled to ${res.imageData.width}×${res.imageData.height} via ${res.backendUsed} (0 uploads).`)
+                          } catch (err) {
+                            toast('error', err instanceof Error ? err.message : '2× upscale failed')
+                          } finally {
+                            setEnhanceBusy(false)
+                          }
+                        })()
+                      }}
+                    >
+                      Run 2× Upscale
+                    </Button>
+                    {upscaleResult ? (
+                      <Button
+                        variant="primary"
+                        small
+                        onClick={() => downloadBlob(upscaleResult.blob, `forgestudio-upscaled-${upscaleResult.width}x${upscaleResult.height}.png`)}
+                      >
+                        Download 2× PNG
+                      </Button>
+                    ) : null}
+                  </div>
+                  {upscaleResult ? (
+                    <p className="text-muted font-mono text-[11px]" data-testid="image-upscale-readout">
+                      {upscaleResult.width}×{upscaleResult.height} · {upscaleResult.backend} · {formatBytes(upscaleResult.blob.size)}
+                    </p>
+                  ) : null}
+                </div>
               </div>
             </div>
           ) : (

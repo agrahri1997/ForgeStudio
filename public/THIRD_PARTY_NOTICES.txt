@@ -1,4 +1,4 @@
-FORGESTUDIO 2.0.0 — THIRD-PARTY OPEN-SOURCE NOTICES
+FORGESTUDIO 2.1.0 — THIRD-PARTY OPEN-SOURCE NOTICES
 ==================================================
 
 ForgeStudio first-party code is licensed under the MIT License
@@ -86,3 +86,25 @@ SOFTWARE.
 4. Zero-Clause BSD Runtime Component
 ------------------------------------------------------------------------
 - tslib (2.9.1) — Copyright (c) Microsoft Corporation (0BSD)
+
+------------------------------------------------------------------------
+5. Clean-Room Algorithm & Optional Local Model Architecture Notices
+------------------------------------------------------------------------
+No neural model weights are bundled in ForgeStudio. Optional manifests in
+src/engine/models/registry.ts are commit-pinned and SHA-256 verified:
+
+- Real-ESRGAN Compact Architecture (realesr-animevideov3 /
+  realesr-general-x4v3) — BSD-3-Clause License
+  Copyright (c) 2021, Xintao Wang (https://github.com/xinntao/Real-ESRGAN)
+  Clean-room WGSL layer shader implemented in src/engine/render/video-upscaler.ts.
+
+- Edge-Directed Super-Resolution Concepts — MIT License
+  Inspired by clean-room directional push/edge sharpening techniques such as
+  Anime4K (Copyright (c) 2019-2021 bloc97). Original clean-room WGSL/CPU
+  implementation authored by ForgeGrow AI under the MIT License.
+
+- MI-GAN Pipeline v2 (migan-inpaint-v2-onnx) — MIT License (Optional Manifest)
+  Copyright (c) 2023 Picsart AI Research (ICCV 2023)
+  https://github.com/Picsart-AI-Research/MI-GAN
+  Commit-pinned ONNX manifest registered in src/engine/models/registry.ts; zero
+  model weights are bundled. Classical Criminisi + Optical remain default.

@@ -137,11 +137,15 @@ test('watermark cleanup: authorization gate → preset region → clean → resu
   await page.getByRole('button', { name: /Watermark Studio/i }).first().click()
   await uploadFiles(page, [{ name: 'marked.png', type: 'image/png', buffer: fixture('watermarked-800x600.png') }])
   await expect(page.getByText('Imported 1 file')).toBeVisible({ timeout: 20_000 })
-  // Add the Gemini image preset region
+  // Guided preset stays in precision Guided mode (never downgrades to blurry manual box)
   await page.getByRole('button', { name: /Gemini image mark/i }).click()
+  await expect(page.getByRole('button', { name: /Gemini image mark/i })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: /^Guided$/i })).toHaveAttribute('aria-pressed', 'true')
+  // Switch to a Manual region for the synthetic diamond-mark fixture (closed-area precision default)
+  await page.getByRole('button', { name: /Manual region/i }).click()
   await expect(page.getByText(/Region 1/i).first()).toBeVisible()
   await page.getByRole('button', { name: /Region 1/i }).first().click()
-  await expect(page.getByText('X 89.0%')).toBeVisible()
+  await expect(page.getByText('X 35.0%')).toBeVisible()
   // Clean triggers the authorization gate first
   await page.getByRole('button', { name: /^Clean images$/i }).first().click()
   await page.getByRole('button', { name: /I have the rights/i }).click()
@@ -162,7 +166,7 @@ test('watermark: without authorization, cleanup is blocked', async ({ page }) =>
   await page.getByRole('button', { name: /Watermark Studio/i }).first().click()
   await uploadFiles(page, [{ name: 'marked.png', type: 'image/png', buffer: fixture('watermarked-800x600.png') }])
   await expect(page.getByText('Imported 1 file')).toBeVisible({ timeout: 20_000 })
-  await page.getByRole('button', { name: /Gemini image mark/i }).click()
+  await page.getByRole('button', { name: /Manual region/i }).click()
   await page.getByRole('button', { name: /^Clean images$/i }).first().click()
   // The gate dialog appears; cancelling leaves everything untouched
   await page.getByRole('button', { name: 'Cancel' }).last().click()
@@ -209,7 +213,7 @@ test('watermark: large image (12.6 MP) is inpainted OFF the UI thread', async ({
   await page.getByRole('button', { name: /Watermark Studio/i }).first().click()
   await uploadFiles(page, [{ name: 'marked-big.png', type: 'image/png', buffer: fixture('watermarked-4096x3072.png') }])
   await expect(page.getByText('Imported 1 file').first()).toBeVisible({ timeout: 60_000 })
-  await page.getByRole('button', { name: /Gemini image mark/i }).click()
+  await page.getByRole('button', { name: /Manual region/i }).click()
   // Instrument rAF gaps BEFORE starting the batch.
   await page.evaluate(() => {
     const w = window as unknown as { __rafGaps?: number[] }
@@ -295,6 +299,8 @@ test('watermark video cleanup: renders first frame and exports cleaned video (We
   await expect(page.getByText('Imported 1 file')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('First frame with regions')).toBeVisible({ timeout: 15_000 })
   await page.getByRole('button', { name: /Veo video mark/i }).click()
+  await expect(page.getByRole('button', { name: /Veo video mark/i })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: /Manual region/i }).click()
   await page.getByRole('button', { name: /^Clean video$/i }).click()
   await page.getByRole('button', { name: /I have the rights/i }).click()
   const exportDialog = page.getByRole('dialog')

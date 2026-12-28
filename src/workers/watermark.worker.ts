@@ -5,7 +5,9 @@
  * Message schema validated on both ends (see worker-protocol.ts).
  */
 import { inpaintRegions, type InpaintRegion, type RawImageData } from '@/engine/watermark/inpaint-core'
-import { detectImageSparkle, calibrateVideoSparkle, removeWithAlphaMap } from '@/engine/watermark/star-alpha'
+import { detectImageSparkle, calibrateVideoSparkle, removeWithAlphaMap, computeRingLumaStats } from '@/engine/watermark/star-alpha'
+import { detectBoundedRoiWatermark } from '@/engine/watermark/bounded-roi'
+import { inpaintMaskedRegion } from '@/engine/watermark/masked-inpaint'
 import type { InpaintMethod } from '@/engine/watermark/types'
 import type { WatermarkWorkerRequest, WatermarkWorkerResponse } from '@/engine/watermark/worker-protocol'
 
@@ -45,9 +47,31 @@ self.onmessage = (ev: MessageEvent<WatermarkWorkerRequest>) => {
     }
 
     if (msg.type === 'detect-star') {
-      const result = detectImageSparkle({ data: msg.pixels, width: msg.width, height: msg.height }, msg.corner)
+      const result = detectImageSparkle(
+        { data: msg.pixels, width: msg.width, height: msg.height },
+        msg.corner,
+        msg.presetHint,
+        msg.relaxedGuided,
+      )
       const transfer: Transferable[] = result.mask ? [result.mask.alpha.buffer] : []
       const response: WatermarkWorkerResponse = { type: 'detect-star:done', id: msg.id, result }
+      sw.postMessage(response, transfer)
+      return
+    }
+
+    if (msg.type === 'detect-bounded-roi') {
+      const result = detectBoundedRoiWatermark(
+        { data: msg.pixels, width: msg.width, height: msg.height },
+        msg.region,
+        {
+          markTypeHint: msg.markTypeHint,
+          videoFrames: msg.extraFrames?.map((data) => ({ data, width: msg.width, height: msg.height })),
+        },
+      )
+      const transfer: Transferable[] = []
+      if (result.mask) transfer.push(result.mask.alpha.buffer)
+      if (result.binaryMask) transfer.push(result.binaryMask.buffer)
+      const response: WatermarkWorkerResponse = { type: 'detect-bounded-roi:done', id: msg.id, result }
       sw.postMessage(response, transfer)
       return
     }
@@ -59,6 +83,8 @@ self.onmessage = (ev: MessageEvent<WatermarkWorkerRequest>) => {
         roiOffsetY: msg.roiOffsetY,
         fullWidth: msg.fullWidth,
         fullHeight: msg.fullHeight,
+        corner: msg.corner,
+        presetHint: msg.presetHint,
       })
       const transfer: Transferable[] = result.mask ? [result.mask.alpha.buffer] : []
       const response: WatermarkWorkerResponse = { type: 'calibrate-video-star:done', id: msg.id, result }
@@ -69,7 +95,30 @@ self.onmessage = (ev: MessageEvent<WatermarkWorkerRequest>) => {
     if (msg.type === 'clean-star') {
       const t0 = performance.now()
       const image: RawImageData = { data: msg.pixels, width: msg.width, height: msg.height }
-      removeWithAlphaMap(image, msg.mask, msg.strength, msg.finish)
+      const ring = computeRingLumaStats(image, msg.mask, msg.strength)
+      removeWithAlphaMap(image, msg.mask, msg.strength, msg.finish, {
+        ringFloorLuma: ring.floorLuma,
+        disableRimOnDark: ring.isDarkScene,
+      })
+      if (msg.extraRegions.length > 0) {
+        inpaintRegions(image, mapPixelRegions(msg.extraRegions, msg.width, msg.height), msg.method)
+      }
+      const response: WatermarkWorkerResponse = {
+        type: 'inpaint:done',
+        id: msg.id,
+        width: msg.width,
+        height: msg.height,
+        pixels: msg.pixels,
+        elapsedMs: performance.now() - t0,
+      }
+      sw.postMessage(response, [msg.pixels.buffer])
+      return
+    }
+
+    if (msg.type === 'clean-masked-roi') {
+      const t0 = performance.now()
+      const image: RawImageData = { data: msg.pixels, width: msg.width, height: msg.height }
+      inpaintMaskedRegion(image, msg.roiX, msg.roiY, msg.roiW, msg.roiH, msg.binaryMask, msg.method)
       if (msg.extraRegions.length > 0) {
         inpaintRegions(image, mapPixelRegions(msg.extraRegions, msg.width, msg.height), msg.method)
       }

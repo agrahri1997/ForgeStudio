@@ -396,14 +396,15 @@ export function MobileBottomSheet({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/45" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-[2px]" />
         <DialogPrimitive.Content
-          className="border-edge glass-dock fixed inset-x-0 bottom-0 z-50 flex max-h-[75dvh] flex-col rounded-t-xl border-t shadow-lg outline-none"
+          className="border-edge fixed inset-x-0 bottom-0 z-[70] flex max-h-[82dvh] flex-col rounded-t-xl border-t shadow-2xl outline-none"
+          style={{ background: 'var(--surface)', color: 'var(--foreground)', isolation: 'isolate' }}
         >
-          <div className="flex justify-center pt-2.5 pb-1" aria-hidden>
+          <div className="flex shrink-0 justify-center pt-2.5 pb-1" aria-hidden>
             <span className="h-1 w-10 rounded-full" style={{ background: 'var(--border-strong)' }} />
           </div>
-          <div className="border-edge flex items-center justify-between border-b px-4 pb-2.5">
+          <div className="border-edge flex shrink-0 items-center justify-between border-b px-4 pb-2.5">
             <DialogPrimitive.Title className="text-heading text-sm font-semibold">
               {title}
             </DialogPrimitive.Title>
@@ -413,7 +414,10 @@ export function MobileBottomSheet({
               </Button>
             </DialogPrimitive.Close>
           </div>
-          <div className="safe-bottom min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4">
+          <div
+            className="safe-bottom min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-6"
+            style={{ background: 'var(--surface)' }}
+          >
             {children}
           </div>
         </DialogPrimitive.Content>

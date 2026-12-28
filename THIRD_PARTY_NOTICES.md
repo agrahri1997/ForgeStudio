@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-ForgeStudio (`1.0.1`) is authored by **ForgeGrow AI** under the [MIT License](LICENSE). It incorporates third-party open-source packages whose copyright notices and license obligations are documented below and also distributed in built releases at [`public/THIRD_PARTY_NOTICES.txt`](public/THIRD_PARTY_NOTICES.txt).
+ForgeStudio (`2.1.0`) is authored by **ForgeGrow AI** under the [MIT License](LICENSE). It incorporates third-party open-source packages whose copyright notices and license obligations are documented below and also distributed in built releases at [`public/THIRD_PARTY_NOTICES.txt`](public/THIRD_PARTY_NOTICES.txt).
 
 Complete license compliance analysis across all 317 lockfile packages is maintained in [`docs/research/LICENSE_AUDIT.md`](docs/research/LICENSE_AUDIT.md).
 
@@ -85,6 +85,24 @@ OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ## Development, Build & Test Dependencies (`devDependencies`)
 
 Development-only packages in `package-lock.json` are used solely for build, lint, typechecking, and test automation and are **not** bundled into runtime output (`dist/`). All 255 dev / devOptional packages carry verified permissive or build-tool licenses (`MIT`: 195, `Apache-2.0`: 20 incl. `typescript` and `@playwright/*`, `MPL-2.0`: 12 [`lightningcss` + optional binaries], `ISC`: 11, `BSD-2-Clause`: 8, `BlueOak-1.0.0`: 4, `BSD-3-Clause`: 3, `0BSD`: 1 [`tslib@2.8.1`], `CC-BY-4.0`: 1 [`caniuse-lite@1.0.30001832`]).
+
+## Clean-Room Algorithm & Optional Local Model Notices
+
+ForgeStudio `2.1.0` includes zero bundled neural model weights. Optional local models listed in `src/engine/models/registry.ts` are fetched only on explicit user opt-in and verified by SHA-256 checksum inside OPFS:
+
+### 5. Real-ESRGAN Compact Architecture (`realesr-animevideov3`, `realesr-general-x4v3`) — **BSD-3-Clause**
+- Copyright (c) 2021, Xintao Wang (xinntao/Real-ESRGAN)
+- Upstream repository: <https://github.com/xinntao/Real-ESRGAN>
+- `REALESR_COMPACT_LAYER_WGSL` in `src/engine/render/video-upscaler.ts` is a clean-room WGSL implementation of compact 3×3 convolution + LeakyReLU residual layers compatible with BSD-3-Clause `SRVGGNetCompact` architectures. Optional ONNX weight manifests are commit-pinned and SHA-256 verified before local use.
+
+### 6. Edge-Directed Super-Resolution Concepts — **MIT**
+- Inspired by clean-room gradient-directed upscaling techniques such as Anime4K (Copyright (c) 2019-2021 bloc97, MIT License).
+- `EDGE_DIRECTED_2X_WGSL` and `cpuEdgeDirected2xBackend` in `src/engine/render/video-upscaler.ts` are original clean-room implementations authored under ForgeStudio's MIT license.
+
+### 7. MI-GAN (`migan-inpaint-v2-onnx`) — **MIT** (Optional OPFS Manifest Only)
+- Copyright (c) 2023 Picsart AI Research (`Picsart-AI-Research/MI-GAN`, ICCV 2023, MIT License).
+- Upstream repository: <https://github.com/Picsart-AI-Research/MI-GAN>
+- Commit-pinned ONNX manifest (`CardAnvilModels/MI-GAN-ONNX` @ `9c2a4615bb12ab02b90f13cd5ea2db14bf5bc9d2`, `28,079,181 B`, SHA-256 verified) registered in `src/engine/models/registry.ts`; zero weights bundled in ForgeStudio. Classical Criminisi exemplar filling and reverse optical alpha remain the instant zero-download default.
 
 ## First-Party Assets
 

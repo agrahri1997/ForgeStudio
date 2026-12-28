@@ -6,6 +6,7 @@
 import {
   detectImageSparkle,
   removeWithAlphaMap,
+  computeRingLumaStats,
   type StarAlphaMask,
   type StarFinishMode,
 } from '../../src/engine/watermark/star-alpha'
@@ -131,7 +132,11 @@ function recomputeCleaned(): void {
   const copy = new Uint8ClampedArray(originalImg.data)
   cleanedImg = { width: originalImg.width, height: originalImg.height, data: copy }
   if (det.mask) {
-    removeWithAlphaMap(cleanedImg, det.mask, 1, finish)
+    const ring = computeRingLumaStats(cleanedImg, det.mask, 1)
+    removeWithAlphaMap(cleanedImg, det.mask, 1, finish, {
+      ringFloorLuma: ring.floorLuma,
+      disableRimOnDark: ring.isDarkScene,
+    })
     statusText.textContent = `Sparkle detected (${Math.round(det.mask.confidence * 100)}%) · ${finish}`
   } else {
     statusText.textContent = 'No corner sparkle detected — pixels unchanged'

@@ -3,7 +3,7 @@
  * Strictly same-origin (zero external requests) and version-scoped so a new
  * deploy evicts stale bundles automatically before clients load newer schemas.
  */
-const CACHE = 'forgestudio-shell-2.0.0'
+const CACHE = 'forgestudio-shell-2.1.0'
 const PRECACHE = [
   '/',
   '/index.html',

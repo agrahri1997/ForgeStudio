@@ -14,10 +14,24 @@ import {
   detectImageSparkle,
   calibrateVideoSparkle,
   removeWithAlphaMap,
+  computeRingLumaStats,
   type StarAlphaMask,
   type SparkleDetectionResult,
   type StarFinishMode,
+  type WatermarkPresetHint,
 } from './star-alpha'
+import {
+  cleanFrameWithHybridPipeline,
+  validateCleanedRoi,
+  type ResidualQaResult,
+} from './temporal-engine'
+import {
+  detectBoundedRoiWatermark,
+  type BoundedRoiDetectionResult,
+  type BoundedMarkTypeHint,
+  type NormalizedBox,
+} from './bounded-roi'
+import { inpaintMaskedRegion, CRIMINISI_MAX_ACTIVE_PIXELS } from './masked-inpaint'
 import type { InpaintMethod } from './types'
 import type { WatermarkRegion } from '@/engine/projects/schema'
 import { throwIfCancelled, type CancelToken } from '@/shared/utils'
@@ -48,6 +62,14 @@ export interface ImageCleanupOptions {
   starFinish?: StarFinishMode
   /** When true, auto-detect each image's own corner sparkle if no manual regions override it. */
   autoDetectStar?: boolean
+  /** When false (default), manual regions isolate the exact mark silhouette inside the box. */
+  manualFullBox?: boolean
+  /** Optional manual mark type hint ('auto' | 'text-logo' | 'corner-sparkle'). */
+  markTypeHint?: BoundedMarkTypeHint
+  /** Optional corner hint for guided/preset detection. */
+  corner?: 'bottom-right' | 'bottom-left' | 'auto'
+  /** Optional preset hint for guided detection. */
+  presetHint?: WatermarkPresetHint
   onProgress?: (ratio: number, detail: string) => void
 }
 
@@ -172,6 +194,41 @@ async function cleanStarViaWorker(
   return res.pixels
 }
 
+async function cleanMaskedRoiViaWorker(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  roiX: number,
+  roiY: number,
+  roiW: number,
+  roiH: number,
+  binaryMask: Uint8Array,
+  extraRegions: WatermarkRegion[],
+  method: InpaintMethod,
+): Promise<Uint8ClampedArray> {
+  const id = `mroi_${jobSeq++}`
+  const maskCopy = new Uint8Array(binaryMask)
+  const res = await runWorkerRequest(
+    {
+      type: 'clean-masked-roi',
+      id,
+      width,
+      height,
+      pixels,
+      roiX,
+      roiY,
+      roiW,
+      roiH,
+      binaryMask: maskCopy,
+      extraRegions,
+      method,
+    },
+    [pixels.buffer, maskCopy.buffer],
+  )
+  if (res.type !== 'inpaint:done') throw new Error('Unexpected worker response')
+  return res.pixels
+}
+
 /* --------------------- Optical sparkle detection helpers -------------------- */
 
 /** Detect a corner sparkle off the main thread when available, falling back synchronously. */
@@ -179,6 +236,8 @@ export async function detectImageSparkleOffscreen(
   source: ImageBitmap,
   cancelToken?: CancelToken,
   corner: 'bottom-right' | 'bottom-left' | 'auto' = 'auto',
+  presetHint?: WatermarkPresetHint,
+  relaxedGuided = false,
 ): Promise<{ detection: SparkleDetectionResult; route: 'worker' | 'main' }> {
   throwIfCancelled(cancelToken)
   const width = source.width
@@ -196,7 +255,10 @@ export async function detectImageSparkleOffscreen(
     try {
       const id = `det_${jobSeq++}`
       const copy = new Uint8ClampedArray(imageData.data)
-      const res = await runWorkerRequest({ type: 'detect-star', id, width, height, pixels: copy, corner }, [copy.buffer])
+      const res = await runWorkerRequest(
+        { type: 'detect-star', id, width, height, pixels: copy, corner, presetHint, relaxedGuided },
+        [copy.buffer],
+      )
       throwIfCancelled(cancelToken)
       if (res.type === 'detect-star:done') return { detection: res.result, route: 'worker' }
     } catch (err) {
@@ -204,15 +266,63 @@ export async function detectImageSparkleOffscreen(
     }
   }
   return {
-    detection: detectImageSparkle({ data: imageData.data, width, height }, corner),
+    detection: detectImageSparkle({ data: imageData.data, width, height }, corner, presetHint, relaxedGuided),
     route: 'main',
   }
 }
 
 /**
- * Sample evenly spaced bottom-right corner ROIs (`~28% x 28%`) from a video file
- * using mediabunny `CanvasSink`, keeping peak RAM flat (`< 6 MB` total) and
- * calibrating the static corner sparkle in the Web Worker.
+ * Closed-area precision watermark silhouette detection (`Manual` mode) off-thread
+ * with synchronous fallback. Works on both images and sampled video frames.
+ */
+export async function detectBoundedRoiOffscreen(
+  source: ImageBitmap,
+  region: NormalizedBox,
+  cancelToken?: CancelToken,
+  markTypeHint?: BoundedMarkTypeHint,
+): Promise<{ detection: BoundedRoiDetectionResult; route: 'worker' | 'main' }> {
+  throwIfCancelled(cancelToken)
+  const width = source.width
+  const height = source.height
+  const canvas =
+    typeof OffscreenCanvas !== 'undefined'
+      ? new OffscreenCanvas(width, height)
+      : Object.assign(document.createElement('canvas'), { width, height })
+  const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | null
+  if (!ctx) {
+    return {
+      detection: { detected: false, mask: null, isOpaque: false, coverageRatio: 0, reason: 'Canvas unavailable' },
+      route: 'main',
+    }
+  }
+  ctx.drawImage(source, 0, 0)
+  const imageData = ctx.getImageData(0, 0, width, height)
+  const w = getWorker()
+  if (w && width * height > 250_000) {
+    try {
+      const id = `broi_${jobSeq++}`
+      const copy = new Uint8ClampedArray(imageData.data)
+      const res = await runWorkerRequest(
+        { type: 'detect-bounded-roi', id, width, height, pixels: copy, region, markTypeHint },
+        [copy.buffer],
+      )
+      throwIfCancelled(cancelToken)
+      if (res.type === 'detect-bounded-roi:done') return { detection: res.result, route: 'worker' }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'CancelledError') throw err
+    }
+  }
+  return {
+    detection: detectBoundedRoiWatermark({ data: imageData.data, width, height }, region, { markTypeHint }),
+    route: 'main',
+  }
+}
+
+/**
+ * Sample evenly spaced corner ROIs (`~28% x 28%`) from a video file using
+ * mediabunny `CanvasSink`, scanning BOTH `bottom-right` and `bottom-left`
+ * corners when `corner === 'auto'`, and calibrating the static sparkle with
+ * temporal median empirical alpha in the Web Worker.
  */
 export async function detectVideoSparkleOffscreen(
   videoBlob: Blob,
@@ -220,20 +330,29 @@ export async function detectVideoSparkleOffscreen(
   width: number,
   height: number,
   cancelToken?: CancelToken,
-  corner: 'bottom-right' | 'bottom-left' = 'bottom-right',
+  corner: 'bottom-right' | 'bottom-left' | 'auto' = 'auto',
+  presetHint?: WatermarkPresetHint,
 ): Promise<{ detection: SparkleDetectionResult; route: 'worker' | 'main' }> {
   throwIfCancelled(cancelToken)
   const roiW = Math.min(width, Math.max(48, Math.ceil(width * 0.28)) & ~1)
   const roiH = Math.min(height, Math.max(48, Math.ceil(height * 0.28)) & ~1)
-  const roiX = corner === 'bottom-right' ? Math.max(0, (width - roiW) & ~1) : 0
   const roiY = Math.max(0, (height - roiH) & ~1)
   const dur = Math.max(0.2, durationSec || 5)
-  const sampleCount = 10
+  const sampleCount = 12
   const timestamps = Array.from({ length: sampleCount }, (_, i) =>
     Math.min(Math.max(0.05, (dur * (i + 0.5)) / sampleCount), Math.max(0.05, dur - 0.05)),
   )
 
-  const frames: Uint8ClampedArray[] = []
+  const cornersToScan: readonly ('bottom-right' | 'bottom-left')[] =
+    corner === 'bottom-right' || corner === 'bottom-left'
+      ? [corner]
+      : presetHint === 'bottom-left'
+        ? ['bottom-left']
+        : ['bottom-right', 'bottom-left']
+
+  const cornerBuffers = new Map<'bottom-right' | 'bottom-left', Uint8ClampedArray[]>()
+  for (const c of cornersToScan) cornerBuffers.set(c, [])
+
   const cornerCanvas =
     typeof OffscreenCanvas !== 'undefined'
       ? new OffscreenCanvas(roiW, roiH)
@@ -259,10 +378,13 @@ export async function detectVideoSparkleOffscreen(
       for await (const wrapped of sink.canvasesAtTimestamps(timestamps)) {
         throwIfCancelled(cancelToken)
         if (!wrapped?.canvas) continue
-        cornerCtx.clearRect(0, 0, roiW, roiH)
-        cornerCtx.drawImage(wrapped.canvas, roiX, roiY, roiW, roiH, 0, 0, roiW, roiH)
-        const id = cornerCtx.getImageData(0, 0, roiW, roiH)
-        frames.push(new Uint8ClampedArray(id.data))
+        for (const c of cornersToScan) {
+          const roiX = c === 'bottom-right' ? Math.max(0, (width - roiW) & ~1) : 0
+          cornerCtx.clearRect(0, 0, roiW, roiH)
+          cornerCtx.drawImage(wrapped.canvas, roiX, roiY, roiW, roiH, 0, 0, roiW, roiH)
+          const id = cornerCtx.getImageData(0, 0, roiW, roiH)
+          cornerBuffers.get(c)!.push(new Uint8ClampedArray(id.data))
+        }
       }
     }
   } catch (err) {
@@ -275,50 +397,72 @@ export async function detectVideoSparkleOffscreen(
     }
   }
 
-  if (frames.length === 0) {
-    return {
-      detection: { detected: false, mask: null, elapsedMs: 0, reason: 'Could not sample video frames for detection.' },
-      route: 'main',
-    }
-  }
-
-  const w = getWorker()
-  if (w) {
-    try {
-      const id = `cal_${jobSeq++}`
-      const transfers = frames.map((f) => f.buffer)
-      const res = await runWorkerRequest(
-        {
-          type: 'calibrate-video-star',
-          id,
-          fullWidth: width,
-          fullHeight: height,
-          roiOffsetX: roiX,
-          roiOffsetY: roiY,
-          frameWidth: roiW,
-          frameHeight: roiH,
-          frames,
-        },
-        transfers,
-      )
-      throwIfCancelled(cancelToken)
-      if (res.type === 'calibrate-video-star:done') return { detection: res.result, route: 'worker' }
-    } catch (err) {
-      if (err instanceof Error && err.name === 'CancelledError') throw err
-    }
-  }
-
-  // Fallback synchronous calibration using cloned buffers if worker failed before detaching
-  return {
-    detection: calibrateVideoSparkle({
-      frames: frames.map((data) => ({ data, width: roiW, height: roiH })),
-      roiOffsetX: roiX,
-      roiOffsetY: roiY,
-      fullWidth: width,
-      fullHeight: height,
-    }),
+  let best: { detection: SparkleDetectionResult; route: 'worker' | 'main' } = {
+    detection: { detected: false, mask: null, elapsedMs: 0, reason: 'No static corner sparkle detected across video samples.' },
     route: 'main',
   }
+
+  for (const c of cornersToScan) {
+    const frames = cornerBuffers.get(c) ?? []
+    if (frames.length === 0) continue
+    const roiX = c === 'bottom-right' ? Math.max(0, (width - roiW) & ~1) : 0
+    const w = getWorker()
+    let cur: { detection: SparkleDetectionResult; route: 'worker' | 'main' } | null = null
+    if (w) {
+      try {
+        const id = `cal_${jobSeq++}`
+        const transfers = frames.map((f) => f.buffer)
+        const res = await runWorkerRequest(
+          {
+            type: 'calibrate-video-star',
+            id,
+            fullWidth: width,
+            fullHeight: height,
+            roiOffsetX: roiX,
+            roiOffsetY: roiY,
+            frameWidth: roiW,
+            frameHeight: roiH,
+            frames,
+            corner: c,
+            presetHint,
+          },
+          transfers,
+        )
+        throwIfCancelled(cancelToken)
+        if (res.type === 'calibrate-video-star:done') {
+          cur = { detection: res.result, route: 'worker' }
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === 'CancelledError') throw err
+      }
+    }
+    if (!cur) {
+      cur = {
+        detection: calibrateVideoSparkle({
+          frames: frames.map((data) => ({ data, width: roiW, height: roiH })),
+          roiOffsetX: roiX,
+          roiOffsetY: roiY,
+          fullWidth: width,
+          fullHeight: height,
+          corner: c,
+          presetHint,
+        }),
+        route: 'main',
+      }
+    }
+    if (
+      cur.detection.detected &&
+      (!best.detection.detected ||
+        (cur.detection.mask?.confidence ?? 0) > (best.detection.mask?.confidence ?? 0))
+    ) {
+      best = cur
+      // High-confidence hit in bottom-right -> return immediately
+      if (corner === 'auto' && c === 'bottom-right' && (cur.detection.mask?.confidence ?? 0) >= 0.85) {
+        return best
+      }
+    }
+  }
+  return best
 }
 
 /* -------------------------------- Batch path -------------------------------- */
@@ -346,17 +490,46 @@ export async function processImage(
 
     let activeMask = options.starMask ?? null
     if (!activeMask && options.autoDetectStar) {
-      const det = await detectImageSparkleOffscreen(bitmap, options.cancelToken)
+      const det = await detectImageSparkleOffscreen(bitmap, options.cancelToken, options.corner ?? 'auto', options.presetHint)
       if (det.detection.detected && det.detection.mask) activeMask = det.detection.mask
     }
     const strength = options.starStrength ?? 1
+    let manualSilhouetteMask: StarAlphaMask | null = null
+    let manualBinaryMask: Uint8Array | null = null
+    let manualMarkKind: BoundedRoiDetectionResult['markKind']
+    if (!activeMask && options.regions.length > 0 && !options.manualFullBox) {
+      const firstReg = options.regions[0]!
+      const detRoi = await detectBoundedRoiOffscreen(
+        bitmap,
+        { x: firstReg.x, y: firstReg.y, w: firstReg.w, h: firstReg.h },
+        options.cancelToken,
+        options.markTypeHint,
+      )
+      if (detRoi.detection.detected && detRoi.detection.mask) {
+        manualSilhouetteMask = detRoi.detection.mask
+        manualBinaryMask = detRoi.detection.binaryMask ?? null
+        manualMarkKind = detRoi.detection.markKind
+      }
+    }
+    const useMaskedTextInpaint =
+      !activeMask && !!manualSilhouetteMask && !!manualBinaryMask && manualMarkKind !== 'star-alpha'
+    const effectiveMask = useMaskedTextInpaint ? null : activeMask ?? manualSilhouetteMask
+    const primaryActiveCount = manualBinaryMask
+      ? manualBinaryMask.reduce((acc, v) => acc + (v > 0 ? 1 : 0), 0)
+      : 0
+    const primaryUsedCriminisi =
+      useMaskedTextInpaint && options.method === 'patch' && primaryActiveCount <= CRIMINISI_MAX_ACTIVE_PIXELS
 
     const first = options.regions[0]
-    let confidence = activeMask ? activeMask.confidence : 0.5
+    let confidence = activeMask ? activeMask.confidence : manualSilhouetteMask ? manualSilhouetteMask.confidence : 0.5
     let confidenceNote = activeMask
       ? `Optical reverse alpha (${Math.round(activeMask.confidence * 100)}% fit, zero smear outside star silhouette).`
-      : ''
-    if (!activeMask && first) {
+      : useMaskedTextInpaint
+        ? `Text/logo mask · ${primaryUsedCriminisi ? 'Criminisi exemplar' : 'Masked diffusion'}${options.method === 'patch' && !primaryUsedCriminisi ? ' (mask > 45K px fallback)' : ''} (surrounding texture untouched).`
+        : manualSilhouetteMask
+          ? `Closed-area silhouette detection (${Math.round(manualSilhouetteMask.confidence * 100)}% fit, surrounding texture untouched).`
+          : ''
+    if (!activeMask && !manualSilhouetteMask && first) {
       const est = estimateConfidence(
         { data: imageData.data, width, height },
         { x: first.x * width, y: first.y * height, w: first.w * width, h: first.h * height },
@@ -365,8 +538,36 @@ export async function processImage(
       confidenceNote = est.note
     }
 
+    const extraRegs = manualSilhouetteMask ? options.regions.slice(1) : options.regions
+    // Multi-region manual silhouette detection (prevents regions #2/#3 from falling back to blurry boxes)
+    const extraMaskedRois: Array<{ x: number; y: number; w: number; h: number; binaryMask: Uint8Array }> = []
+    const extraRawRegs: WatermarkRegion[] = []
+    if (!activeMask && !options.manualFullBox && manualSilhouetteMask && extraRegs.length > 0) {
+      for (const r of extraRegs) {
+        const detExtra = await detectBoundedRoiOffscreen(
+          bitmap,
+          { x: r.x, y: r.y, w: r.w, h: r.h },
+          options.cancelToken,
+          options.markTypeHint,
+        )
+        if (detExtra.detection.detected && detExtra.detection.mask && detExtra.detection.binaryMask) {
+          extraMaskedRois.push({
+            x: detExtra.detection.mask.x,
+            y: detExtra.detection.mask.y,
+            w: detExtra.detection.mask.w,
+            h: detExtra.detection.mask.h,
+            binaryMask: detExtra.detection.binaryMask,
+          })
+        } else {
+          extraRawRegs.push(r)
+        }
+      }
+    } else {
+      extraRawRegs.push(...extraRegs)
+    }
+
     const pixelRegions = () =>
-      options.regions.map((r) => ({
+      extraRawRegs.map((r) => ({
         x: r.x * width,
         y: r.y * height,
         w: r.w * width,
@@ -376,27 +577,80 @@ export async function processImage(
 
     const applySync = () => {
       const raw: RawImageData = { data: imageData.data, width, height }
-      if (activeMask) removeWithAlphaMap(raw, activeMask, strength, options.starFinish)
-      if (options.regions.length > 0) inpaintRegions(raw, pixelRegions(), options.method)
+      if (useMaskedTextInpaint && manualSilhouetteMask && manualBinaryMask) {
+        inpaintMaskedRegion(
+          raw,
+          manualSilhouetteMask.x,
+          manualSilhouetteMask.y,
+          manualSilhouetteMask.w,
+          manualSilhouetteMask.h,
+          manualBinaryMask,
+          options.method,
+        )
+      } else if (effectiveMask) {
+        cleanFrameWithHybridPipeline(raw, effectiveMask, {
+          strength,
+          finish: options.starFinish ?? (manualSilhouetteMask ? 'balanced' : undefined),
+          isVideo: false,
+        })
+      }
+      for (const ex of extraMaskedRois) {
+        inpaintMaskedRegion(raw, ex.x, ex.y, ex.w, ex.h, ex.binaryMask, options.method)
+      }
+      if (extraRawRegs.length > 0) inpaintRegions(raw, pixelRegions(), options.method)
     }
 
     let route: ImageCleanupResult['route'] = 'worker'
     const w = getWorker()
     if (w) {
       try {
-        const done = activeMask
-          ? await cleanStarViaWorker(
-              imageData.data,
+        let pixelsBuf: Uint8ClampedArray = imageData.data
+        if (useMaskedTextInpaint && manualSilhouetteMask && manualBinaryMask) {
+          pixelsBuf = await cleanMaskedRoiViaWorker(
+            pixelsBuf,
+            width,
+            height,
+            manualSilhouetteMask.x,
+            manualSilhouetteMask.y,
+            manualSilhouetteMask.w,
+            manualSilhouetteMask.h,
+            manualBinaryMask,
+            extraMaskedRois.length === 0 ? extraRawRegs : [],
+            options.method,
+          )
+        } else if (effectiveMask) {
+          pixelsBuf = await cleanStarViaWorker(
+            pixelsBuf,
+            width,
+            height,
+            effectiveMask,
+            strength,
+            extraMaskedRois.length === 0 ? extraRawRegs : [],
+            options.method,
+            options.starFinish ?? (manualSilhouetteMask ? 'balanced' : undefined),
+          )
+        } else {
+          pixelsBuf = await inpaintViaWorker(pixelsBuf, width, height, options.regions, options.method)
+        }
+        if (extraMaskedRois.length > 0) {
+          for (let ei = 0; ei < extraMaskedRois.length; ei++) {
+            const ex = extraMaskedRois[ei]!
+            const isLast = ei === extraMaskedRois.length - 1
+            pixelsBuf = await cleanMaskedRoiViaWorker(
+              pixelsBuf,
               width,
               height,
-              activeMask,
-              strength,
-              options.regions,
+              ex.x,
+              ex.y,
+              ex.w,
+              ex.h,
+              ex.binaryMask,
+              isLast ? extraRawRegs : [],
               options.method,
-              options.starFinish,
             )
-          : await inpaintViaWorker(imageData.data, width, height, options.regions, options.method)
-        imageData = new ImageData(new Uint8ClampedArray(done.buffer as ArrayBuffer), width, height)
+          }
+        }
+        imageData = new ImageData(new Uint8ClampedArray(pixelsBuf.buffer as ArrayBuffer), width, height)
       } catch (err) {
         console.warn('[watermark] worker failed, falling back on the main thread:', err)
         route = 'main-fallback'
@@ -488,9 +742,17 @@ export async function processImageBatch(
 
 /* ------------------------------ Live preview path ---------------------------- */
 
+export type ExecutedCleanupMode =
+  | 'none'
+  | 'optical-alpha'
+  | 'masked-criminisi'
+  | 'masked-diffusion'
+  | 'full-box-patch'
+  | 'full-box-diffusion'
+
 /**
- * Clean a full-resolution preview canvas (star-alpha and/or manual regions).
- * Routes through the worker when > 2 MP so the UI thread stays responsive.
+ * Clean a full-resolution preview canvas (star-alpha, masked text/logo Criminisi/diffusion,
+ * or full-box manual regions). Routes through the worker when > 250K/2MP so UI stays smooth.
  */
 export async function inpaintPreview(
   ctx: CanvasRenderingContext2D,
@@ -499,31 +761,163 @@ export async function inpaintPreview(
   regions: WatermarkRegion[],
   method: InpaintMethod,
   cancelToken?: CancelToken,
-  starOpt?: { mask: StarAlphaMask; strength?: number; finish?: StarFinishMode } | null,
-): Promise<'worker' | 'main'> {
-  if (!starOpt && regions.length === 0) return 'main'
+  starOpt?: { mask: StarAlphaMask; strength?: number; finish?: StarFinishMode; isVideo?: boolean; healDarkMarks?: boolean } | null,
+  manualFullBox = false,
+  markTypeHint?: BoundedMarkTypeHint,
+): Promise<{ route: 'worker' | 'main'; qa?: ResidualQaResult; bypassed?: boolean; executedMode: ExecutedCleanupMode }> {
+  if (!starOpt && regions.length === 0) return { route: 'main', executedMode: 'none' }
   throwIfCancelled(cancelToken)
   let imageData = ctx.getImageData(0, 0, width, height)
-  const bigEnough = width * height > 2_000_000
-  const w = bigEnough ? getWorker() : null
   const strength = starOpt?.strength ?? 1
+  let manualSilhouette: StarAlphaMask | null = null
+  let manualBinaryMask: Uint8Array | null = null
+  let manualMarkKind: BoundedRoiDetectionResult['markKind']
+  if (!starOpt && regions.length > 0 && !manualFullBox) {
+    const first = regions[0]!
+    const roiBox: NormalizedBox = { x: first.x, y: first.y, w: first.w, h: first.h }
+    const detWorker = width * height > 250_000 ? getWorker() : null
+    if (detWorker) {
+      try {
+        const id = `broi_${jobSeq++}`
+        const copy = new Uint8ClampedArray(imageData.data)
+        const res = await runWorkerRequest(
+          { type: 'detect-bounded-roi', id, width, height, pixels: copy, region: roiBox, markTypeHint },
+          [copy.buffer],
+        )
+        throwIfCancelled(cancelToken)
+        if (res.type === 'detect-bounded-roi:done' && res.result.detected && res.result.mask) {
+          manualSilhouette = res.result.mask
+          manualBinaryMask = res.result.binaryMask ?? null
+          manualMarkKind = res.result.markKind
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === 'CancelledError') throw err
+        const det = detectBoundedRoiWatermark({ data: imageData.data, width, height }, roiBox, { markTypeHint })
+        if (det.detected && det.mask) {
+          manualSilhouette = det.mask
+          manualBinaryMask = det.binaryMask ?? null
+          manualMarkKind = det.markKind
+        }
+      }
+    } else {
+      const det = detectBoundedRoiWatermark({ data: imageData.data, width, height }, roiBox, { markTypeHint })
+      if (det.detected && det.mask) {
+        manualSilhouette = det.mask
+        manualBinaryMask = det.binaryMask ?? null
+        manualMarkKind = det.markKind
+      }
+    }
+  }
+  const useMaskedTextInpaint =
+    !starOpt && !!manualSilhouette && !!manualBinaryMask && manualMarkKind !== 'star-alpha'
+  const activeMask = useMaskedTextInpaint ? null : starOpt?.mask ?? manualSilhouette
+  const extraRegions = manualSilhouette ? regions.slice(1) : regions
+  const activeMaskCount = manualBinaryMask ? manualBinaryMask.reduce((acc, v) => acc + (v > 0 ? 1 : 0), 0) : 0
+  const executedMode: ExecutedCleanupMode = useMaskedTextInpaint
+    ? method === 'patch' && activeMaskCount <= CRIMINISI_MAX_ACTIVE_PIXELS
+      ? 'masked-criminisi'
+      : 'masked-diffusion'
+    : activeMask
+      ? 'optical-alpha'
+      : method === 'patch'
+        ? 'full-box-patch'
+        : 'full-box-diffusion'
+
+  // On video frames with a star mask, always run Stage 1 presence gate + Stage 3 residual QA on main
+  if (starOpt?.isVideo && activeMask) {
+    const raw: RawImageData = { data: imageData.data, width, height }
+    const outcome = cleanFrameWithHybridPipeline(raw, activeMask, {
+      strength,
+      finish: starOpt.finish,
+      isVideo: true,
+      healDarkMarks: starOpt.healDarkMarks ?? true,
+    })
+    if (extraRegions.length > 0) {
+      inpaintRegions(
+        raw,
+        extraRegions.map((r) => ({ x: r.x * width, y: r.y * height, w: r.w * width, h: r.h * height, feather: r.feather * width })),
+        method,
+      )
+    }
+    ctx.putImageData(imageData, 0, 0)
+    return { route: 'main', qa: outcome.qa, bypassed: outcome.bypassed, executedMode }
+  }
+
+  // Always prefer worker for 'patch' (Criminisi) mode to avoid UI stalls even on <=250K px images,
+  // or when >250K px masked text/logo or >2MP generic inpainting runs.
+  const bigEnough = useMaskedTextInpaint
+    ? method === 'patch' || width * height > 250_000
+    : width * height > 2_000_000
+  const w = bigEnough ? getWorker() : null
+  // Detect silhouettes for any extra manual regions when primary uses masked inpainting
+  const extraMaskedRois: Array<{ x: number; y: number; w: number; h: number; binaryMask: Uint8Array }> = []
+  const extraRawRegs: WatermarkRegion[] = []
+  if (!starOpt && !manualFullBox && manualSilhouette && extraRegions.length > 0) {
+    for (const r of extraRegions) {
+      const det = detectBoundedRoiWatermark(
+        { data: imageData.data, width, height },
+        { x: r.x, y: r.y, w: r.w, h: r.h },
+        { markTypeHint },
+      )
+      if (det.detected && det.mask && det.binaryMask) {
+        extraMaskedRois.push({ x: det.mask.x, y: det.mask.y, w: det.mask.w, h: det.mask.h, binaryMask: det.binaryMask })
+      } else {
+        extraRawRegs.push(r)
+      }
+    }
+  } else {
+    extraRawRegs.push(...extraRegions)
+  }
+
   if (w) {
     try {
-      const done = starOpt
-        ? await cleanStarViaWorker(
-            imageData.data,
-            width,
-            height,
-            starOpt.mask,
-            strength,
-            regions,
-            method,
-            starOpt.finish,
-          )
-        : await inpaintViaWorker(imageData.data, width, height, regions, method)
+      let done =
+        useMaskedTextInpaint && manualSilhouette && manualBinaryMask
+          ? await cleanMaskedRoiViaWorker(
+              imageData.data,
+              width,
+              height,
+              manualSilhouette.x,
+              manualSilhouette.y,
+              manualSilhouette.w,
+              manualSilhouette.h,
+              manualBinaryMask,
+              extraMaskedRois.length === 0 ? extraRawRegs : [],
+              method,
+            )
+          : activeMask
+            ? await cleanStarViaWorker(
+                imageData.data,
+                width,
+                height,
+                activeMask,
+                strength,
+                extraMaskedRois.length === 0 ? extraRawRegs : [],
+                method,
+                starOpt?.finish ?? (manualSilhouette ? 'balanced' : undefined),
+              )
+            : await inpaintViaWorker(imageData.data, width, height, regions, method)
+      for (let ei = 0; ei < extraMaskedRois.length; ei++) {
+        const ex = extraMaskedRois[ei]!
+        const isLast = ei === extraMaskedRois.length - 1
+        done = await cleanMaskedRoiViaWorker(
+          done,
+          width,
+          height,
+          ex.x,
+          ex.y,
+          ex.w,
+          ex.h,
+          ex.binaryMask,
+          isLast ? extraRawRegs : [],
+          method,
+        )
+      }
       throwIfCancelled(cancelToken)
-      ctx.putImageData(new ImageData(new Uint8ClampedArray(done.buffer as ArrayBuffer), width, height), 0, 0)
-      return 'worker'
+      const outData = new ImageData(new Uint8ClampedArray(done.buffer as ArrayBuffer), width, height)
+      ctx.putImageData(outData, 0, 0)
+      const qa = activeMask ? validateCleanedRoi({ data: outData.data, width, height }, activeMask, { strength }) : undefined
+      return { route: 'worker', qa, executedMode }
     } catch (err) {
       if (err instanceof Error && err.name === 'CancelledError') throw err
       console.warn('[watermark] preview worker failed; using the main thread:', err)
@@ -532,9 +926,30 @@ export async function inpaintPreview(
   }
   throwIfCancelled(cancelToken)
   const raw: RawImageData = { data: imageData.data, width, height }
-  if (starOpt) removeWithAlphaMap(raw, starOpt.mask, strength, starOpt.finish)
-  if (regions.length > 0) {
-    const pixelRegions = regions.map((r) => ({
+  let qa: ResidualQaResult | undefined
+  if (useMaskedTextInpaint && manualSilhouette && manualBinaryMask) {
+    inpaintMaskedRegion(
+      raw,
+      manualSilhouette.x,
+      manualSilhouette.y,
+      manualSilhouette.w,
+      manualSilhouette.h,
+      manualBinaryMask,
+      method,
+    )
+  } else if (activeMask) {
+    const ring = computeRingLumaStats(raw, activeMask, strength)
+    removeWithAlphaMap(raw, activeMask, strength, starOpt?.finish ?? (manualSilhouette ? 'balanced' : undefined), {
+      ringFloorLuma: ring.floorLuma,
+      disableRimOnDark: ring.isDarkScene,
+    })
+    qa = validateCleanedRoi(raw, activeMask, { strength })
+  }
+  for (const ex of extraMaskedRois) {
+    inpaintMaskedRegion(raw, ex.x, ex.y, ex.w, ex.h, ex.binaryMask, method)
+  }
+  if (extraRawRegs.length > 0) {
+    const pixelRegions = extraRawRegs.map((r) => ({
       x: r.x * width,
       y: r.y * height,
       w: r.w * width,
@@ -544,5 +959,5 @@ export async function inpaintPreview(
     inpaintRegions(raw, pixelRegions, method)
   }
   ctx.putImageData(imageData, 0, 0)
-  return 'main'
+  return { route: 'main', qa, executedMode }
 }

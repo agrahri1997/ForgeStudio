@@ -5,6 +5,7 @@ import { clipAt, VIDEO_ASPECTS, frameCount } from '@/engine/video/timeline-model
 import { drawVideoFrame, type FrameSource } from '@/engine/video/video-frame'
 import type { StarAlphaMask, StarFinishMode } from '@/engine/watermark/star-alpha'
 import { exportVideo, ExportError, preflightExport, type VideoExportResult, type PreflightResult } from '@/engine/video/export'
+import { UPSCALE_OPTIONS, recommendedVideoBitrateBps, type VideoUpscaleMode } from '@/engine/render/video-upscaler'
 import { runPreExportQualityGate } from '@/engine/qa/quality-gate'
 import { pickSaveFile, supportsDiskExport, UserCancelledError } from '@/engine/video/output'
 import { getAssetBlob } from '@/engine/projects/io'
@@ -26,6 +27,7 @@ export function VideoExportDialog({
   starFinish,
   onPreviewFrame,
   onCompleted,
+  defaultUpscaleMode = 'off',
 }: {
   project: Project
   doc: VideoDoc
@@ -35,12 +37,14 @@ export function VideoExportDialog({
   starMask?: StarAlphaMask | null
   starStrength?: number
   starFinish?: StarFinishMode
+  defaultUpscaleMode?: VideoUpscaleMode
   onPreviewFrame?: (canvas: HTMLCanvasElement | OffscreenCanvas, timeSec: number, frameIdx: number, totalFrames: number) => void
   onCompleted?: (result: VideoExportResult, target: VideoEncodeTarget) => void
 }) {
   const toast = useAppStore((s) => s.toast)
   const [target, setTarget] = useState<VideoEncodeTarget>('mp4-avc')
   const [quality, setQuality] = useState<QualityLevel>('high')
+  const [upscaleMode, setUpscaleMode] = useState<VideoUpscaleMode>(defaultUpscaleMode)
   const [includeAudio, setIncludeAudio] = useState(true)
   const [preset, setPreset] = useState(`${doc.width}x${doc.height}`)
   const [running, setRunning] = useState(false)
@@ -67,6 +71,10 @@ export function VideoExportDialog({
   )
 
   const chosen = presets.find((p) => p.id === preset) ?? presets[0]!
+  const outScale = upscaleMode === 'off' ? 1 : 2
+  const outW = chosen.w * outScale
+  const outH = chosen.h * outScale
+  const bitrateMbps = (recommendedVideoBitrateBps(outW, outH, doc.fps, quality) / 1_000_000).toFixed(1)
 
   const [audioInfo, setAudioInfo] = useState<PreflightResult | null>(null)
   const [qa, setQa] = useState(() => runPreExportQualityGate(doc))
@@ -118,8 +126,8 @@ export function VideoExportDialog({
     void preflightExport({
       target,
       quality,
-      width: chosen.w,
-      height: chosen.h,
+      width: outW,
+      height: outH,
       fps: doc.fps,
       includeAudio,
       audioQuality: 'high',
@@ -130,7 +138,7 @@ export function VideoExportDialog({
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- chosen recomputes with preset
-  }, [target, quality, preset, includeAudio, doc.fps])
+  }, [target, quality, preset, upscaleMode, includeAudio, doc.fps])
 
   useEffect(() => {
     if (!capabilities) return
@@ -181,6 +189,7 @@ export function VideoExportDialog({
         starMask,
         starStrength,
         starFinish,
+        upscaleMode,
         onPreviewFrame,
         cancelToken: cancelRef.current,
         output,
@@ -290,6 +299,14 @@ export function VideoExportDialog({
             {result.videoCodec.toUpperCase()} video{result.audioCodec ? ` + ${result.audioCodec.toUpperCase()} audio` : ''},{' '}
             {formatDuration(result.duration)}, {result.frameCount} frames, {result.width}×{result.height}, {formatBytes(result.bytes)}.
           </p>
+          {result.watermarkQa ? (
+            <p className="hint" data-testid="export-watermark-qa">
+              Watermark Residual QA: <strong>{result.watermarkQa.avgScore}/100</strong> ({result.watermarkQa.cleanFrames}/{result.watermarkQa.framesEvaluated} clean · {result.watermarkQa.bypassedFrames} bypassed · {result.watermarkQa.escalatedFrames} escalated · {result.watermarkQa.burnInRiskFrames} burn-in risk)
+            </p>
+          ) : null}
+          {result.upscaleBackend ? (
+            <p className="hint">Upscaler backend: <span className="font-mono">{result.upscaleBackend}</span></p>
+          ) : null}
           <p className="hint">The file was re-opened and decoded after writing to confirm it is valid.</p>
           <ForgeSocialCallout />
         </div>
@@ -302,6 +319,23 @@ export function VideoExportDialog({
           <Field label="Resolution">
             <Select value={preset} onValueChange={setPreset} options={presets.map((p) => ({ value: p.id, label: p.label }))} ariaLabel="Export resolution" />
           </Field>
+          <Field label="Local AI / Edge-SR Upscale (No API key · 100% local)">
+            <Select<VideoUpscaleMode>
+              value={upscaleMode}
+              onValueChange={setUpscaleMode}
+              ariaLabel="Video upscale mode"
+              options={UPSCALE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+            />
+          </Field>
+          {upscaleMode !== 'off' ? (
+            <p className="hint -mt-2 mb-3" data-testid="video-upscale-local-note">
+              <strong className="status-success">No API key required</strong> · Runs on your GPU (WebGPU/WGSL with WebGL2/CPU fallback). Output: <strong>{outW}×{outH}</strong> · target ~{bitrateMbps} Mbps. {UPSCALE_OPTIONS.find((o) => o.value === upscaleMode)?.description}
+            </p>
+          ) : (
+            <p className="hint -mt-2 mb-3">
+              100% local · No API key required · Uses WebGPU/WGSL with WebGL2/CPU fallback when enabled.
+            </p>
+          )}
           <Field label="Quality">
             <Select<QualityLevel>
               value={quality}

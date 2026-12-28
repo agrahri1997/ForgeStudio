@@ -20,7 +20,7 @@ import {
   verifyReportFile,
 } from './media-node'
 
-const HELP = `ForgeStudio CLI v2.0.0-runtime — Local-First Creative Automation Runtime
+const HELP = `ForgeStudio CLI v2.1.0-runtime — Local-First Creative Automation Runtime
 
 Usage:
   forgestudio inspect <path> [--workspace <dir>] [--json]
@@ -63,7 +63,7 @@ export async function runCli(
       return { exitCode: 0, stdout: stdoutLines.join('\n'), stderr: '' }
     }
     if (values.version) {
-      stdoutLines.push('2.0.0-runtime')
+      stdoutLines.push('2.1.0-runtime')
       return { exitCode: 0, stdout: stdoutLines.join('\n'), stderr: '' }
     }
 

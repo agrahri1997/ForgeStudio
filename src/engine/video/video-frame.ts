@@ -5,7 +5,12 @@
 import type { VideoDoc, VideoClip, Overlay, Caption } from '@/engine/projects/schema'
 import { clipAt, clipOpacityAt, activeOverlays, activeCaptions, safeAreas } from './timeline-model'
 import { roundRect } from '@/engine/image/render'
-import { removeWithAlphaMap, type StarAlphaMask, type StarFinishMode } from '@/engine/watermark/star-alpha'
+import { type StarAlphaMask, type StarFinishMode } from '@/engine/watermark/star-alpha'
+import {
+  cleanFrameWithHybridPipeline,
+  type HybridCleanupOutcome,
+  type TemporalFramePropagator,
+} from '@/engine/watermark/temporal-engine'
 import { evaluateSpringZoomAt } from '@/engine/scene/graph'
 
 export type FrameSource = CanvasImageSource & {
@@ -32,7 +37,19 @@ export interface DrawFrameOptions {
   /** Function that processes a region of the canvas (inpainting). */
   processRegion?: VideoFrameProcessRegion
   /** Precision optical star-mask removal (applied strictly on star patch pixels). */
-  starMask?: { mask: StarAlphaMask; strength: number; finish?: StarFinishMode } | null
+  starMask?: {
+    mask: StarAlphaMask
+    strength: number
+    finish?: StarFinishMode
+    /** Enable Stage 1 per-frame presence gate + dark-underflow guard + Stage 3 residual QA (default true). */
+    presenceGate?: boolean
+    /** Heal pre-burned negative-polarity dark stars strictly inside silhouette (default true on video). */
+    healDarkMarks?: boolean
+    frameIdx?: number
+    propagator?: TemporalFramePropagator
+    prevCleaned?: { data: Uint8ClampedArray; width: number; height: number }
+    onQaOutcome?: (outcome: HybridCleanupOutcome) => void
+  } | null
   /** Show action/title safe guides label */
   isPreview?: boolean
 }
@@ -92,9 +109,9 @@ export function drawVideoFrame(
     }
   }
 
-  // Precision optical star-mask reverse-blend (zero smear outside star silhouette)
+  // Precision 3-stage hybrid optical star-mask removal (zero smear outside silhouette, zero black-star burn-in)
   if (opts.starMask && opts.starMask.mask.w > 0 && opts.starMask.mask.h > 0) {
-    const { mask, strength } = opts.starMask
+    const { mask, strength, finish, presenceGate = true, healDarkMarks = true, frameIdx = 0, propagator, prevCleaned, onQaOutcome } = opts.starMask
     const mx0 = Math.max(0, Math.min(W, mask.x))
     const my0 = Math.max(0, Math.min(H, mask.y))
     const mx1 = Math.max(mx0, Math.min(W, mask.x + mask.w))
@@ -102,7 +119,15 @@ export function drawVideoFrame(
     const mw = mx1 - mx0
     const mh = my1 - my0
     if (mw > 0 && mh > 0) {
-      const patch = ctx.getImageData(mx0, my0, mw, mh)
+      // Extract ROI with an 8px clean context halo so presence gate, ring floor & temporal matching work accurately
+      const halo = 8
+      const hx0 = Math.max(0, mx0 - halo)
+      const hy0 = Math.max(0, my0 - halo)
+      const hx1 = Math.min(W, mx1 + halo)
+      const hy1 = Math.min(H, my1 + halo)
+      const hw = hx1 - hx0
+      const hh = hy1 - hy0
+      const patch = ctx.getImageData(hx0, hy0, hw, hh)
       let localAlpha = mask.alpha
       if (mw !== mask.w || mh !== mask.h || mx0 !== mask.x || my0 !== mask.y) {
         localAlpha = new Float32Array(mw * mh)
@@ -114,13 +139,30 @@ export function drawVideoFrame(
           }
         }
       }
-      removeWithAlphaMap(
-        { data: patch.data, width: mw, height: mh },
-        { ...mask, x: 0, y: 0, w: mw, h: mh, cx: mask.cx - mx0, cy: mask.cy - my0, alpha: localAlpha },
-        strength,
-        opts.starMask.finish,
+      const outcome = cleanFrameWithHybridPipeline(
+        { data: patch.data, width: hw, height: hh },
+        {
+          ...mask,
+          x: mx0 - hx0,
+          y: my0 - hy0,
+          w: mw,
+          h: mh,
+          cx: mask.cx - hx0,
+          cy: mask.cy - hy0,
+          alpha: localAlpha,
+        },
+        {
+          strength,
+          finish,
+          isVideo: presenceGate,
+          healDarkMarks,
+          frameIdx,
+          propagator,
+          prevCleaned: prevCleaned && prevCleaned.width === hw && prevCleaned.height === hh ? prevCleaned : undefined,
+        },
       )
-      ctx.putImageData(patch, mx0, my0)
+      onQaOutcome?.(outcome)
+      ctx.putImageData(patch, hx0, hy0)
     }
   }
 

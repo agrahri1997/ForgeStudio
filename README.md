@@ -14,13 +14,13 @@
     <img src="https://img.shields.io/badge/License-MIT-D94A21?style=for-the-badge" alt="MIT License" />
   </a>
   <img src="https://img.shields.io/badge/Privacy-Zero%20Uploads-5F7452?style=for-the-badge" alt="Zero Uploads" />
-  <img src="https://img.shields.io/badge/Version-2.0.0-26201A?style=for-the-badge" alt="ForgeStudio 2.0.0" />
+  <img src="https://img.shields.io/badge/Version-2.1.0-26201A?style=for-the-badge" alt="ForgeStudio 2.1.0" />
 </p>
 
 <p align="center">
   <a href="https://studio.forgegrowai.com"><strong>Launch ForgeStudio Live →</strong></a>
   &nbsp;·&nbsp;
-  <a href="#8-active-studios--runtime-modules-v200">Modules (8 Active)</a>
+  <a href="#8-active-studios--runtime-modules-v210">Modules (8 Active)</a>
   &nbsp;·&nbsp;
   <a href="#chrome-extension-companion">Chrome Extension</a>
   &nbsp;·&nbsp;
@@ -37,7 +37,7 @@
 
 - **Zero uploads, zero accounts, zero paywalls:** Every decode, corner-mark solve, loudness normalization, and MP4/WebM/PNG/GIF encode executes locally inside your browser — verified by strict CSP (`default-src 'self'`) and Playwright zero-egress tests.
 - **Exact optical mark cleanup (not blurry boxes):** Visible Gemini and Veo corner marks are isolated pixel-by-pixel via algebraic reverse alpha-blending ([`star-alpha.ts`](src/engine/watermark/star-alpha.ts)) + `Balanced` 2px H.264 rim polish + **`4× Corner Loupe`**, leaving surrounding textures and backside text crisp.
-- **Programmable & extensible:** Built on a Zod-validated `CommandBus`, unified scene graph, declarative `.fstemplate.json` / `.fsrecipe.json` / `.fsreport.json` / `.fsreport.html` workflows, native `ffmpeg` CLI (`dist-cli/forgestudio.mjs`), hardened 10-tool local stdio MCP server (`dist-mcp/forgestudio-mcp.mjs`), WebGPU/WebGL2 tiled enhance compute, and an isolated 51.2 KB Manifest V3 Chrome extension — with `mediabunny` isolated cleanly off Home boot.
+- **Programmable & extensible:** Built on a Zod-validated `CommandBus`, unified scene graph, declarative `.fstemplate.json` / `.fsrecipe.json` / `.fsreport.json` / `.fsreport.html` workflows, native `ffmpeg` CLI (`dist-cli/forgestudio.mjs`), hardened 10-tool local stdio MCP server (`dist-mcp/forgestudio-mcp.mjs`), WebGPU/WebGL2 tiled enhance &amp; 2× edge-SR upscale compute, lossless MP4 `avcC` header repair, and an isolated 52.5 KB Manifest V3 Chrome extension — with `mediabunny` isolated cleanly off Home boot.
 
 *(See [COMPARISONS.md](COMPARISONS.md) for an honest side-by-side matrix against CapCut Web, Canva, Descript, Remotion, OpenCut, and web watermark tools.)*
 
@@ -48,7 +48,7 @@
 </p>
 
 <p align="center">
-  <sub>Full walkthrough (<a href="docs/media/forgestudio-demo.mp4">1280×720 H.264 MP4 demo</a>). Screenshots illustrate studio workflows; live <code>v2.0.0</code> ships the Deep Forest + Warm Oat / Obsidian Espresso PWA shell and <code>8 ACTIVE · 0 UPCOMING</code> Runtime &amp; Automation Hub.</sub>
+  <sub>Full walkthrough (<a href="docs/media/forgestudio-demo.mp4">1280×720 H.264 MP4 demo</a>). Screenshots illustrate studio workflows; live <code>v2.1.0</code> ships the Deep Forest + Warm Oat / Obsidian Espresso PWA shell, hybrid dark-star-safe Watermark Studio with Criminisi text cleanup, lossless MP4 <code>avcC</code> repair, local 2× Edge-SR upscaling, and the <code>8 ACTIVE · 0 UPCOMING</code> Runtime &amp; Automation Hub.</sub>
 </p>
 
 ---
@@ -86,22 +86,22 @@
 
 ---
 
-## Verified Performance &amp; Quality Architecture (`v2.0.0`)
+## Verified Performance &amp; Quality Architecture (`v2.1.0`)
 
-| Gate / Budget | Measured `v2.0.0` Output | Target / Policy |
+| Gate / Budget | Measured `v2.1.0` Output | Target / Policy |
 | --- | --- | --- |
-| **Static Home Boot Graph (`/` before media)** | **`638.3 KB` raw** (`197.2 KB` gz) — `0` `mediabunny` bytes loaded on `/` | `Tier 1b <= 680 KB` raw |
-| **Home App Core (`Home JS + CSS + HTML`)** | **`180.0 KB` raw** (`52.7 KB` gz) | `Tier 1 <= 450 KB` raw |
+| **Static Home Boot Graph (`/` before media)** | **`652.2 KB` raw** (`200.7 KB` gz) — `0` `mediabunny` bytes loaded on `/` | `Tier 1b <= 680 KB` raw |
+| **Home App Core (`Home JS + CSS + HTML`)** | **`193.8 KB` raw** (`56.2 KB` gz) | `Tier 1 <= 450 KB` raw |
 | **Lazy Media Chunk (`vendor-media`)** | **`745.8 KB` raw** (`189.0 KB` gz) — loaded only when opening media/video studio | `Tier 2 <= 800 KB` raw |
-| **Production Build (`JS + CSS + HTML`)** | **`1,973.3 KB` raw** (`575.1 KB` gz) | `Tier 3 <= 2500 KB` raw |
-| **Unit, Packaging &amp; Security Audit** | **`222/222`** Vitest unit tests (`26` files), **`7/7`** ZIP package checks, **`0`** `npm audit` highs | `0` failures / skips |
-| **Cross-Browser E2E &amp; Privacy** | **`114/114`** Playwright (`57` Chromium + `57` Firefox), **`0` external network requests** | `0` external egress |
+| **Production Build (`JS + CSS + HTML`)** | **`2,071.3 KB` raw** (`609.4 KB` gz) | `Tier 3 <= 2500 KB` raw |
+| **Unit, Packaging &amp; Security Audit** | **`247/247`** Vitest unit tests (`30` files), **`7/7`** ZIP package checks, **`0`** `npm audit` highs | `0` failures / skips |
+| **Cross-Browser E2E &amp; Privacy** | **`121/121`** executed Playwright (`Chromium` + `Firefox`, `3` Chromium-only real-media skips on Firefox), **`0` external network requests** | `0` external egress |
 | **Accessibility Contrast** | **`74/74`** WCAG 2.2 AA token pairs passing across Light &amp; Dark themes | `0` contrast failures |
-| **CLI, MCP &amp; Chrome Extension** | Standalone `dist-cli/forgestudio.mjs`, 10-tool `dist-mcp/forgestudio-mcp.mjs`, &amp; `ForgeStudio-Chrome-Extension-2.0.0.zip` (`51.2 KB`) | `0` errors |
+| **CLI, MCP &amp; Chrome Extension** | Standalone `dist-cli/forgestudio.mjs`, 10-tool `dist-mcp/forgestudio-mcp.mjs`, &amp; `ForgeStudio-Chrome-Extension-2.1.0.zip` (`52.5 KB`) | `0` errors |
 
 ---
 
-## 8 Active Studios &amp; Runtime Modules (`v2.0.0`)
+## 8 Active Studios &amp; Runtime Modules (`v2.1.0`)
 
 | Active Studio / Module | What It Does | Output &amp; Verification |
 | --- | --- | --- |
@@ -118,7 +118,7 @@
 
 ## Chrome Extension Companion
 
-`ForgeStudio Companion` (`extensions/chrome/`, Manifest V3) is built independently (`npm run build:extension` → `dist-extension/` &amp; `ForgeStudio-Chrome-Extension-2.0.0.zip`, `51.2 KB`) and adds `0 KB` to the web bundle:
+`ForgeStudio Companion` (`extensions/chrome/`, Manifest V3) is built independently (`npm run build:extension` → `dist-extension/` &amp; `ForgeStudio-Chrome-Extension-2.1.0.zip`, `52.5 KB`) and adds `0 KB` to the web bundle:
 
 - Directly shares [`src/engine/watermark/star-alpha.ts`](src/engine/watermark/star-alpha.ts) with the web app (`Balanced` / `Optical` / `Textured` / `Smooth` + `Cleaned / Original / Split` view) and reuses pre-decode header/pixel-cap validation (`<= 40 MP`) before bitmap decode.
 - Instant local PNG ↔ WebP ↔ JPEG conversion and max-width resizing.
@@ -148,7 +148,7 @@ Every cap is enforced explicitly at module boundaries without silent truncation 
 - **Zero backend &amp; zero network egress:** All decoding, rendering, audio DSP, inpainting, and encoding run strictly on your device (`connect-src 'self' blob: data:`). Asserted by Playwright network-interception tests across Chromium and Firefox.
 - **Preview equals export by construction:** Video frames render through `drawVideoFrame()` ([src/engine/video/video-frame.ts](src/engine/video/video-frame.ts)); images render through `renderImageDoc()` ([src/engine/image/render.ts](src/engine/image/render.ts)).
 - **Hardened archive &amp; schema validation:** `.forgestudio.zip` bundles flow through [src/engine/zip/hardened.ts](src/engine/zip/hardened.ts) (rejecting path traversal, symlinks, encrypted/data-descriptor flags, prototype-pollution keys, and decompression bombs), and project/workflow schemas use `zod@^4.6.7` (`z.config({ jitless: true })`).
-- **Strict HTTP security headers &amp; same-origin offline shell:** `vercel.json` enforces `Content-Security-Policy` (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`), `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Permissions-Policy`. Production `public/sw.js` (`forgestudio-shell-2.0.0`) caches same-origin shell assets network-first with clean offline `503`/`504` responses and evicts older versions automatically on update.
+- **Strict HTTP security headers &amp; same-origin offline shell:** `vercel.json` enforces `Content-Security-Policy` (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`), `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Permissions-Policy`. Production `public/sw.js` (`forgestudio-shell-2.1.0`) caches same-origin shell assets network-first with clean offline `503`/`504` responses and evicts older versions automatically on update.
 - **Honest watermark disclosure:** Watermark Studio cleans **visible** corner overlays deterministically on media you own or have rights to edit. It **never** removes or alters invisible provenance metadata/signals such as **SynthID** or **C2PA**.
 - **Security disclosures:** See [SECURITY.md](SECURITY.md) (`admin@forgegrowai.com` or GitHub Private Vulnerability Reporting).
 

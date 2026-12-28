@@ -14,6 +14,7 @@ import { uid, extensionOf, throwIfCancelled, type CancelToken } from '@/shared/u
 import { hashFileIncremental } from './hash-file'
 import { readImageHeader, hasSvgHeader } from './image-preflight'
 import { loadMediaEngine } from './media-engine'
+import { repairMp4AvcHeaderIfNeeded } from './mp4-header-repair'
 
 /* ------------------------------- Limits ----------------------------------- */
 
@@ -115,10 +116,29 @@ export interface VideoProbe {
   hasAudio: boolean
   fps: number
   codec: string | null
+  /** Set when a broken MP4 `avcC` header was losslessly spliced in-memory from its SPS NAL unit. */
+  repairedBlob?: Blob
+  repairNotice?: string
 }
 
-/** Probe video with mediabunny (accurate container/codec info). */
-export async function probeVideo(file: Blob): Promise<VideoProbe> {
+async function formatUnsupportedVideoMessage(
+  videoTrack: {
+    getCodec: () => Promise<string | null>
+    getDecoderConfig?: () => Promise<{ codec?: string } | null>
+  },
+): Promise<string> {
+  const shortCodec = (await videoTrack.getCodec().catch(() => null)) ?? 'unknown codec'
+  const fullCodec = (await videoTrack.getDecoderConfig?.().catch(() => null))?.codec ?? shortCodec
+  if (shortCodec === 'avc' || fullCodec.startsWith('avc1.') || fullCodec.startsWith('avc3.')) {
+    return `Your browser cannot decode this video (H.264 stream "${fullCodec}"). The profile, level, or pixel format is unsupported by WebCodecs — try re-muxing or transcoding to 8-bit H.264 yuv420p (e.g. ffmpeg -i in.mp4 -c:v libx264 -pix_fmt yuv420p out.mp4) or WebM (VP9).`
+  }
+  return `Your browser cannot decode this video (${fullCodec}). Try converting it to 8-bit MP4 (H.264 yuv420p) or WebM (VP9) first.`
+}
+
+async function probeVideoOnce(file: Blob): Promise<
+  | { ok: true; probe: VideoProbe }
+  | { ok: false; codec: string | null; message: string }
+> {
   const { Input, Mp4InputFormat, WebMInputFormat, BlobSource } = await loadMediaEngine()
   const input = new Input({
     formats: [new Mp4InputFormat(), new WebMInputFormat()],
@@ -129,10 +149,9 @@ export async function probeVideo(file: Blob): Promise<VideoProbe> {
     if (!videoTrack) throw new ImportRejectedError('This video file contains no video track.')
     const canDecodeVideo = await videoTrack.canDecode()
     if (!canDecodeVideo) {
-      const codec = await videoTrack.getCodec()
-      throw new ImportRejectedError(
-        `Your browser cannot decode this video (${codec ?? 'unknown codec'}). Try converting it to MP4 (H.264) or WebM (VP9) first.`,
-      )
+      const codec = await videoTrack.getCodec().catch(() => null)
+      const message = await formatUnsupportedVideoMessage(videoTrack)
+      return { ok: false, codec, message }
     }
     const audioTrack = await input.getPrimaryAudioTrack()
     let hasAudio = false
@@ -154,17 +173,43 @@ export async function probeVideo(file: Blob): Promise<VideoProbe> {
       duration = 0
     }
     return {
-      width: videoTrack.displayWidth,
-      height: videoTrack.displayHeight,
-      duration,
-      rotation: videoTrack.rotation as number,
-      hasAudio,
-      fps,
-      codec: videoTrack.codec,
+      ok: true,
+      probe: {
+        width: videoTrack.displayWidth,
+        height: videoTrack.displayHeight,
+        duration,
+        rotation: videoTrack.rotation as number,
+        hasAudio,
+        fps,
+        codec: videoTrack.codec,
+      },
     }
   } finally {
     input.dispose?.()
   }
+}
+
+/** Probe video with mediabunny + automatic lossless O(1) MP4 `avcC` header repair when mismatched with SPS. */
+export async function probeVideo(file: Blob): Promise<VideoProbe> {
+  const first = await probeVideoOnce(file)
+  if (first.ok) return first.probe
+
+  // Attempt lossless zero-copy avcC header splice when WebCodecs rejects a malformed H.264 header
+  if (first.codec === 'avc' || first.codec === null) {
+    const repaired = await repairMp4AvcHeaderIfNeeded(file).catch(() => null)
+    if (repaired?.repaired) {
+      const retry = await probeVideoOnce(repaired.blob)
+      if (retry.ok) {
+        return {
+          ...retry.probe,
+          repairedBlob: repaired.blob,
+          repairNotice: repaired.reason,
+        }
+      }
+    }
+  }
+
+  throw new ImportRejectedError(first.message)
 }
 
 export interface AudioProbe {
@@ -271,6 +316,7 @@ export async function importFile(
   let ref: AssetRef
   let thumb: Blob | null = null
   const id = uid('asset')
+  let storedBlob: Blob = file
   if (kind === 'image') {
     opts.onProgress?.('Decoding image')
     throwIfCancelled(token)
@@ -299,10 +345,14 @@ export async function importFile(
   } else if (kind === 'video') {
     opts.onProgress?.('Analyzing video')
     const probe = await probeVideo(file)
+    if (probe.repairedBlob) {
+      storedBlob = probe.repairedBlob
+      if (probe.repairNotice) warn.push(probe.repairNotice)
+    }
     if (probe.rotation % 180 !== 0) {
       // displaySize already accounts for rotation in mediabunny
     }
-    thumb = await makeVideoThumb(file, probe.duration)
+    thumb = await makeVideoThumb(storedBlob, probe.duration)
     ref = makeRef(id, hash, 'video', file, probe.width, probe.height, probe.duration)
   } else {
     opts.onProgress?.('Analyzing audio')
@@ -324,7 +374,7 @@ export async function importFile(
     height: ref.height,
     duration: ref.duration,
     addedAt: ref.addedAt,
-    blob: file,
+    blob: storedBlob,
   }
   await dbPutAsset(record)
   if (thumb) await dbPutThumb(ref.id, thumb)

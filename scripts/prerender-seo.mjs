@@ -278,7 +278,7 @@ export const SEO_ROUTES = [
     highlights: [
       {
         title: 'Live on Microsoft Edge Add-ons (v1.3.1)',
-        body: 'Install directly from the official Microsoft Edge Add-ons store in one click, or load the open-source v2.0.0 unpacked build on Chrome, Edge, or Brave from GitHub Releases.',
+        body: 'Install directly from the official Microsoft Edge Add-ons store in one click, or load the open-source v2.1.0 unpacked build on Chrome, Edge, or Brave from GitHub Releases.',
       },
       {
         title: 'Least-Privilege Manifest V3 Architecture',
@@ -297,12 +297,12 @@ export const SEO_ROUTES = [
       ['Edge Add-ons Store', 'Live — ForgeStudio Companion v1.3.1 (ID: jekojadjbnfkpligiiddpahkdnhfooio)'],
       ['Manifest & Permissions', 'Manifest V3 · contextMenus, downloads, storage ONLY (no <all_urls>, no activeTab)'],
       ['CSP & Network', 'script-src \'self\'; object-src \'self\'; · 0 external network requests verified in Playwright'],
-      ['Source & Unpacked', 'MIT open-source in extensions/chrome/ · 51.2 KB bundle · v2.0.0 ZIP on GitHub Releases'],
+      ['Source & Unpacked', 'MIT open-source in extensions/chrome/ · 52.4 KB bundle · v2.1.0 ZIP on GitHub Releases'],
     ],
     faqs: [
       {
         q: 'Where can I install ForgeStudio Companion right now?',
-        a: 'ForgeStudio Companion v1.3.1 is live on the Microsoft Edge Add-ons store (ID: jekojadjbnfkpligiiddpahkdnhfooio). Chrome and Brave users can also download the MIT v2.0.0 unpacked extension ZIP from GitHub Releases.',
+        a: 'ForgeStudio Companion v1.3.1 is live on the Microsoft Edge Add-ons store (ID: jekojadjbnfkpligiiddpahkdnhfooio). Chrome and Brave users can also download the MIT v2.1.0 unpacked extension ZIP from GitHub Releases.',
       },
       {
         q: 'What browser permissions does ForgeStudio Companion request?',
@@ -325,9 +325,9 @@ export const SEO_ROUTES = [
     description:
       'Automate local media pipelines with ForgeStudio\'s shipped Node ffmpeg CLI, hardened 10-tool stdio MCP server, and declarative .fsrecipe.json workflows — with clear shipped vs. roadmap scope.',
     h1: 'ForgeStudio Local Creative Automation Runtime (CLI & MCP)',
-    badge: 'Shipped in v2.0.0 · 10-Tool Stdio MCP · Honest Scope',
+    badge: 'Shipped in v2.1.0 · 10-Tool Stdio MCP · Honest Scope',
     aeoAnswer:
-      'ForgeStudio v2.0.0 ships a local Node.js ffmpeg CLI, a hardened 10-tool stdio MCP server confined to FORGESTUDIO_WORKSPACE, and Zod-validated declarative recipes (.fsrecipe.json, .fstemplate.json, .fsreport.html) for repeatable media automation. Every operation runs on your own machine with clear separation between shipped features and roadmap items.',
+      'ForgeStudio v2.1.0 ships a local Node.js ffmpeg CLI, a hardened 10-tool stdio MCP server confined to FORGESTUDIO_WORKSPACE, and Zod-validated declarative recipes (.fsrecipe.json, .fstemplate.json, .fsreport.html) for repeatable media automation. Every operation runs on your own machine with clear separation between shipped features and roadmap items.',
     primaryCta: { label: 'Launch ForgeStudio Web Hub', href: '/' },
     secondaryCta: { label: 'Inspect Source on GitHub', href: GITHUB_URL, external: true },
     shippedVsRoadmap: {
@@ -372,7 +372,7 @@ export const SEO_ROUTES = [
     faqs: [
       {
         q: 'Are the ForgeStudio CLI and MCP server already shipped or only planned?',
-        a: 'Both are shipped in ForgeStudio v2.0.0 inside the MIT GitHub repository (buildable via `npm run build:cli` and `npm run build:mcp` with unit and security test coverage). Published npm registry packages and signed standalone binaries remain on the roadmap.',
+        a: 'Both are shipped in ForgeStudio v2.1.0 inside the MIT GitHub repository (buildable via `npm run build:cli` and `npm run build:mcp` with unit and security test coverage). Published npm registry packages and signed standalone binaries remain on the roadmap.',
       },
       {
         q: 'What tools does the ForgeStudio MCP server expose?',
@@ -422,7 +422,7 @@ export function buildRouteJsonLd(route) {
         sameAs: SOFTWARE_SAME_AS,
         applicationCategory: 'MultimediaApplication',
         operatingSystem: 'Web, Chrome, Edge, Android, iOS',
-        softwareVersion: '2.0.0',
+        softwareVersion: '2.1.0',
         isAccessibleForFree: true,
         offers: {
           '@type': 'Offer',
@@ -814,10 +814,10 @@ function renderRouteHtml(route) {
 
   const shippedVsRoadmapHtml = route.shippedVsRoadmap
     ? `<section aria-labelledby="scope-heading">
-        <h2 id="scope-heading">Shipped in v2.0.0 vs. Roadmap</h2>
+        <h2 id="scope-heading">Shipped in v2.1.0 vs. Roadmap</h2>
         <div class="split-status">
           <div class="card">
-            <h3>Shipped Today (v2.0.0 — MIT Repo)</h3>
+            <h3>Shipped Today (v2.1.0 — MIT Repo)</h3>
             <ul class="status-list">
               ${route.shippedVsRoadmap.shipped.map((item) => `<li>${escapeHtml(item)}</li>`).join('\n              ')}
             </ul>
@@ -961,7 +961,7 @@ ${SHARED_CSS}
       </section>
 
       <footer>
-        <span>ForgeStudio v2.0.0 &middot; MIT Open Source by <a href="${FORGEGROW_HOME}" target="_blank" rel="noopener noreferrer">ForgeGrow AI</a></span>
+        <span>ForgeStudio v2.1.0 &middot; MIT Open Source by <a href="${FORGEGROW_HOME}" target="_blank" rel="noopener noreferrer">ForgeGrow AI</a></span>
         <nav aria-label="Footer links">
           <a href="${FORGEGROW_HOME}" target="_blank" rel="noopener noreferrer">ForgeGrow AI</a>
           <a href="${FORGEGROW_PRODUCTS}" target="_blank" rel="noopener noreferrer">ForgeGrow Products</a>

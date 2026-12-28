@@ -22,8 +22,11 @@ export interface ModelManifestEntry {
     | 'whisper-base-en-q8'
     | 'whisper-tiny-en-onnx-enc'
     | 'whisper-tiny-en-onnx-dec'
+    | 'realesr-animevideov3'
+    | 'realesr-general-x4v3'
+    | 'migan-inpaint-v2-onnx'
   name: string
-  task: 'whisper-asr'
+  task: 'whisper-asr' | 'video-upscale' | 'image-inpaint'
   publisher: string
   version: string
   revision: string
@@ -85,6 +88,9 @@ const KNOWN_PLACEHOLDER_HASHES = new Set<string>([
 
 const WHISPER_CPP_REV = '5359861c739e955e79d9a303bcbc70fb988958b1'
 const XENOVA_TINY_REV = '79fb389fc764e7c395bd330e9531d9d32ada7049'
+const REALESR_ANIME_REV = '7fe53bdda3fb91b3c38d8d15053e788f2e57b3bd'
+const REALESR_GENERAL_REV = 'c6a971706797c7502945a2b4c4274fce4900d4ab'
+const MIGAN_ONNX_REV = '9c2a4615bb12ab02b90f13cd5ea2db14bf5bc9d2'
 
 /**
  * Immutable commit-pinned, verified Hugging Face LFS manifests.
@@ -153,6 +159,54 @@ export const BUILTIN_MODEL_MANIFESTS: readonly ModelManifestEntry[] = [
     noticeText: 'Apache-2.0 License — Xenova ONNX conversion of MIT-licensed OpenAI Whisper Tiny EN.',
     byteSize: 30_727_382,
     sha256: 'dbb2e063b7fbc41d9803b9698f93ecb035c50cbb3fb87b56cb131e4a5eb99059',
+    recommendedTier: 'Tier S',
+    minRamGb: 4,
+  },
+  {
+    id: 'realesr-animevideov3',
+    name: 'Real-ESRGAN AnimeVideo v3 (Compact)',
+    task: 'video-upscale',
+    publisher: 'xinntao/Real-ESRGAN (BSD-3-Clause mirror)',
+    version: '0.2.5.0',
+    revision: REALESR_ANIME_REV,
+    url: `https://huggingface.co/Mitroshenkov87/voxprint-mirror-realesr-animevideov3/resolve/${REALESR_ANIME_REV}/realesr-animevideov3.pth`,
+    license: 'BSD-3-Clause',
+    licenseUrl: `https://huggingface.co/Mitroshenkov87/voxprint-mirror-realesr-animevideov3/blob/${REALESR_ANIME_REV}/LICENSE`,
+    noticeText: 'BSD-3-Clause License — Copyright (c) 2021, Xintao Wang (Real-ESRGAN).',
+    byteSize: 2_504_012,
+    sha256: 'b8a8376811077954d82ca3fcf476f1ac3da3e8a68a4f4d71363008000a18b75d',
+    recommendedTier: 'Tier A',
+    minRamGb: 2,
+  },
+  {
+    id: 'realesr-general-x4v3',
+    name: 'Real-ESRGAN General x4v3 (ONNX Compact)',
+    task: 'video-upscale',
+    publisher: 'xinntao/Real-ESRGAN (CoderViking ONNX)',
+    version: '0.3.0',
+    revision: REALESR_GENERAL_REV,
+    url: `https://huggingface.co/CoderViking/realesr-general-x4v3-onnx/resolve/${REALESR_GENERAL_REV}/realesr-general-x4v3.onnx`,
+    license: 'BSD-3-Clause',
+    licenseUrl: `https://huggingface.co/CoderViking/realesr-general-x4v3-onnx/blob/${REALESR_GENERAL_REV}/README.md`,
+    noticeText: 'BSD-3-Clause License — Copyright (c) 2021, Xintao Wang (Real-ESRGAN).',
+    byteSize: 4_866_417,
+    sha256: '1940a93ee08283a0a7286183186357b1688fe9fa8ede74604b424586aaddf112',
+    recommendedTier: 'Tier S',
+    minRamGb: 4,
+  },
+  {
+    id: 'migan-inpaint-v2-onnx',
+    name: 'MI-GAN Pipeline v2 (Inpainting ONNX)',
+    task: 'image-inpaint',
+    publisher: 'Picsart-AI-Research/MI-GAN (ICCV 2023, MIT)',
+    version: '2.0.0',
+    revision: MIGAN_ONNX_REV,
+    url: `https://huggingface.co/CardAnvilModels/MI-GAN-ONNX/resolve/${MIGAN_ONNX_REV}/migan_pipeline_v2.onnx`,
+    license: 'MIT',
+    licenseUrl: `https://huggingface.co/CardAnvilModels/MI-GAN-ONNX/blob/${MIGAN_ONNX_REV}/LICENSE`,
+    noticeText: 'MIT License — Copyright (c) 2023 Picsart AI Research (MI-GAN, ICCV 2023). Optional OPFS weights; classical Criminisi + Optical remain default.',
+    byteSize: 28_079_181,
+    sha256: '6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b',
     recommendedTier: 'Tier S',
     minRamGb: 4,
   },

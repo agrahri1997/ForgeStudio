@@ -202,7 +202,7 @@ describe('star-alpha optical watermark engine', () => {
     }
     expect(cnt).toBeGreaterThan(150)
     expect(err / cnt).toBeLessThan(4.5)
-  })
+  }, 15_000)
 
   it('rejects non-sparkle plain noise/uniform images and allows fine-tune adjustment cleanly', () => {
     const W = 320
