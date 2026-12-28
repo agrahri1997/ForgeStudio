@@ -213,6 +213,24 @@ export const fsReportItemSchema = z.object({
       trimmedSilenceSec: z.number().min(0).optional(),
     })
     .optional(),
+  watermarkQa: z
+    .object({
+      framesEvaluated: z.number().int().min(0),
+      avgScore: z.number().min(0).max(100),
+      minScore: z.number().min(0).max(100),
+      cleanFrames: z.number().int().min(0),
+      ghostFrames: z.number().int().min(0),
+      burnInRiskFrames: z.number().int().min(0),
+      bypassedFrames: z.number().int().min(0),
+      escalatedFrames: z.number().int().min(0),
+      healedDarkFrames: z.number().int().min(0).optional(),
+      sceneCutsDetected: z.number().int().min(0),
+      maxAbsResidualNcc: z.number().min(0),
+      maxDarkUnderflowDrop: z.number().min(0),
+      maxSobelSeamScore: z.number().min(0),
+      passed: z.boolean(),
+    })
+    .optional(),
   error: safeString(300).optional(),
 })
 

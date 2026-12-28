@@ -189,6 +189,92 @@
             ],
             "additionalProperties": false
           },
+          "watermarkQa": {
+            "type": "object",
+            "properties": {
+              "framesEvaluated": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "avgScore": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "minScore": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "cleanFrames": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "ghostFrames": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "burnInRiskFrames": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "bypassedFrames": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "escalatedFrames": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "healedDarkFrames": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "sceneCutsDetected": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "maxAbsResidualNcc": {
+                "type": "number",
+                "minimum": 0
+              },
+              "maxDarkUnderflowDrop": {
+                "type": "number",
+                "minimum": 0
+              },
+              "maxSobelSeamScore": {
+                "type": "number",
+                "minimum": 0
+              },
+              "passed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "framesEvaluated",
+              "avgScore",
+              "minScore",
+              "cleanFrames",
+              "ghostFrames",
+              "burnInRiskFrames",
+              "bypassedFrames",
+              "escalatedFrames",
+              "sceneCutsDetected",
+              "maxAbsResidualNcc",
+              "maxDarkUnderflowDrop",
+              "maxSobelSeamScore",
+              "passed"
+            ],
+            "additionalProperties": false
+          },
           "error": {
             "type": "string",
             "maxLength": 300

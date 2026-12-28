@@ -81,9 +81,9 @@ const UPCOMING_ROADMAP: {
   },
   {
     id: 'roadmap-webgpu-byok',
-    version: 'v2.0',
-    title: 'WebGPU Enhance & BYOK Vault',
-    description: 'Tiled WGSL compute sharpen/denoise, live Telemetry HUD, encrypted BYOK worker, and opt-in BYOC Drive.',
+    version: 'v2.1',
+    title: 'Local GPU Upscale & Enhance',
+    description: '2× Image & Video upscale + sharpen/denoise · 100% local · No API key required.',
     icon: Sparkles,
   },
   {
@@ -424,29 +424,81 @@ export function ProjectHub() {
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 lg:gap-3">
             {UPCOMING_ROADMAP.map((item) =>
               V2_HUB_ACTIVATED ? (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-testid={item.id}
-                  onClick={() => launchRoadmapModule(item.id)}
-                  className="panel flex flex-col gap-2 rounded-xl p-3.5 text-left transition-shadow hover:shadow-md active:scale-[0.98]"
-                >
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="chip-accent flex h-8 w-8 items-center justify-center rounded-lg" aria-hidden>
-                      <item.icon size={15} />
-                    </span>
-                    <span
-                      className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase"
-                      style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
+                item.id === 'roadmap-webgpu-byok' ? (
+                  <div
+                    key={item.id}
+                    className="panel flex flex-col gap-2 rounded-xl p-3.5 text-left transition-shadow hover:shadow-md"
+                  >
+                    <button
+                      type="button"
+                      data-testid={item.id}
+                      onClick={() => launchRoadmapModule(item.id)}
+                      className="flex flex-col gap-2 text-left active:scale-[0.99]"
                     >
-                      Active
-                    </span>
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="chip-accent flex h-8 w-8 items-center justify-center rounded-lg" aria-hidden>
+                          <item.icon size={15} />
+                        </span>
+                        <span
+                          className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase"
+                          style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
+                        >
+                          Active
+                        </span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-heading text-sm font-semibold">{item.title}</h3>
+                        <p className="text-muted mt-0.5 text-xs leading-relaxed">{item.description}</p>
+                      </div>
+                    </button>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => launchRoadmapModule(item.id)}
+                        className="rounded-md px-2 py-0.5 text-[11px] font-medium hover:underline underline-offset-2"
+                        style={{ background: 'var(--surface-muted)', color: 'var(--foreground)' }}
+                      >
+                        Image 2×
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="hub-video-upscale-btn"
+                        className="rounded-md px-2 py-0.5 text-[11px] font-medium underline-offset-2 hover:underline"
+                        style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                        onClick={() => {
+                          void useProjectStore.getState().flushSave()
+                          navigate({ view: 'video' })
+                        }}
+                      >
+                        Video 2× Upscale →
+                      </button>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="text-heading text-sm font-semibold">{item.title}</h3>
-                    <p className="text-muted mt-0.5 text-xs leading-relaxed">{item.description}</p>
-                  </div>
-                </button>
+                ) : (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={item.id}
+                    onClick={() => launchRoadmapModule(item.id)}
+                    className="panel flex flex-col gap-2 rounded-xl p-3.5 text-left transition-shadow hover:shadow-md active:scale-[0.98]"
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="chip-accent flex h-8 w-8 items-center justify-center rounded-lg" aria-hidden>
+                        <item.icon size={15} />
+                      </span>
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase"
+                        style={{ background: 'var(--sage-soft)', color: 'var(--sage)' }}
+                      >
+                        Active
+                      </span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-heading text-sm font-semibold">{item.title}</h3>
+                      <p className="text-muted mt-0.5 text-xs leading-relaxed">{item.description}</p>
+                    </div>
+                  </button>
+                )
               ) : (
                 <article
                   key={item.id}
@@ -477,10 +529,34 @@ export function ProjectHub() {
                       </span>
                     </div>
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <h3 className="text-heading text-sm font-semibold">{item.title}</h3>
                     <p className="text-muted mt-0.5 text-xs leading-relaxed">{item.description}</p>
                   </div>
+                  {item.id === 'roadmap-webgpu-byok' ? (
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => launchRoadmapModule(item.id)}
+                        className="rounded-md px-2 py-0.5 text-[11px] font-medium hover:underline underline-offset-2"
+                        style={{ background: 'var(--surface)', color: 'var(--foreground)' }}
+                      >
+                        Image 2×
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="hub-video-upscale-btn"
+                        className="rounded-md px-2 py-0.5 text-[11px] font-medium underline-offset-2 hover:underline"
+                        style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                        onClick={() => {
+                          void useProjectStore.getState().flushSave()
+                          navigate({ view: 'video' })
+                        }}
+                      >
+                        Video 2× Upscale →
+                      </button>
+                    </div>
+                  ) : null}
                 </article>
               ),
             )}

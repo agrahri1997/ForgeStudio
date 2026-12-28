@@ -57,7 +57,7 @@ try {
   const manifestPath = join(manifestDir, 'mcp-tools.manifest.json')
   const doc = {
     server: 'forgestudio-mcp',
-    version: '2.0.0',
+    version: '2.1.0',
     toolCount: stats.toolCount,
     schemaBytes: stats.schemaBytes,
     estimatedTokens: stats.estimatedTokens,

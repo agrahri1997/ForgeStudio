@@ -16,6 +16,14 @@ export const STAR_MAX_ALPHA = 0.94
 export const DEFAULT_ASTROID_EXPONENT = 0.68
 
 export type StarFinishMode = 'balanced' | 'optical' | 'textured' | 'smooth'
+export type WatermarkPresetHint = 'gemini-image' | 'gemini-video' | 'bottom-left'
+
+export interface RemoveAlphaOptions {
+  /** Optional safe local clean-ring floor luminance (0..255) to prevent black-star burn-in. */
+  ringFloorLuma?: number
+  /** When true, skip perimeter rim smoothing on dark scenes so dim backgrounds stay crisp. */
+  disableRimOnDark?: boolean
+}
 
 export interface StarAlphaMask {
   /** Patch top-left X in full-frame pixels */
@@ -33,9 +41,13 @@ export interface StarAlphaMask {
   /** Detection confidence in [0, 1] */
   confidence: number
   corner: 'bottom-right' | 'bottom-left'
-  source: 'temporal-video' | 'single-frame'
+  source: 'temporal-video' | 'single-frame' | 'bounded-roi-image' | 'bounded-roi-video'
   /** Row-major w * h matte in [0, 0.94]; 0 outside star silhouette */
   alpha: Float32Array
+  /** True when the detected silhouette represents a solid opaque logo/badge. */
+  isOpaque?: boolean
+  /** Optional preset prior used during guided detection. */
+  presetHint?: WatermarkPresetHint
 }
 
 export interface SparkleDetectionResult {
@@ -60,6 +72,10 @@ export interface VideoCalibrationInput {
   roiOffsetY?: number
   fullWidth: number
   fullHeight: number
+  /** Corner hint for guided/preset scans ('auto' scans both bottom corners). */
+  corner?: 'bottom-right' | 'bottom-left' | 'auto'
+  /** Optional preset prior ('gemini-image' | 'gemini-video' | 'bottom-left'). */
+  presetHint?: WatermarkPresetHint
 }
 
 interface CornerCandidate {
@@ -591,6 +607,7 @@ function refineCandidatePatch(
   exponent: number
   peakAlpha: number
   bg: Float32Array
+  rgb: Float32Array
   nccScore: number
 } {
   let bestCx = initCxLocal
@@ -663,8 +680,23 @@ function refineCandidatePatch(
     exponent: bestExp,
     peakAlpha,
     bg: bestBg,
+    rgb,
     nccScore: bestEval.ncc,
   }
+}
+
+function cropPatchRgbFloat(src: Float32Array, sw: number, ox: number, oy: number, dw: number, dh: number): Float32Array {
+  const out = new Float32Array(dw * dh * 3)
+  for (let y = 0; y < dh; y++) {
+    for (let x = 0; x < dw; x++) {
+      const si = ((oy + y) * sw + (ox + x)) * 3
+      const di = (y * dw + x) * 3
+      out[di] = src[si]!
+      out[di + 1] = src[si + 1]!
+      out[di + 2] = src[si + 2]!
+    }
+  }
+  return out
 }
 
 function buildMaskFromModel(
@@ -677,8 +709,11 @@ function buildMaskFromModel(
   peakAlpha: number,
   empiricalRgb?: Float32Array,
   empiricalBg?: Float32Array,
+  empiricalWeight = 0.35,
 ): Float32Array {
   const alpha = new Float32Array(pw * ph)
+  const wEmp = clamp(empiricalWeight, 0, 0.65)
+  const wMod = 1 - wEmp
   for (let y = 0; y < ph; y++) {
     const dy = y - cyLocal
     for (let x = 0; x < pw; x++) {
@@ -694,12 +729,17 @@ function buildMaskFromModel(
           const b = empiricalBg[i3 + c]!
           const denom = 255 - b
           if (denom < 22) continue
-          empSum += (empiricalRgb[i3 + c]! - b) / denom
-          empCnt++
+          const est = (empiricalRgb[i3 + c]! - b) / denom
+          if (est >= -0.05) {
+            empSum += clamp(est, 0, STAR_MAX_ALPHA)
+            empCnt++
+          }
         }
         const empA = empCnt > 0 ? clamp(empSum / empCnt, 0, STAR_MAX_ALPHA) : modelA
-        // Regularize empirical calibration strictly onto the analytical silhouette
-        const blended = empCnt > 0 ? (0.25 * empA + 0.75 * modelA) * clamp(sup * 1.08, 0, 1) : modelA
+        // Bound empirical residual to ±0.12 around the analytical model so H.264 4:2:0 edge falloff
+        // and chroma ringing are captured accurately WITHOUT backside text/edges poisoning the matte.
+        const boundedEmp = clamp(empA, Math.max(0, modelA - 0.12), Math.min(STAR_MAX_ALPHA, modelA + 0.12))
+        const blended = empCnt > 0 ? (wEmp * boundedEmp + wMod * modelA) * clamp(sup * 1.12, 0, 1) : modelA
         alpha[y * pw + x] = blended > STAR_ALPHA_EPS ? clamp(blended, 0, STAR_MAX_ALPHA) : 0
       } else {
         alpha[y * pw + x] = modelA > STAR_ALPHA_EPS ? modelA : 0
@@ -763,6 +803,78 @@ export function buildAdjustedStarMask(base: StarAlphaMask, adj: StarAdjustment, 
 }
 
 /**
+ * 4-ray radial symmetry validator: distinguishes true 4-pointed astroid sparkles
+ * (strong axial rays at 0°/90°/180°/270° vs dark diagonal valleys at 45°/135°/225°/315°)
+ * from circular street-light bokeh dots that fool generic NCC alone.
+ */
+function measureFourRaySymmetry(
+  rgb: Float32Array,
+  bg: Float32Array,
+  pw: number,
+  ph: number,
+  cx: number,
+  cy: number,
+  radius: number,
+): { axMean: number; diagMean: number; ratio: number; strong: boolean; basic: boolean } {
+  const samplePatchExcess = (fx: number, fy: number): number => {
+    const ox = Math.round(cx + fx)
+    const oy = Math.round(cy + fy)
+    let sum = 0
+    let cnt = 0
+    for (let dy = -1; dy <= 1; dy++) {
+      const py = oy + dy
+      if (py < 0 || py >= ph) continue
+      for (let dx = -1; dx <= 1; dx++) {
+        const px = ox + dx
+        if (px < 0 || px >= pw) continue
+        const i3 = (py * pw + px) * 3
+        const lumImg = 0.2126 * rgb[i3]! + 0.7152 * rgb[i3 + 1]! + 0.0722 * rgb[i3 + 2]!
+        const lumBg = 0.2126 * bg[i3]! + 0.7152 * bg[i3 + 1]! + 0.0722 * bg[i3 + 2]!
+        sum += lumImg - lumBg
+        cnt++
+      }
+    }
+    return cnt > 0 ? sum / cnt : 0
+  }
+  const rRay = radius * 0.62
+  const rDiag = radius * 0.58
+  const axial = [
+    samplePatchExcess(rRay, 0),
+    samplePatchExcess(-rRay, 0),
+    samplePatchExcess(0, rRay),
+    samplePatchExcess(0, -rRay),
+  ]
+  const diag = [
+    samplePatchExcess(rDiag * 0.707, rDiag * 0.707),
+    samplePatchExcess(-rDiag * 0.707, rDiag * 0.707),
+    samplePatchExcess(rDiag * 0.707, -rDiag * 0.707),
+    samplePatchExcess(-rDiag * 0.707, -rDiag * 0.707),
+  ]
+  const axMean = (axial[0]! + axial[1]! + axial[2]! + axial[3]!) * 0.25
+  const diagMean = (diag[0]! + diag[1]! + diag[2]! + diag[3]!) * 0.25
+  const axSorted = [...axial].sort((a, b) => a - b)
+  const axMin = axSorted[0]!
+  const axSecondMin = axSorted[1]!
+  const axMax = axSorted[3]!
+  const diagMax = Math.max(...diag)
+  const gap = axMean - diagMean
+  const ratio = axMean > 0.5 ? gap / axMean : 0
+  // Reject stripes/lines/kinks/bokeh:
+  //   - Circular bokeh: axMean ≈ diagMean (gap ≈ 0)
+  //   - Horizontal/vertical lines or neon mountain ridges: 2 arms bright, 2 arms dark (axMin/axSecondMin <= 0)
+  // Real 4-pointed Gemini/Veo sparkles illuminate ALL 4 cardinal rays evenly with dark diagonal valleys.
+  const allFourArmsBalanced =
+    axMin > 2 &&
+    axSecondMin > Math.max(4, axMean * 0.35) &&
+    axMax <= Math.max(12, axSecondMin * 3.8)
+  const valleysDark = diagMax < axMean * 0.78
+  const basic = allFourArmsBalanced && valleysDark && axMean > 6 && gap > Math.max(5, axMean * 0.24)
+  // True 4-point astroids even over busy high-contrast text stripes show dominant cardinal rays
+  const strong = allFourArmsBalanced && valleysDark && axMean > 10 && gap > Math.max(9, axMean * 0.36)
+  return { axMean, diagMean, ratio, strong, basic }
+}
+
+/**
  * Single-frame sub-pixel optical sparkle detector (`< 100 ms`).
  * Scans bottom-right ROI (28% x 28%), falls back to bottom-left ROI,
  * and refines `(cx, cy, r, p, peakAlpha)` via Sobel boundary minimization.
@@ -770,6 +882,8 @@ export function buildAdjustedStarMask(base: StarAlphaMask, adj: StarAdjustment, 
 export function detectImageSparkle(
   image: RawImageData,
   corner: 'bottom-right' | 'bottom-left' | 'auto' = 'auto',
+  presetHint?: WatermarkPresetHint,
+  relaxedGuided = false,
 ): SparkleDetectionResult {
   const t0 = performance.now()
   const { width: W, height: H } = image
@@ -777,8 +891,12 @@ export function detectImageSparkle(
     return { detected: false, mask: null, elapsedMs: performance.now() - t0, reason: 'Image too small for corner detection.' }
   }
 
+  const effectiveCorner: 'bottom-right' | 'bottom-left' | 'auto' =
+    corner !== 'auto' ? corner : presetHint === 'bottom-left' ? 'bottom-left' : presetHint ? 'bottom-right' : 'auto'
   const cornersToScan: readonly ('bottom-right' | 'bottom-left')[] =
-    corner === 'bottom-right' || corner === 'bottom-left' ? [corner] : ['bottom-right', 'bottom-left']
+    effectiveCorner === 'bottom-right' || effectiveCorner === 'bottom-left'
+      ? [effectiveCorner]
+      : ['bottom-right', 'bottom-left']
   const candidates: CornerCandidate[] = []
   for (const c of cornersToScan) {
     const roi = getCornerRoi(W, H, c)
@@ -796,12 +914,18 @@ export function detectImageSparkle(
     }
   }
 
+  // Auto Detect uses strict NCC >= 0.62 + 4-ray symmetry to reject circular bokeh false locks;
+  // Guided mode relaxes to >= 0.48 when a user explicitly points to a faint corner.
+  const minNcc = relaxedGuided ? 0.48 : 0.62
+
   // Refine top spatial candidates cleanly and select the true sharpest optical star match
   let bestChoice: {
     cand: CornerCandidate
     refined: ReturnType<typeof refineCandidatePatch>
     x0: number
     y0: number
+    pw: number
+    ph: number
     rankScore: number
   } | null = null
 
@@ -816,9 +940,17 @@ export function detectImageSparkle(
     const rgb = extractPatchRgb(image, x0, y0, pw, ph)
     const refined = refineCandidatePatch(rgb, pw, ph, cand.cx - x0, cand.cy - y0, cand.radius)
     const rankScore = refined.nccScore + Math.min(0.4, refined.peakAlpha) * 0.08
-    if (refined.nccScore >= 0.48 && refined.peakAlpha >= 0.08) {
+    const sym = measureFourRaySymmetry(refined.rgb, refined.bg, pw, ph, refined.cxLocal, refined.cyLocal, refined.radius)
+    // Reject circular bokeh false locks cleanly:
+    //  - Auto Detect requires either NCC >= 0.62 + 4-ray symmetry, OR NCC >= 0.48 + strong cardinal astroid rays (busy text).
+    //  - Guided mode relaxes to NCC >= 0.48 when user targets a faint corner explicitly.
+    const minPeakAlpha = relaxedGuided ? 0.08 : 0.14
+    const accepted = relaxedGuided
+      ? refined.nccScore >= 0.48
+      : (refined.nccScore >= minNcc && sym.basic) || (refined.nccScore >= 0.48 && sym.strong)
+    if (accepted && refined.peakAlpha >= minPeakAlpha) {
       if (!bestChoice || rankScore > bestChoice.rankScore) {
-        bestChoice = { cand, refined, x0, y0, rankScore }
+        bestChoice = { cand, refined, x0, y0, pw, ph, rankScore }
       }
     }
   }
@@ -832,18 +964,22 @@ export function detectImageSparkle(
     }
   }
 
-  const { cand: top, refined, x0, y0 } = bestChoice
+  const { cand: top, refined, x0, y0, pw: refinePw, ph: refinePh } = bestChoice
   const tightPad = Math.ceil(refined.radius * 1.15) + 4
   const tx0 = Math.max(0, Math.floor(x0 + refined.cxLocal - tightPad))
   const ty0 = Math.max(0, Math.floor(y0 + refined.cyLocal - tightPad))
   const tx1 = Math.min(W, Math.ceil(x0 + refined.cxLocal + tightPad))
   const ty1 = Math.min(H, Math.ceil(y0 + refined.cyLocal + tightPad))
-  const tw = tx1 - tx0
-  const th = ty1 - ty0
+  const tw = Math.min(tx1 - tx0, refinePw - Math.max(0, tx0 - x0))
+  const th = Math.min(ty1 - ty0, refinePh - Math.max(0, ty0 - y0))
 
   const fullCx = x0 + refined.cxLocal
   const fullCy = y0 + refined.cyLocal
-  const alpha = buildMaskFromModel(tw, th, fullCx - tx0, fullCy - ty0, refined.radius, refined.exponent, refined.peakAlpha)
+  const cropOx = Math.max(0, tx0 - x0)
+  const cropOy = Math.max(0, ty0 - y0)
+  const empRgb = cropPatchRgbFloat(refined.rgb, refinePw, cropOx, cropOy, tw, th)
+  const empBg = cropPatchRgbFloat(refined.bg, refinePw, cropOx, cropOy, tw, th)
+  const alpha = buildMaskFromModel(tw, th, fullCx - tx0, fullCy - ty0, refined.radius, refined.exponent, refined.peakAlpha, empRgb, empBg, 0.18)
   const conf = clamp(refined.nccScore * 0.75 + Math.min(1, refined.peakAlpha / 0.25) * 0.25, 0, 0.99)
 
   return {
@@ -861,6 +997,7 @@ export function detectImageSparkle(
       confidence: conf,
       corner: top.corner,
       source: 'single-frame',
+      presetHint,
       alpha,
     },
     elapsedMs: performance.now() - t0,
@@ -939,8 +1076,14 @@ export function calibrateVideoSparkle(input: VideoCalibrationInput): SparkleDete
       const luma = extractRoiLuma(frame, 0, 0, rw, rh)
       return scanCornerRoiCandidates(luma, rw, rh, 0, 0, corner, fullWidth, fullHeight)
     }
+    const targetCorners: readonly ('bottom-right' | 'bottom-left')[] =
+      input.corner === 'bottom-right' || input.corner === 'bottom-left'
+        ? [input.corner]
+        : input.presetHint === 'bottom-left'
+          ? ['bottom-left']
+          : ['bottom-right', 'bottom-left']
     const out: CornerCandidate[] = []
-    for (const corner of ['bottom-right', 'bottom-left'] as const) {
+    for (const corner of targetCorners) {
       const roi = getCornerRoi(rw, rh, corner)
       const luma = extractRoiLuma(frame, roi.x0, roi.y0, roi.w, roi.h)
       out.push(...scanCornerRoiCandidates(luma, roi.w, roi.h, roi.x0, roi.y0, corner, fullWidth, fullHeight))
@@ -958,8 +1101,8 @@ export function calibrateVideoSparkle(input: VideoCalibrationInput): SparkleDete
     return { detected: bestSingle !== null, mask: bestSingle, elapsedMs: performance.now() - t0 }
   }
 
-  // Coarse multi-scale scan across up to 6 evenly spaced frames (< 450 ms)
-  const maxProbes = Math.min(6, frames.length)
+  // Adaptive scan across up to 12 evenly spaced frames to catch moving marks & reject scene-cut/occluded outliers
+  const maxProbes = Math.min(12, frames.length)
   const coarseHits: { frameIdx: number; cand: CornerCandidate }[] = []
   for (let p = 0; p < maxProbes; p++) {
     const idx = Math.min(frames.length - 1, Math.round((p * (frames.length - 1)) / Math.max(1, maxProbes - 1)))
@@ -1002,7 +1145,8 @@ export function calibrateVideoSparkle(input: VideoCalibrationInput): SparkleDete
   }
   clusters.sort((a, b) => b.weight - a.weight)
 
-  // Refine only the winning top 1-2 clusters across their agreeing frames
+  // Refine winning top 1-2 clusters across agreeing frames and record per-frame RGB/bg for empirical calibration
+  const frameIdxByMask = new WeakMap<StarAlphaMask, number>()
   let bestCluster: StarAlphaMask[] = []
   let bestClusterWeight = -1
   for (const cl of clusters.slice(0, 2)) {
@@ -1010,7 +1154,10 @@ export function calibrateVideoSparkle(input: VideoCalibrationInput): SparkleDete
     const refinedMasks: StarAlphaMask[] = []
     for (const hit of cl.hits) {
       const m = detectAtAnchor(frames[hit.frameIdx]!, cl.cx, cl.cy, cl.r, cl.corner)
-      if (m) refinedMasks.push(m)
+      if (m) {
+        frameIdxByMask.set(m, hit.frameIdx)
+        refinedMasks.push(m)
+      }
     }
     const w = refinedMasks.reduce((acc, m) => acc + m.confidence, 0)
     if (refinedMasks.length > 0 && w > bestClusterWeight) {
@@ -1060,7 +1207,39 @@ export function calibrateVideoSparkle(input: VideoCalibrationInput): SparkleDete
   const tw = Math.max(1, x1 - x0)
   const th = Math.max(1, y1 - y0)
 
-  const alpha = buildMaskFromModel(tw, th, medCx - x0, medCy - y0, medR, medExp, medAlpha)
+  // Compute temporal median empiricalRgb + ring-fitted empiricalBg across inlier frames
+  // (models H.264 4:2:0 chroma subsampling & anti-aliased edge falloff cleanly).
+  let empRgb: Float32Array | undefined
+  let empBg: Float32Array | undefined
+  const localX0 = x0 - roiOx
+  const localY0 = y0 - roiOy
+  const inlierFrames = topMembers
+    .map((m) => frameIdxByMask.get(m))
+    .filter((i): i is number => i !== undefined)
+    .map((i) => frames[i]!)
+    .filter((f) => localX0 >= 0 && localY0 >= 0 && localX0 + tw <= f.width && localY0 + th <= f.height)
+
+  if (inlierFrames.length >= 2) {
+    empRgb = new Float32Array(tw * th * 3)
+    empBg = new Float32Array(tw * th * 3)
+    const perFrameBgs = inlierFrames.map((f) => {
+      const patch = extractPatchRgb(f, localX0, localY0, tw, th)
+      const bg = fitRingBackgroundPlane(patch, tw, th, medCx - x0, medCy - y0, medR, medExp)
+      return { patch, bg }
+    })
+    const chVals = new Array<number>(perFrameBgs.length)
+    const bgVals = new Array<number>(perFrameBgs.length)
+    for (let i = 0; i < tw * th * 3; i++) {
+      for (let k = 0; k < perFrameBgs.length; k++) {
+        chVals[k] = perFrameBgs[k]!.patch[i]!
+        bgVals[k] = perFrameBgs[k]!.bg[i]!
+      }
+      empRgb[i] = median(chVals)
+      empBg[i] = median(bgVals)
+    }
+  }
+
+  const alpha = buildMaskFromModel(tw, th, medCx - x0, medCy - y0, medR, medExp, medAlpha, empRgb, empBg, 0.42)
   return {
     detected: true,
     elapsedMs: performance.now() - t0,
@@ -1077,6 +1256,7 @@ export function calibrateVideoSparkle(input: VideoCalibrationInput): SparkleDete
       confidence: topConf,
       corner: bestCluster[0]!.corner,
       source: bestCluster.length >= 2 ? 'temporal-video' : 'single-frame',
+      presetHint: input.presetHint,
       alpha,
     },
   }
@@ -1420,6 +1600,45 @@ function applySmoothHarmonicFinish(
   }
 }
 
+/** Compute robust clean-ring luminance stats shared by web, worker, and Chrome extension. */
+export function computeRingLumaStats(
+  image: RawImageData,
+  mask: StarAlphaMask,
+  strength = 1,
+): { floorLuma: number; meanLuma: number; isDarkScene: boolean } {
+  const { width: W, height: H, data } = image
+  const pad = 6
+  const x0 = Math.max(0, mask.x - pad)
+  const y0 = Math.max(0, mask.y - pad)
+  const x1 = Math.min(W, mask.x + mask.w + pad)
+  const y1 = Math.min(H, mask.y + mask.h + pad)
+  const vals: number[] = []
+  let sum = 0
+  for (let y = y0; y < y1; y++) {
+    const my = y - mask.y
+    for (let x = x0; x < x1; x++) {
+      const mx = x - mask.x
+      const inPatch = mx >= 0 && mx < mask.w && my >= 0 && my < mask.h
+      const a = inPatch ? clamp(mask.alpha[my * mask.w + mx]! * strength, 0, STAR_MAX_ALPHA) : 0
+      if (a > STAR_ALPHA_EPS) continue
+      const idx = (y * W + x) * 4
+      const l = 0.2126 * data[idx]! + 0.7152 * data[idx + 1]! + 0.0722 * data[idx + 2]!
+      vals.push(l)
+      sum += l
+    }
+  }
+  if (vals.length === 0) return { floorLuma: 0, meanLuma: 0, isDarkScene: true }
+  const meanLuma = sum / vals.length
+  vals.sort((a, b) => a - b)
+  const floorLuma = vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.1))]!
+  return { floorLuma, meanLuma, isDarkScene: meanLuma < 42 }
+}
+
+/** Compute robust 10th-percentile luminance on the clean 3..8px ring around a StarAlphaMask (shared by web + extension). */
+export function computeRingFloorLuma(image: RawImageData, mask: StarAlphaMask, strength = 1): number {
+  return computeRingLumaStats(image, mask, strength).floorLuma
+}
+
 /**
  * Exact reverse alpha-blending strictly inside the star silhouette with
  * finish-selectable perimeter & core cleanup:
@@ -1433,6 +1652,7 @@ export function removeWithAlphaMap(
   mask: StarAlphaMask,
   strength = 1,
   finish?: StarFinishMode,
+  opts?: RemoveAlphaOptions,
 ): void {
   const { width: W, height: H, data } = image
   const x0 = Math.max(0, mask.x)
@@ -1447,8 +1667,12 @@ export function removeWithAlphaMap(
   const guardedIdx: number[] = []
   const guardedWeight: number[] = []
   const clippedFlags = new Uint8Array(pw * ph)
+  const safeDarkFloor =
+    opts?.ringFloorLuma !== undefined
+      ? Math.max(0, opts.ringFloorLuma - (opts.ringFloorLuma < 45 ? Math.max(4, opts.ringFloorLuma * 0.25) : 18))
+      : -1
 
-  // Pass 1: reverse alpha blend where safe; tag clipped/high-alpha cores
+  // Pass 1: reverse alpha blend where safe; tag clipped highlights & guard dark underflow
   for (let py = 0; py < ph; py++) {
     const my = y0 + py - mask.y
     for (let px = 0; px < pw; px++) {
@@ -1461,14 +1685,41 @@ export function removeWithAlphaMap(
       const b = data[idx + 2]!
       const inv = 1 / Math.max(0.06, 1 - a)
 
-      data[idx] = clamp(Math.round((r - a * 255) * inv), 0, 255)
-      data[idx + 1] = clamp(Math.round((g - a * 255) * inv), 0, 255)
-      data[idx + 2] = clamp(Math.round((b - a * 255) * inv), 0, 255)
+      let nr = (r - a * 255) * inv
+      let ng = (g - a * 255) * inv
+      let nb = (b - a * 255) * inv
+
+      // Dark-underflow luminance-floor guard: compare luminance vs. luminance (never single RGB channel!)
+      // so saturated blue oceans/skies or warm tones never falsely trigger white-ghost blendback.
+      let underflowed = false
+      const predLuma = 0.2126 * nr + 0.7152 * ng + 0.0722 * nb
+      if (safeDarkFloor >= 0 && predLuma < safeDarkFloor) {
+        underflowed = true
+        const deficit = clamp((safeDarkFloor - predLuma) / 28, 0, 1)
+        const lift = safeDarkFloor - predLuma
+        // Preserve chromaticity by shifting toward safe local floor luminance before gentle fallback blend
+        const origBlend = clamp(deficit * 0.55, 0, 0.75)
+        nr = (nr + lift) * (1 - origBlend) + r * origBlend
+        ng = (ng + lift) * (1 - origBlend) + g * origBlend
+        nb = (nb + lift) * (1 - origBlend) + b * origBlend
+      } else if (nr < -8 || ng < -8 || nb < -8) {
+        // Even without explicit ringFloorLuma, avoid crushing pixels to solid black on extreme underflow
+        underflowed = true
+        const maxDef = Math.max(-nr, -ng, -nb)
+        const wGuard = clamp((maxDef - 8) / 40, 0, 0.65)
+        nr = Math.max(0, nr) * (1 - wGuard) + r * 0.35 * wGuard
+        ng = Math.max(0, ng) * (1 - wGuard) + g * 0.35 * wGuard
+        nb = Math.max(0, nb) * (1 - wGuard) + b * 0.35 * wGuard
+      }
+
+      data[idx] = clamp(Math.round(nr), 0, 255)
+      data[idx + 1] = clamp(Math.round(ng), 0, 255)
+      data[idx + 2] = clamp(Math.round(nb), 0, 255)
 
       const clipped = r >= 253 && g >= 253 && b >= 253 && a > 0.35
       if (clipped) clippedFlags[py * pw + px] = 1
-      if (a > 0.82 || clipped) {
-        const wCore = clipped ? 0.85 : clamp((a - 0.82) / 0.12, 0, 1)
+      if (a > 0.82 || clipped || (underflowed && a > 0.25)) {
+        const wCore = clipped ? 0.85 : underflowed ? 0.45 : clamp((a - 0.82) / 0.12, 0, 1)
         if (wCore > 0.01) {
           guardedIdx.push(py * pw + px)
           guardedWeight.push(wCore)
@@ -1485,7 +1736,9 @@ export function removeWithAlphaMap(
   const { rimMask, isSeed, normDist } = buildDilatedRimMask(mask, strength, x0, y0, pw, ph)
   if (resolvedFinish === 'balanced') {
     applyLocalizedCoreGuard(image, mask, strength, x0, y0, pw, ph, guardedIdx, guardedWeight)
-    applyPerimeterRimPolish(image, x0, y0, pw, ph, rimMask, isSeed, normDist)
+    if (!opts?.disableRimOnDark) {
+      applyPerimeterRimPolish(image, x0, y0, pw, ph, rimMask, isSeed, normDist)
+    }
     return
   }
 

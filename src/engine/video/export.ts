@@ -37,6 +37,18 @@ import { clipDuration, clipStart, totalDuration, frameCount, frameTime } from '.
 import { drawVideoFrame, type FrameSource, type VideoFrameProcessRegion } from './video-frame'
 import { applyInpaintToRegion } from '@/engine/watermark/inpaint-core'
 import { buildAdjustedStarMask, type StarAlphaMask, type StarFinishMode } from '@/engine/watermark/star-alpha'
+import {
+  TemporalFramePropagator,
+  WatermarkQaAggregator,
+  type WatermarkQaAggregate,
+} from '@/engine/watermark/temporal-engine'
+import { detectBoundedRoiWatermark } from '@/engine/watermark/bounded-roi'
+import { inpaintMaskedRegion } from '@/engine/watermark/masked-inpaint'
+import {
+  recommendedVideoBitrateBps,
+  upscaleImageTiled2x,
+  type VideoUpscaleMode,
+} from '@/engine/render/video-upscaler'
 import type { InpaintMethod } from '@/engine/watermark/types'
 import type { VideoEncodeTarget } from '@/engine/capabilities'
 import { clamp, throwIfCancelled, CancelledError, type CancelToken } from '@/shared/utils'
@@ -73,6 +85,10 @@ export interface VideoExportOptions {
   starStrength?: number
   /** Optical reverse-blending finish mode ('balanced' | 'optical' | 'textured' | 'smooth'). */
   starFinish?: StarFinishMode
+  /** Heal pre-burned negative-polarity dark stars strictly inside silhouette (default true). */
+  healDarkMarks?: boolean
+  /** Optional local WebGPU/WebGL2 2x super-resolution upscale mode. */
+  upscaleMode?: VideoUpscaleMode
   /** Throttled live preview callback called during export encoding (~12 fps). */
   onPreviewFrame?: (canvas: HTMLCanvasElement | OffscreenCanvas, timeSec: number, frameIdx: number, totalFrames: number) => void
 }
@@ -92,6 +108,10 @@ export interface VideoExportResult {
   fps: number
   videoCodec: string
   audioCodec: string | null
+  /** Aggregate per-frame Residual QA telemetry when watermark cleanup ran. */
+  watermarkQa?: WatermarkQaAggregate
+  /** Active upscaler backend label when AI/Edge-SR upscale ran. */
+  upscaleBackend?: string
 }
 
 const TARGET_CODEC: Record<VideoEncodeTarget, { container: 'mp4' | 'webm'; video: 'avc' | 'vp9' | 'vp8' | 'av1' | 'hevc' }> = {
@@ -174,12 +194,19 @@ export async function exportVideo(
   if (duration > 30 * 60) throw new ExportError('Exports are limited to 30 minutes in this version to avoid resource exhaustion.')
 
   const spec = TARGET_CODEC[options.target]
-  const W = options.width
-  const H = options.height
+  const upscaleMode: VideoUpscaleMode = options.upscaleMode ?? 'off'
+  const upscaleFactor = upscaleMode === 'off' ? 1 : 2
+  const baseW = options.width
+  const baseH = options.height
+  const W = baseW * upscaleFactor
+  const H = baseH * upscaleFactor
+  if (W > 7680 || H > 7680 || W * H > 7680 * 4320) {
+    throw new ExportError(`Upscaled output (${W}×${H}) exceeds the 8K safety limit. Choose a smaller base resolution or turn upscale off.`)
+  }
   const fps = options.fps
   const frames = frameCount(duration, fps)
 
-  const preflight = await preflightExport(options)
+  const preflight = await preflightExport({ ...options, width: W, height: H })
   throwIfCancelled(options.cancelToken)
   if (!preflight.videoOk) {
     throw new ExportError(
@@ -255,6 +282,9 @@ export async function exportVideo(
     const canvas = new OffscreenCanvas(W, H)
     const ctx = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D | null
     if (!ctx) throw new ExportError('Could not create the rendering canvas.')
+    const workCanvas = upscaleFactor === 2 ? new OffscreenCanvas(baseW, baseH) : canvas
+    const workCtx = upscaleFactor === 2 ? (workCanvas.getContext('2d') as OffscreenCanvasRenderingContext2D | null) : ctx
+    if (!workCtx) throw new ExportError('Could not create the compositing canvas.')
 
     const format = spec.container === 'mp4' ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat()
     const mime = spec.container === 'mp4' ? 'video/mp4' : 'video/webm'
@@ -268,7 +298,18 @@ export async function exportVideo(
       sink = openMemorySink(mime, options.output?.maxBufferBytes ?? DEFAULT_MEMORY_CAP, options.onBytes)
     }
     output = new Output({ format, target: sink.target })
-    const canvasSource = new CanvasSource(canvas, { codec: spec.video, quality: new Quality(options.quality) })
+    const scaledBitrate = recommendedVideoBitrateBps(W, H, fps, options.quality)
+    const canvasSource = new CanvasSource(canvas, {
+      codec: spec.video,
+      quality: new Quality(options.quality),
+      ...(upscaleFactor === 2
+        ? {
+            onEncoderConfig: (cfg: VideoEncoderConfig) => {
+              cfg.bitrate = Math.max(cfg.bitrate ?? 0, scaledBitrate)
+            },
+          }
+        : {}),
+    })
     output.addVideoTrack(canvasSource, { frameRate: fps })
 
     let audioSource: AudioBufferSource | null = null
@@ -284,14 +325,14 @@ export async function exportVideo(
     const wm = project.watermarkDoc
     const wmEnabled = wm && project.kind === 'watermark' && wm.mode === 'video' && wm.authorizedAt != null
     const wmRegions =
-      wmEnabled && wm.regions.length > 0
+      wmEnabled && wm.regions.length > 0 && wm.detectionMode === 'manual'
         ? wm.regions.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h, feather: r.feather }))
         : undefined
     let scaledStarMask: { mask: StarAlphaMask; strength: number; finish?: StarFinishMode } | null = null
     if (wmEnabled && options.starMask) {
       const m = options.starMask
-      const scaleX = W / Math.max(1, doc.width)
-      const scaleY = H / Math.max(1, doc.height)
+      const scaleX = baseW / Math.max(1, doc.width)
+      const scaleY = baseH / Math.max(1, doc.height)
       const maskForTarget =
         Math.abs(scaleX - 1) < 0.005 && Math.abs(scaleY - 1) < 0.005
           ? m
@@ -302,22 +343,88 @@ export async function exportVideo(
                 dy: m.cy * (scaleY - 1),
                 scale: 0.5 * (scaleX + scaleY),
               },
-              W,
-              H,
+              baseW,
+              baseH,
             )
       scaledStarMask = { mask: maskForTarget, strength: options.starStrength ?? 1, finish: options.starFinish }
     }
     const inpaintMethod: InpaintMethod = wm ? wm.method : 'diffusion'
+    const temporalPropagator = new TemporalFramePropagator({ windowRadius: 4, sceneCutThreshold: 28 })
+    const qaAggregator = new WatermarkQaAggregator()
+    let prevCleanedPatch: { data: Uint8ClampedArray; width: number; height: number } | undefined
+    let lastUpscaleBackend: string | undefined
+
     let processRegion:
       | ((c: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, x: number, y: number, w: number, h: number, feather: number, regionIndex: number) => void)
       | undefined
     if (wmRegions) {
-      // Temporal smoothing: blend each region's fill toward the previous
-      // frame's fill to suppress flicker (introduces slight lag on motion).
+      // Scene-cut aware temporal smoothing + closed-area precision silhouette detection (unless full-box toggle is set)
       const prevFills = new Map<number, ImageData>()
+      const prevFrameThumbs = new Map<number, Uint8ClampedArray>()
       processRegion = (c, x, y, w, h, feather, regionIndex) => {
+        const useFullBox = Boolean(wm?.manualFullBox)
+        const curRegion = c.getImageData(x, y, w, h)
+        if (!useFullBox) {
+          const detected = detectBoundedRoiWatermark(
+            { data: curRegion.data, width: w, height: h },
+            { x: 0, y: 0, w: 1, h: 1 },
+            { markTypeHint: wm?.markTypeHint },
+          )
+          if (detected.detected && detected.mask) {
+            const prevFull = prevFills.get(regionIndex)
+            let isCut = false
+            if (prevFull && prevFull.width === w && prevFull.height === h) {
+              let sad = 0
+              for (let i = 0; i < prevFull.data.length; i += 16) {
+                sad += Math.abs(prevFull.data[i]! - curRegion.data[i]!)
+              }
+              isCut = sad / Math.max(1, prevFull.data.length / 16) > 32
+            }
+            if (isCut) prevFills.delete(regionIndex)
+            if (detected.binaryMask && detected.markKind !== 'star-alpha') {
+              inpaintMaskedRegion(
+                { data: curRegion.data, width: w, height: h },
+                0,
+                0,
+                w,
+                h,
+                detected.binaryMask,
+                inpaintMethod,
+              )
+              c.putImageData(curRegion, x, y)
+            } else {
+              c.putImageData(curRegion, x, y)
+              applyInpaintToRegion(
+                c,
+                x + detected.mask.x,
+                y + detected.mask.y,
+                detected.mask.w,
+                detected.mask.h,
+                Math.min(feather, 2),
+                inpaintMethod,
+                wm?.temporalSmoothing && !isCut ? prevFills.get(regionIndex) : undefined,
+              )
+            }
+            if (wm?.temporalSmoothing) {
+              prevFills.set(regionIndex, c.getImageData(x, y, w, h))
+            }
+            return
+          }
+        }
+        // Reset temporal buffer automatically across scene cuts per region (zero cross-region pollution)
+        const prevFrameThumb = prevFrameThumbs.get(regionIndex)
+        let cutDetected = false
+        if (prevFrameThumb && prevFrameThumb.length === curRegion.data.length) {
+          let sad = 0
+          for (let i = 0; i < prevFrameThumb.length; i += 16) {
+            sad += Math.abs(prevFrameThumb[i]! - curRegion.data[i]!)
+          }
+          cutDetected = sad / Math.max(1, prevFrameThumb.length / 16) > 32
+        }
+        prevFrameThumbs.set(regionIndex, new Uint8ClampedArray(curRegion.data))
+        if (cutDetected) prevFills.delete(regionIndex)
         const prev = prevFills.get(regionIndex)
-        applyInpaintToRegion(c, x, y, w, h, feather, inpaintMethod, wm?.temporalSmoothing ? prev : undefined)
+        applyInpaintToRegion(c, x, y, w, h, feather, inpaintMethod, wm?.temporalSmoothing && !cutDetected ? prev : undefined)
         if (wm?.temporalSmoothing) {
           prevFills.set(regionIndex, c.getImageData(x, y, w, h))
         }
@@ -328,7 +435,7 @@ export async function exportVideo(
     throwIfCancelled(options.cancelToken)
     await output.start()
     let framesDone = 0
-    const renderDoc: VideoDoc = W === doc.width && H === doc.height ? doc : { ...doc, width: W, height: H }
+    const renderDoc: VideoDoc = baseW === doc.width && baseH === doc.height ? doc : { ...doc, width: baseW, height: baseH }
 
     for (let clipIndex = 0; clipIndex < doc.clips.length; clipIndex++) {
       const clip = doc.clips[clipIndex]!
@@ -355,12 +462,50 @@ export async function exportVideo(
         }
         const t = frameTime(frameIdx, fps)
         drawVideoFrame(
-          ctx,
+          workCtx,
           renderDoc,
           t,
           (_c, _sourceTime) => lastClipFrame,
-          { watermarkRegions: wmRegions, processRegion: processRegion as VideoFrameProcessRegion, starMask: scaledStarMask },
+          {
+            watermarkRegions: wmRegions,
+            processRegion: processRegion as VideoFrameProcessRegion,
+            starMask: scaledStarMask
+              ? {
+                  ...scaledStarMask,
+                  presenceGate: true,
+                  healDarkMarks: options.healDarkMarks ?? wm?.healDarkMarks ?? true,
+                  frameIdx,
+                  propagator: temporalPropagator,
+                  prevCleaned: prevCleanedPatch,
+                  onQaOutcome: (outcome) => qaAggregator.record(outcome),
+                }
+              : null,
+          },
         )
+        if (scaledStarMask) {
+          const halo = 8
+          const hx0 = Math.max(0, scaledStarMask.mask.x - halo)
+          const hy0 = Math.max(0, scaledStarMask.mask.y - halo)
+          const hx1 = Math.min(baseW, scaledStarMask.mask.x + scaledStarMask.mask.w + halo)
+          const hy1 = Math.min(baseH, scaledStarMask.mask.y + scaledStarMask.mask.h + halo)
+          if (hx1 > hx0 && hy1 > hy0) {
+            const p = workCtx.getImageData(hx0, hy0, hx1 - hx0, hy1 - hy0)
+            prevCleanedPatch = { data: new Uint8ClampedArray(p.data), width: p.width, height: p.height }
+          }
+        }
+        if (upscaleFactor === 2 && upscaleMode !== 'off') {
+          const rawIn = workCtx.getImageData(0, 0, baseW, baseH)
+          const up = await upscaleImageTiled2x(
+            { width: baseW, height: baseH, data: rawIn.data },
+            { mode: upscaleMode, cancelToken: options.cancelToken },
+          )
+          lastUpscaleBackend = `${up.backendUsed}/${up.engineLabel}`
+          ctx.putImageData(
+            new ImageData(up.imageData.data as Uint8ClampedArray<ArrayBuffer>, up.imageData.width, up.imageData.height),
+            0,
+            0,
+          )
+        }
         if (options.onPreviewFrame && (frameIdx === firstFrame || frameIdx % 2 === 0 || framesDone === frames - 1)) {
           options.onPreviewFrame(canvas, t, framesDone + 1, frames)
         }
@@ -369,7 +514,7 @@ export async function exportVideo(
         options.onProgress({
           phase: 'video',
           ratio: framesDone / Math.max(1, frames),
-          detail: `Frame ${framesDone}/${frames}`,
+          detail: `Frame ${framesDone}/${frames}${lastUpscaleBackend ? ` · ${lastUpscaleBackend}` : ''}`,
         })
         frameIdx++
       }
@@ -408,6 +553,8 @@ export async function exportVideo(
         fps,
         videoCodec: spec.video,
         audioCodec,
+        watermarkQa: scaledStarMask ? qaAggregator.summary() : undefined,
+        upscaleBackend: lastUpscaleBackend,
       }
     }
 
@@ -430,6 +577,8 @@ export async function exportVideo(
       fps,
       videoCodec: spec.video,
       audioCodec,
+      watermarkQa: scaledStarMask ? qaAggregator.summary() : undefined,
+      upscaleBackend: lastUpscaleBackend,
     }
   } catch (err) {
     // Cancellation and errors must clean up every resource, in order:

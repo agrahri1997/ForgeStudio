@@ -297,6 +297,18 @@ export const watermarkDocSchema = z.object({
   detectionMode: z.enum(['auto', 'guided', 'manual']).optional(),
   /** Optical reverse-blending finish preset */
   starFinish: z.enum(['balanced', 'optical', 'textured', 'smooth']).optional(),
+  /** Optional guided preset prior ('gemini-image' | 'gemini-video' | 'bottom-left') */
+  activePreset: z.enum(['gemini-image', 'gemini-video', 'bottom-left']).optional(),
+  /** Manual mode toggle: false (default) isolates exact mark silhouette inside box; true fills whole box */
+  manualFullBox: z.boolean().optional(),
+  /** Manual mode mark classification hint ('auto' | 'text-logo' | 'corner-sparkle') */
+  markTypeHint: z.enum(['auto', 'text-logo', 'corner-sparkle']).optional(),
+  /** Video mode: heal pre-burned negative-polarity dark stars strictly inside silhouette (default true). */
+  healDarkMarks: z.boolean().optional(),
+  /** Video mode: optional inline local 2x GPU upscale mode ('off' | 'fast-2x' | 'neural-illustration' | 'neural-live-action'). */
+  videoUpscaleMode: z.enum(['off', 'fast-2x', 'neural-illustration', 'neural-live-action']).optional(),
+  /** Latest aggregate Watermark Residual QA Score (0..100) */
+  lastQaScore: z.number().min(0).max(100).optional(),
   /** Optional user fine-tune adjustments over the auto-detected sparkle matte */
   starAdjustment: z
     .object({

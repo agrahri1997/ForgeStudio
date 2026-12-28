@@ -7,9 +7,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { WatermarkRegion } from '@/engine/projects/schema'
 import type { StarAlphaMask } from '@/engine/watermark/star-alpha'
+import type { ResidualQaResult } from '@/engine/watermark/temporal-engine'
 import { clamp, formatDuration } from '@/shared/utils'
 import { Slider, Button } from '@/design-system/components'
-import { Play, Pause, Volume2, VolumeX, ZoomIn } from 'lucide-react'
+import { Play, Pause, Volume2, VolumeX, ZoomIn, ShieldCheck, AlertTriangle } from 'lucide-react'
 
 /** Build normalized perimeter points for an astroid `(|dx|/rx)^exp + (|dy|/ry)^exp = 1`. */
 export function buildStarPerimeterPoints(
@@ -74,6 +75,8 @@ export function StarCornerLoupe({
   fullW,
   fullH,
   refreshTick,
+  qa,
+  onNudge,
 }: {
   cleanSourceBitmap: ImageBitmap | null
   resultCanvasRef: React.RefObject<HTMLCanvasElement | null>
@@ -82,12 +85,27 @@ export function StarCornerLoupe({
   fullW: number
   fullH: number
   refreshTick: number
+  qa?: ResidualQaResult | null
+  onNudge?: (dx: number, dy: number) => void
 }) {
   const origZoomRef = useRef<HTMLCanvasElement>(null)
   const resZoomRef = useRef<HTMLCanvasElement>(null)
+  const [customCenter, setCustomCenter] = useState<{ cx: number; cy: number } | null>(null)
 
   const box = (() => {
     if (fullW <= 0 || fullH <= 0) return { sx: 0, sy: 0, sw: 64, sh: 64, label: 'Corner 4×' }
+    if (customCenter) {
+      const span = Math.min(Math.min(fullW, fullH), Math.max(76, Math.round((starMask?.radius ?? 24) * 3.1)))
+      const sx = clamp(Math.round(customCenter.cx - span / 2), 0, Math.max(0, fullW - span))
+      const sy = clamp(Math.round(customCenter.cy - span / 2), 0, Math.max(0, fullH - span))
+      return {
+        sx,
+        sy,
+        sw: Math.min(span, fullW),
+        sh: Math.min(span, fullH),
+        label: `Custom focus (${Math.round(customCenter.cx)}, ${Math.round(customCenter.cy)})`,
+      }
+    }
     if (starMask) {
       const span = Math.min(Math.min(fullW, fullH), Math.max(76, Math.round(starMask.radius * 3.1)))
       const sx = clamp(Math.round(starMask.cx - span / 2), 0, Math.max(0, fullW - span))
@@ -121,6 +139,14 @@ export function StarCornerLoupe({
     }
   })()
 
+  const handleLoupeClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const fx = (e.clientX - rect.left) / rect.width
+    const fy = (e.clientY - rect.top) / rect.height
+    setCustomCenter({ cx: box.sx + fx * box.sw, cy: box.sy + fy * box.sh })
+  }
+
   useEffect(() => {
     const oCanvas = origZoomRef.current
     const rCanvas = resZoomRef.current
@@ -142,25 +168,65 @@ export function StarCornerLoupe({
     }
   }, [cleanSourceBitmap, resultCanvasRef, box.sx, box.sy, box.sw, box.sh, refreshTick])
 
+  const qaBadgeLabel = qa
+    ? qa.passed
+      ? `Clean · ${qa.score}/100`
+      : qa.status === 'ghost'
+        ? `Ghost · ${qa.score}/100`
+        : qa.status === 'burn-in-risk'
+          ? `Burn-in Risk · ${qa.score}/100`
+          : `Residual · ${qa.score}/100`
+    : null
+
   return (
     <div
       className="surface-bar flex shrink-0 flex-col gap-2 border-t px-3 py-2.5"
       aria-label="4× Corner magnifier loupe"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-fg inline-flex items-center gap-1.5 text-xs font-medium">
-          <ZoomIn size={13} aria-hidden style={{ color: 'var(--accent)' }} />
-          4× Corner Loupe — <span style={{ color: 'var(--muted-foreground)' }}>{box.label}</span>
-        </span>
-        <span className="text-muted font-mono text-[11px]">
-          Crop {box.sw}×{box.sh}px @ ({box.sx}, {box.sy}) · Nearest-neighbor 1:4 pixel view
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-fg inline-flex items-center gap-1.5 text-xs font-medium">
+            <ZoomIn size={13} aria-hidden style={{ color: 'var(--accent)' }} />
+            4× Corner Loupe — <span style={{ color: 'var(--muted-foreground)' }}>{box.label}</span>
+          </span>
+          {qa && qaBadgeLabel ? (
+            <span
+              data-testid="loupe-qa-badge"
+              className={`badge inline-flex items-center gap-1 font-mono text-[11px] font-semibold ${
+                qa.passed ? 'status-success' : qa.status === 'burn-in-risk' ? 'status-danger' : 'status-warning'
+              }`}
+              title={`NCC=${qa.residualNcc} · DarkDrop=${qa.darkUnderflowDrop} · Seam=${qa.sobelSeamScore}`}
+            >
+              {qa.passed ? <ShieldCheck size={11} aria-hidden /> : <AlertTriangle size={11} aria-hidden />}
+              {qaBadgeLabel}
+            </span>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {customCenter ? (
+            <Button variant="ghost" small onClick={() => setCustomCenter(null)}>
+              Reset focus
+            </Button>
+          ) : null}
+          {onNudge ? (
+            <div className="flex items-center gap-0.5" role="group" aria-label="Sub-pixel nudge">
+              <Button variant="outline" small aria-label="Nudge left 0.5px" onClick={() => onNudge(-0.5, 0)}>←</Button>
+              <Button variant="outline" small aria-label="Nudge up 0.5px" onClick={() => onNudge(0, -0.5)}>↑</Button>
+              <Button variant="outline" small aria-label="Nudge down 0.5px" onClick={() => onNudge(0, 0.5)}>↓</Button>
+              <Button variant="outline" small aria-label="Nudge right 0.5px" onClick={() => onNudge(0.5, 0)}>→</Button>
+            </div>
+          ) : null}
+          <span className="text-muted font-mono text-[11px]">
+            Crop {box.sw}×{box.sh}px @ ({box.sx}, {box.sy}) · Click to recenter
+          </span>
+        </div>
       </div>
       <div className="flex flex-wrap items-center gap-4">
         <figure className="m-0 flex flex-col items-center gap-1">
           <canvas
             ref={origZoomRef}
-            className="h-36 w-36 rounded-md border"
+            onClick={handleLoupeClick}
+            className="h-36 w-36 cursor-crosshair rounded-md border"
             style={{ borderColor: 'var(--border)', imageRendering: 'pixelated' }}
             aria-label="Original 4× corner crop"
           />
@@ -171,7 +237,8 @@ export function StarCornerLoupe({
         <figure className="m-0 flex flex-col items-center gap-1">
           <canvas
             ref={resZoomRef}
-            className="h-36 w-36 rounded-md border-2"
+            onClick={handleLoupeClick}
+            className="h-36 w-36 cursor-crosshair rounded-md border-2"
             style={{ borderColor: 'var(--accent)', imageRendering: 'pixelated' }}
             aria-label="Cleaned result 4× corner crop"
           />

@@ -86,6 +86,7 @@ export function VideoStudio() {
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
+  const [exportInitialUpscale, setExportInitialUpscale] = useState<'off' | 'fast-2x'>('off')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [, setFrameReady] = useState(0)
   const [mediaEngineState, setMediaEngineState] = useState(() => getMediaEngineSnapshot())
@@ -671,7 +672,26 @@ export function VideoStudio() {
           }}>
             <RotateCcw size={13} aria-hidden /> Reset
           </Button>
-          <Button variant="primary" onClick={() => setExportOpen(true)} disabled={clips.length === 0 || !!validationError}>
+          <Button
+            variant="outline"
+            small
+            data-testid="video-upscale-shortcut"
+            disabled={clips.length === 0 || !!validationError}
+            onClick={() => {
+              setExportInitialUpscale('fast-2x')
+              setExportOpen(true)
+            }}
+          >
+            <Sparkles size={13} aria-hidden /> 2× Upscale
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setExportInitialUpscale('off')
+              setExportOpen(true)
+            }}
+            disabled={clips.length === 0 || !!validationError}
+          >
             <Download size={14} aria-hidden /> Export video
           </Button>
         </div>
@@ -985,7 +1005,11 @@ export function VideoStudio() {
             project={activeProject}
             doc={doc}
             capabilities={capabilities}
-            onClose={() => setExportOpen(false)}
+            defaultUpscaleMode={exportInitialUpscale}
+            onClose={() => {
+              setExportOpen(false)
+              setExportInitialUpscale('off')
+            }}
             duration={duration}
           />
         </Suspense>

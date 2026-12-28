@@ -124,7 +124,7 @@ export class ForgeStudioMcpServer {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'forgestudio-mcp', version: '2.0.0' },
+          serverInfo: { name: 'forgestudio-mcp', version: '2.1.0' },
           capabilities: { tools: {} },
         },
       }
@@ -215,7 +215,7 @@ export class ForgeStudioMcpServer {
       case 'get_capabilities': {
         return {
           server: 'forgestudio-mcp',
-          version: '2.0.0',
+          version: '2.1.0',
           networkMode: sharedModelRegistry.getNetworkMode(),
           asyncJobsSupported: true,
           tiers: CAPABILITY_TIER_BENCHMARKS,

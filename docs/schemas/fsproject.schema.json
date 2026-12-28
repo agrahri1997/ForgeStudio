@@ -1338,6 +1338,42 @@
                 "smooth"
               ]
             },
+            "activePreset": {
+              "type": "string",
+              "enum": [
+                "gemini-image",
+                "gemini-video",
+                "bottom-left"
+              ]
+            },
+            "manualFullBox": {
+              "type": "boolean"
+            },
+            "markTypeHint": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "text-logo",
+                "corner-sparkle"
+              ]
+            },
+            "healDarkMarks": {
+              "type": "boolean"
+            },
+            "videoUpscaleMode": {
+              "type": "string",
+              "enum": [
+                "off",
+                "fast-2x",
+                "neural-illustration",
+                "neural-live-action"
+              ]
+            },
+            "lastQaScore": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
             "starAdjustment": {
               "type": "object",
               "properties": {
